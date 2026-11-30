@@ -6417,39 +6417,26 @@ function setProjectUpdateControlsBusy(busy = state.projectUpdateBusy) {
 }
 
 function qmtUpdateProgressSteps(kind) {
-  if (kind === 'project-upload') {
+  if (kind.startsWith('project-')) {
+    const transfer = kind === 'project-upload'
+      ? [{ key: 'upload', label: '上传更新包', percent: 12 }, { key: 'extract', label: '解压更新包', percent: 38 }]
+      : kind === 'project-rollback' ? []
+      : [{ key: 'download', label: '下载更新包', percent: 12 }, { key: 'verify', label: '校验更新包', percent: 34 },
+        { key: 'extract', label: '解压更新包', percent: 38 }];
     return [
-      { key: 'prepare', label: '确认 Web 更新目标', percent: 8 },
-      { key: 'upload', label: '上传项目源码 zip', percent: 42 },
-      { key: 'backup', label: '备份当前 Web 项目', percent: 58 },
-      { key: 'install', label: '替换 Web 项目文件', percent: 82 },
-      { key: 'restart', label: '重启并检查 SDK 版本', percent: 94 },
-      { key: 'done', label: '更新完成', percent: 100 },
-    ];
-  }
-  if (kind === 'project-rollback') {
-    return [
-      { key: 'prepare', label: '确认 Web 回滚目标', percent: 12 },
-      { key: 'backup', label: '备份当前 Web 项目', percent: 36 },
-      { key: 'restore', label: '恢复选中备份', percent: 76 },
-      { key: 'restart', label: '重启并检查 SDK 版本', percent: 94 },
-      { key: 'done', label: '回滚完成', percent: 100 },
-    ];
-  }
-  if (kind === 'project-official') {
-    return [
-      { key: 'prepare', label: '确认 Web 更新目标', percent: 8 },
-      { key: 'download', label: '连接官网并下载发布包', percent: 38 },
-      { key: 'backup', label: '备份当前 Web 项目', percent: 58 },
-      { key: 'install', label: '替换 Web 项目文件', percent: 82 },
-      { key: 'restart', label: '重启并检查 SDK 版本', percent: 94 },
-      { key: 'done', label: '更新完成', percent: 100 },
+      { key: 'prepare', label: '准备更新并暂停 QMT', percent: 0 }, ...transfer,
+      { key: 'backup', label: '创建回退备份', percent: 48 },
+      { key: kind === 'project-rollback' ? 'restore' : 'install', label: kind === 'project-rollback' ? '恢复版本文件' : '安装版本文件', percent: 62 },
+      { key: 'deploy', label: '同步 QMT 核心与策略', percent: 84 },
+      { key: 'restart', label: '恢复服务与 QMT', percent: 94 },
+      { key: 'done', label: '完成', percent: 100 },
     ];
   }
   if (kind === 'upload') {
     return [
       { key: 'prepare', label: '确认更新目标', percent: 8 },
       { key: 'upload', label: '上传源码 zip', percent: 42 },
+      { key: 'extract', label: '解压更新包', percent: 48 },
       { key: 'backup', label: '备份当前 QMT 核心包', percent: 58 },
       { key: 'install', label: '替换 cfquant 核心包', percent: 82 },
       { key: 'refresh', label: '刷新更新状态', percent: 94 },
@@ -6468,6 +6455,8 @@ function qmtUpdateProgressSteps(kind) {
   return [
     { key: 'prepare', label: '确认更新目标', percent: 8 },
     { key: 'download', label: '连接官网并下载源码', percent: 38 },
+    { key: 'verify', label: '校验更新包', percent: 42 },
+    { key: 'extract', label: '解压更新包', percent: 48 },
     { key: 'backup', label: '备份当前 QMT 核心包', percent: 58 },
     { key: 'install', label: '替换 cfquant 核心包', percent: 82 },
     { key: 'refresh', label: '刷新更新状态', percent: 94 },
@@ -6499,15 +6488,24 @@ function renderQmtUpdateProgress() {
   const stepsBox = $('qmtUpdateProgressSteps');
   const closeBtn = $('qmtUpdateProgressCloseBtn');
   const closeBottomBtn = $('qmtUpdateProgressCloseBottomBtn');
-  const percent = Math.max(0, Math.min(100, Number(progress.percent) || 0));
   if (title) title.textContent = progress.title || '系统更新进度';
-  if (percentText) percentText.textContent = `${Math.round(percent)}%`;
+  const measured = progress.phaseProgress;
+  const indeterminate = progress.status === 'running' && measured == null;
+  if (percentText) percentText.textContent = progress.status === 'done' ? '100%' :
+    (progress.status === 'error' ? '未完成' : measured != null ? `当前阶段 ${Math.round(measured)}%` : '处理中');
   if (bar) {
-    bar.style.width = `${percent}%`;
+    bar.style.width = `${progress.status === 'done' ? 100 : measured != null ? measured : 30}%`;
+    bar.classList.toggle('indeterminate', indeterminate);
     bar.classList.toggle('failed', progress.status === 'error');
     bar.classList.toggle('done', progress.status === 'done');
   }
   if (detail) detail.textContent = progress.detail || '';
+  const metrics = $('qmtUpdateProgressMetrics');
+  if (metrics) metrics.textContent = progress.metrics || '';
+  const source = $('qmtUpdateProgressSource');
+  if (source) source.textContent = progress.source ? `下载来源：${progress.source}${progress.fallbackReason ? '（官网连接或下载失败，已自动切换）' : ''}` : '';
+  const elapsed = $('qmtUpdateProgressElapsed');
+  if (elapsed) elapsed.textContent = `已用时 ${Math.floor(((progress.finishedAt || Date.now()) - progress.startedAt) / 1000)} 秒`;
   if (stepsBox) {
     const currentIndex = progress.stepIndex || 0;
     stepsBox.innerHTML = (progress.steps || []).map((step, index) => {
@@ -6534,25 +6532,25 @@ function openQmtUpdateProgress(kind, title, detail) {
     percent: steps[0] ? steps[0].percent : 0,
     steps,
     startedAt: Date.now(),
+    phaseProgress: null,
   };
   renderQmtUpdateProgress();
   state.qmtUpdateProgressTimer = window.setInterval(() => {
     const progress = state.qmtUpdateProgress;
     if (!progress || progress.status !== 'running') return;
-    const maxIndex = Math.max(0, (progress.steps || []).length - 2);
-    const nextIndex = Math.min(maxIndex, (progress.stepIndex || 0) + 1);
-    if (nextIndex !== progress.stepIndex) {
-      progress.stepIndex = nextIndex;
-      progress.percent = Math.max(progress.percent || 0, progress.steps[nextIndex].percent);
-      renderQmtUpdateProgress();
-    }
-  }, 1400);
+    renderQmtUpdateProgress();
+  }, 1000);
 }
 
 function setQmtUpdateProgressStep(stepKey, detail, percent) {
   const progress = state.qmtUpdateProgress;
-  if (!progress) return;
+  if (!progress || progress.status !== 'running') return false;
   const index = (progress.steps || []).findIndex((step) => step.key === stepKey);
+  if (index >= 0 && index < progress.stepIndex) return false;
+  if (index > progress.stepIndex) {
+    progress.phaseProgress = null;
+    progress.metrics = '';
+  }
   if (index >= 0) progress.stepIndex = index;
   if (detail) progress.detail = detail;
   if (percent !== undefined && percent !== null) {
@@ -6561,13 +6559,19 @@ function setQmtUpdateProgressStep(stepKey, detail, percent) {
     progress.percent = Math.max(progress.percent || 0, progress.steps[index].percent);
   }
   renderQmtUpdateProgress();
+  return true;
 }
 
 function finishQmtUpdateProgress(payload, detail) {
   const progress = state.qmtUpdateProgress;
   if (!progress) return;
+  if (payload && (payload.update_completed === false || payload.qmt_core_deploy?.summary?.ok === false)) {
+    failQmtUpdateProgress(new Error(payload.qmt_core_deploy?.summary?.message || '部分 QMT 更新未完成，请查看更新结果并重试失败项目'));
+    return;
+  }
   clearQmtUpdateProgressTimer();
   progress.status = 'done';
+  progress.finishedAt = Date.now();
   progress.stepIndex = Math.max(0, (progress.steps || []).length - 1);
   progress.percent = 100;
   const version = payload && payload.current_version ? `，当前版本 ${payload.current_version}` : '';
@@ -6580,6 +6584,7 @@ function failQmtUpdateProgress(error) {
   if (!progress) return;
   clearQmtUpdateProgressTimer();
   progress.status = 'error';
+  progress.finishedAt = Date.now();
   progress.detail = `操作失败：${error && error.message ? error.message : error}`;
   progress.percent = Math.max(progress.percent || 0, 12);
   renderQmtUpdateProgress();
@@ -7173,7 +7178,12 @@ async function handleProjectReload(reloadInfo, message, payload = null, options 
   setQmtUpdateProgressStep('restart', 'Web 服务正在重启，请保持当前页面打开；恢复后会自动刷新。', 94);
   const result = await waitForProjectReloadHealth(reloadInfo, options);
   if (result.ok) {
-    await restartUpdatedQmtProcesses();
+    try {
+      await restartUpdatedQmtProcesses();
+    } catch (error) {
+      failQmtUpdateProgress(error);
+      return { reloaded: true, qmt_started: false, error: error.message };
+    }
     finishQmtUpdateProgress(payload || {}, 'Web 服务已恢复，已检查绑定 QMT，正在刷新当前页面...');
     log('Web 服务重启完成', { next_url: nextUrl, attempts: result.attempts });
     if (options.navigate !== false) {
@@ -7346,31 +7356,65 @@ async function restartUpdatedQmtProcesses() {
     setQmtUpdateProgressStep('restart', failed.length
       ? `QMT 自动启动未完成：${failed.map((item) => item.qmt_dir).join('、')}`
       : `已确认 ${targets.length} 个绑定 QMT 启动`, 99);
+    if (failed.length) throw new Error(`QMT 启动未完成，请检查：${failed.map((item) => item.qmt_dir).join('、')}`);
     return data;
   } catch (error) {
     setQmtUpdateProgressStep('restart', `QMT 自动启动失败：${error.message}`, 97);
     log('更新后 QMT 自动启动失败', { error: error.message, targets });
-    return null;
+    throw error;
   }
 }
 
+function applyProjectUpdateOperation(operation, progress = state.qmtUpdateProgress) {
+  if (!progress || progress !== state.qmtUpdateProgress || progress.status !== 'running' || !operation.busy) return;
+  if (operation.started_at && operation.started_at * 1000 < progress.startedAt - 1000) return;
+  if (progress.operationId && operation.operation_id !== progress.operationId) return;
+  if (operation.revision != null && progress.operationRevision != null && operation.revision <= progress.operationRevision) return;
+  progress.operationId = operation.operation_id;
+  progress.operationRevision = operation.revision;
+  const phase = String(operation.phase || 'preparing');
+  const steps = { preparing: 'prepare', check: 'prepare', stopping_qmt: 'prepare', waiting_trade_requests: 'backup',
+    download: 'download', verify: 'verify', extract: 'extract', backup: 'backup', install: 'install',
+    deploy: 'deploy', restart: 'restart', restore: progress.kind === 'project-rollback' ? 'restore' : 'install' };
+  if (!steps[phase] || !setQmtUpdateProgressStep(steps[phase], operation.message)) return;
+  progress.source = operation.source || progress.source;
+  progress.fallbackReason = operation.fallback_reason || progress.fallbackReason;
+  const bytes = Number(operation.completed_bytes);
+  const totalBytes = Number(operation.total_bytes);
+  if (Number.isFinite(bytes) && operation.completed_bytes != null) {
+    const mb = (value) => `${(value / 1048576).toFixed(2)} MB`;
+    progress.metrics = `已下载 ${mb(bytes)}${totalBytes > 0 ? ` / ${mb(totalBytes)}` : '（总大小未知）'}`;
+    if (operation.bytes_per_second > 0) progress.metrics += ` · ${mb(operation.bytes_per_second)}/秒`;
+    progress.phaseProgress = totalBytes > 0 ? Math.min(100, bytes / totalBytes * 100) : null;
+  } else if (operation.completed_files != null) {
+    const count = Number(operation.completed_files), total = Number(operation.total_files);
+    progress.metrics = `已处理 ${count}${total >= 0 ? ` / ${total}` : ''} 个文件或目录`;
+    progress.phaseProgress = total > 0 ? Math.min(100, count / total * 100) : null;
+  } else {
+    progress.metrics = '';
+    progress.phaseProgress = null;
+  }
+  renderQmtUpdateProgress();
+}
+
 function startProjectUpdateOperationMonitor() {
-  const timer = window.setInterval(async () => {
+  const progress = state.qmtUpdateProgress;
+  let stopped = false, timer = null;
+  const poll = async () => {
     try {
-      const data = await refreshProjectUpdateStatus({ remote: false, log: false });
-      const operation = data && data.operation ? data.operation : {};
-      const phase = String(operation.phase || '').toLowerCase();
-      const steps = {
-        preparing: ['prepare', 8], download: ['download', 22], backup: ['backup', 42],
-        install: ['install', 70], deploy: ['deploy', 84], restart: ['restart', 94],
-      };
-      const step = steps[phase];
-      if (step) setQmtUpdateProgressStep(step[0], operation.message || '正在处理完整版本更新...', step[1]);
+      const operation = await api('/api/project-updates/progress');
+      if (!stopped) applyProjectUpdateOperation(operation || {}, progress);
     } catch (error) {
-      log('完整版本更新进度查询失败', { error: error.message });
+      if (!stopped && progress === state.qmtUpdateProgress && progress.status === 'running') {
+        progress.metrics = '进度连接暂时中断，正在重新连接；更新结果仍在等待确认';
+        renderQmtUpdateProgress();
+      }
+    } finally {
+      if (!stopped) timer = window.setTimeout(poll, 600);
     }
-  }, 1200);
-  return () => window.clearInterval(timer);
+  };
+  poll();
+  return () => { stopped = true; window.clearTimeout(timer); };
 }
 
 async function runProjectGithubUpdateFromUi(options = {}) {
@@ -7398,7 +7442,6 @@ async function runProjectGithubUpdateFromUi(options = {}) {
   }
   const confirmed = await showUpdateConfirm(confirmText, '确认完整版本更新', '开始更新');
   if (!confirmed) return;
-  if (!await ensureUpdateQmtStopped()) return;
   openQmtUpdateProgress(
     'project-official',
     '完整版本更新',
@@ -7413,7 +7456,7 @@ async function runProjectGithubUpdateFromUi(options = {}) {
     setQmtUpdateProgressStep('download', '正在连接官网并下载完整版本包...');
     const data = await api('/api/project-updates/official', {
       method: 'POST',
-      body: JSON.stringify({ site_url: DEFAULT_OFFICIAL_SITE_URL, repo_url: repoUrl, ref, reload: true, auto_close_qmt: updateAutoCloseQmtEnabled() }),
+      body: JSON.stringify({ site_url: DEFAULT_OFFICIAL_SITE_URL, repo_url: repoUrl, ref, reload: true, auto_close_qmt: true }),
     });
     setQmtUpdateProgressStep('restart', data.reload ? '完整版本和 QMT 核心已处理，正在准备重启服务...' : '完整版本已处理，正在刷新页面状态...');
     renderProjectUpdateResult(data);
@@ -7451,10 +7494,9 @@ async function uploadProjectZipUpdateFromUi() {
   }
   const confirmed = await showUpdateConfirm('确认使用该 zip 更新完整版本？更新前会先创建完整回退点，更新期间网页新委托会暂时锁定；系统会先关闭已绑定且正在运行的 QMT，并在非交易时段操作。完成后会重启中心 A 及业务进程。', '确认完整版本更新', '上传并更新');
   if (!confirmed) return;
-  if (!await ensureUpdateQmtStopped()) return;
   const formData = new FormData();
   formData.append('reload', '1');
-  formData.append('auto_close_qmt', updateAutoCloseQmtEnabled() ? '1' : '0');
+  formData.append('auto_close_qmt', '1');
   formData.append('file', file, file.name);
   openQmtUpdateProgress(
     'project-upload',
@@ -7464,12 +7506,14 @@ async function uploadProjectZipUpdateFromUi() {
   state.versionUpdateBusy = true;
   setProjectUpdateControlsBusy(true);
   renderProjectVersion(state.versionInfo);
+  const stopOperationMonitor = startProjectUpdateOperationMonitor();
   try {
     const data = await uploadProjectUpdateZip(formData, (loaded, total) => {
       const uploadPercent = total > 0 ? Math.round((loaded / total) * 100) : 0;
       const mapped = 8 + Math.min(34, Math.round(uploadPercent * 0.34));
       setQmtUpdateProgressStep('upload', `正在上传完整版本 zip：${uploadPercent}%`, mapped);
     });
+    stopOperationMonitor();
     setQmtUpdateProgressStep('restart', data.reload ? '完整版本和 QMT 核心已处理，正在准备重启服务...' : '完整版本已处理，正在刷新页面状态...');
     renderProjectUpdateResult(data);
     alertUpdateNotice(data, { forceQmtRestart: true });
@@ -7488,6 +7532,7 @@ async function uploadProjectZipUpdateFromUi() {
     await refreshProjectUpdateStatusQuietly();
     throw error;
   } finally {
+    stopOperationMonitor();
     state.versionUpdateBusy = false;
     setProjectUpdateControlsBusy(false);
     renderProjectVersion(state.versionInfo);
@@ -7513,7 +7558,6 @@ async function rollbackProjectUpdateFromUi() {
     : '';
   const confirmed = await showUpdateConfirm(`确认回滚完整版本到 ${selectedVersion}${selectedTime}？回滚前会先备份当前版本，回滚期间网页新委托会暂时锁定，完成后会重启中心 A 及业务进程。${selectedWarning}`, '确认版本回滚', '开始回滚');
   if (!confirmed) return;
-  if (!await ensureUpdateQmtStopped()) return;
   openQmtUpdateProgress(
     'project-rollback',
     '完整版本回滚',
@@ -7522,12 +7566,14 @@ async function rollbackProjectUpdateFromUi() {
   state.versionUpdateBusy = true;
   setProjectUpdateControlsBusy(true);
   renderProjectVersion(state.versionInfo);
+  const stopOperationMonitor = startProjectUpdateOperationMonitor();
   try {
     setQmtUpdateProgressStep('restore', '正在备份当前版本并恢复选中备份...');
     const data = await api('/api/project-updates/rollback', {
       method: 'POST',
-      body: JSON.stringify({ backup, reload: true, auto_close_qmt: updateAutoCloseQmtEnabled() }),
+      body: JSON.stringify({ backup, reload: true, auto_close_qmt: true }),
     });
+    stopOperationMonitor();
     setQmtUpdateProgressStep('restart', data.reload ? '完整版本与 QMT 核心已回滚，正在准备重启服务...' : '完整版本已回滚，正在刷新页面状态...');
     renderProjectUpdateResult(data);
     alertUpdateNotice(data, { forceQmtRestart: true });
@@ -7542,6 +7588,7 @@ async function rollbackProjectUpdateFromUi() {
     await refreshProjectUpdateStatusQuietly();
     throw error;
   } finally {
+    stopOperationMonitor();
     state.versionUpdateBusy = false;
     setProjectUpdateControlsBusy(false);
     renderProjectVersion(state.versionInfo);
@@ -7660,19 +7707,20 @@ async function runGithubUpdateFromUi() {
   }
   const confirmed = await showUpdateConfirm('确认从官网优先源更新当前账号 QMT 目录中的核心代码？官网不可用时会回退 GitHub，更新完成后会检查并启动 QMT。', '确认 QMT 核心更新', '开始更新');
   if (!confirmed) return;
-  if (!await ensureUpdateQmtStopped()) return;
   openQmtUpdateProgress(
     'official',
     'QMT 核心更新',
     `正在从官网优先源更新 ${selectedAccount() || selectedBridge()} 的 QMT 核心包`
   );
   setUpdateControlsBusy(true);
+  const stopOperationMonitor = startProjectUpdateOperationMonitor();
   try {
     setQmtUpdateProgressStep('download', '正在连接官网并下载源码包...');
     const data = await api('/api/updates/official', {
       method: 'POST',
-      body: JSON.stringify({ bridge_id: selectedBridge(), site_url: DEFAULT_OFFICIAL_SITE_URL, repo_url: repoUrl, ref, auto_close_qmt: updateAutoCloseQmtEnabled() }),
+      body: JSON.stringify({ bridge_id: selectedBridge(), site_url: DEFAULT_OFFICIAL_SITE_URL, repo_url: repoUrl, ref, auto_close_qmt: true }),
     });
+    stopOperationMonitor();
     await restartUpdatedQmtProcesses();
     setQmtUpdateProgressStep('refresh', '核心包已替换，正在刷新更新状态...');
     renderUpdateResult(data);
@@ -7688,6 +7736,7 @@ async function runGithubUpdateFromUi() {
     failQmtUpdateProgress(error);
     throw error;
   } finally {
+    stopOperationMonitor();
     setUpdateControlsBusy(false);
   }
 }
@@ -7701,10 +7750,9 @@ async function uploadZipUpdateFromUi() {
   }
   const confirmed = await showUpdateConfirm('确认上传 zip 并更新当前账号 QMT 目录中的核心代码？更新完成后会检查并启动 QMT。', '确认 QMT 核心更新', '上传并更新');
   if (!confirmed) return;
-  if (!await ensureUpdateQmtStopped()) return;
   const formData = new FormData();
   formData.append('bridge_id', selectedBridge());
-  formData.append('auto_close_qmt', updateAutoCloseQmtEnabled() ? '1' : '0');
+  formData.append('auto_close_qmt', '1');
   formData.append('file', file, file.name);
   openQmtUpdateProgress(
     'upload',
@@ -7712,12 +7760,14 @@ async function uploadZipUpdateFromUi() {
     `正在上传 ${file.name}，目标 ${selectedAccount() || selectedBridge()} 的 QMT 核心包`
   );
   setUpdateControlsBusy(true);
+  const stopOperationMonitor = startProjectUpdateOperationMonitor();
   try {
     const data = await uploadQmtCoreZip(formData, (loaded, total) => {
       const uploadPercent = total > 0 ? Math.round((loaded / total) * 100) : 0;
       const mapped = 8 + Math.min(34, Math.round(uploadPercent * 0.34));
       setQmtUpdateProgressStep('upload', `正在上传源码 zip：${uploadPercent}%`, mapped);
     });
+    stopOperationMonitor();
     await restartUpdatedQmtProcesses();
     setQmtUpdateProgressStep('refresh', '核心包已替换，正在刷新更新状态...');
     renderUpdateResult(data);
@@ -7733,6 +7783,7 @@ async function uploadZipUpdateFromUi() {
     failQmtUpdateProgress(error);
     throw error;
   } finally {
+    stopOperationMonitor();
     setUpdateControlsBusy(false);
   }
 }

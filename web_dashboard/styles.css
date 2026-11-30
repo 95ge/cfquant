@@ -11066,3 +11066,27 @@ tr.order-row-updated td {
     grid-template-columns: 1fr;
   }
 }
+.update-progress-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+#qmtUpdateProgressMetrics {
+  flex-basis: 100%;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+#qmtUpdateProgressBar.indeterminate {
+  animation: update-indeterminate 1.5s ease-in-out infinite;
+}
+
+@keyframes update-indeterminate {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(340%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #qmtUpdateProgressBar.indeterminate { animation: none; }
+}

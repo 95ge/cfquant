@@ -8592,7 +8592,6 @@ def qmt_update_maintenance():
             raise ProjectUpdateBusyError("已有更新正在执行，请等待完成")
         QMT_UPDATE_OWNER = owner
         QMT_UPDATE_DEPTH += 1
-        QMT_COMPONENT_JOBS.clear()
     try:
         yield
     finally:
@@ -8621,7 +8620,11 @@ def _web_update_request_guard(path):
     with PROJECT_UPDATER.trade_request(path):
         if path.startswith(("/api/project-updates/", "/api/updates/")):
             with qmt_update_maintenance():
-                yield
+                if path.startswith("/api/updates/"):
+                    with PROJECT_UPDATER._operation("qmt-update"):
+                        yield
+                else:
+                    yield
         else:
             yield
 
@@ -8835,6 +8838,7 @@ class CfquantUpdater(object):
         # Only remote failures trigger fallback. Installation/rollback and local
         # filesystem errors must never silently switch the selected release.
         source_dir = os.path.join(work_dir, "source")
+        _report_update_progress(phase="download", source="官网", message="正在连接官网发布服务")
         try:
             fetched = self._fetch_official_package(site_url, source_dir)
         except UpdateDownloadError as e:
@@ -9515,6 +9519,8 @@ class CfquantUpdater(object):
         completed = []
         try:
             for target in targets:
+                _report_update_progress(phase="install", completed_files=len(completed), total_files=len(targets),
+                                        message="正在备份并安装 QMT 核心包")
                 os.makedirs(target["backup_dir"], exist_ok=True)
                 backup = self._backup_current_core(target)
                 temp_new = os.path.join(
@@ -9546,6 +9552,8 @@ class CfquantUpdater(object):
                     }
                     target_results.append(result)
                     completed.append((target, backup))
+                    _report_update_progress(phase="install", completed_files=len(completed), total_files=len(targets),
+                                            message="正在安装 QMT 核心包")
                 except Exception:
                     self._remove_tree(temp_new)
                     self._restore_backup_dir(backup, current)
@@ -12268,7 +12276,11 @@ def stop_qmt_processes_for_request(body):
             continue
         paths = _qmt_auto_login_paths(configured)
         before = qmt_process_snapshot(configured)
-        stop = _qmt_auto_login_stop_xtitclient({}, paths, session={})
+        with QMT_AUTO_LOGIN_LOCK:
+            # Cancel this terminal's worker when it is actually stopped. A
+            # conditional update that finds no new release must preserve login.
+            QMT_COMPONENT_JOBS.pop(_qmt_component_job_key(paths["bin_dir"]), None)
+            stop = _qmt_auto_login_stop_xtitclient({}, paths, session={})
         after = qmt_process_snapshot(configured)
         results.append({
             "qmt_dir": configured,
@@ -12763,8 +12775,6 @@ def _qmt_component_login_worker(row, paths, pid, config_path):
 
     def should_cancel():
         with QMT_AUTO_LOGIN_LOCK:
-            if _qmt_update_is_paused():
-                return True
             if QMT_COMPONENT_JOBS.get(key) is not threading.current_thread():
                 return True
             session = _qmt_auto_login_saved_session(row)
@@ -12885,14 +12895,12 @@ def _qmt_component_login_worker(row, paths, pid, config_path):
         def login(current_pid, before_poll):
             return call_login(current_pid, before_poll=before_poll)
         if update_configured:
-            launch_options = {}
-            if qmt_vm_settings_enabled(row.get("qmt_vm")):
-                def launch_after_update():
-                    launch = _qmt_auto_login_start_xtitclient(
-                        dict(paths, qmt_vm=row.get("qmt_vm")), use_link=False)
-                    _qmt_auto_login_update_session(row, {"launcher_pid": launch.get("launcher_pid", 0)})
-                    return launch
-                launch_options["launch_client"] = launch_after_update
+            def launch_after_update():
+                launch = _qmt_auto_login_start_xtitclient(
+                    dict(paths, qmt_vm=row.get("qmt_vm")), use_link=False)
+                _qmt_auto_login_update_session(row, {"launcher_pid": launch.get("launcher_pid", 0)})
+                return launch
+            launch_options = {"launch_client": launch_after_update}
             result = manage_qmt_startup(
                 paths["bin_dir"], pid, login if settings["auto_fill_credentials"] else None,
                 auto_update=settings.get("auto_update", False), should_cancel=should_cancel, on_wait=on_wait, on_pid=on_pid,
@@ -13669,7 +13677,13 @@ def auto_deploy_qmt_core_for_all_accounts(source_dir=None, sync_entry_scripts=Fa
         if target.get("market"):
             result["market"] = target["market"]
         results.append(result)
+        if sync_entry_scripts:
+            _report_update_progress(phase="deploy", completed_files=len(results), total_files=len(targets),
+                                    message="正在同步已绑定 QMT 目录")
 
+    if sync_entry_scripts:
+        _report_update_progress(phase="deploy", message="正在同步 QMT 身份配置与托管策略",
+                                completed_files=None, total_files=None)
     identity_results = sync_qmt_bridge_identities() if targets else []
     strategy_results = refresh_bound_qmt_strategies(source_dir, force=True) if sync_entry_scripts else []
     strategy_errors = [item for item in strategy_results if item.get("error")]
@@ -17733,6 +17747,7 @@ def project_version_info(
     return data
 
 
+@qmt_update_maintenance()
 def bridge_update_github(body):
     body = body or {}
     bridge_id = normalize_bridge_id(body.get("bridge_id") or DEFAULT_BRIDGE_ID)
@@ -17748,6 +17763,7 @@ def bridge_update_github(body):
     )
 
 
+@qmt_update_maintenance()
 def bridge_update_official(body):
     body = body or {}
     bridge_id = normalize_bridge_id(body.get("bridge_id") or DEFAULT_BRIDGE_ID)
@@ -17762,6 +17778,7 @@ def bridge_update_official(body):
     )
 
 
+@qmt_update_maintenance()
 def bridge_update_rollback(body):
     body = body or {}
     bridge_id = normalize_bridge_id(body.get("bridge_id") or DEFAULT_BRIDGE_ID)
@@ -19123,7 +19140,7 @@ class CfquantWebHandler(BaseHTTPRequestHandler):
             return
         if parsed.path in ("/api/updates/upload", "/api/project-updates/upload"):
             try:
-                with qmt_update_maintenance():
+                with _web_update_request_guard(parsed.path):
                     if parsed.path == "/api/updates/upload":
                         self._handle_update_upload(parsed)
                     else:
@@ -19135,7 +19152,7 @@ class CfquantWebHandler(BaseHTTPRequestHandler):
         try:
             trade_guard.__enter__()
         except ProjectUpdateBusyError as e:
-            self._write_json(fail(e, 409), status=409)
+            self._write_json(dict(fail(e, 409), code="project_update_busy"), status=409)
             return
         try:
             body = self._read_json_body()
