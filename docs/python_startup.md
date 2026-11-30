@@ -1,0 +1,63 @@
+# 安装源与 Python 启动
+
+## 源码目录直接启动
+
+使用 Python 3.8 或更高版本。在解压后的项目根目录执行，安装和启动须使用同一个解释器：
+
+```powershell
+python -m pip install -r requirements.txt --index-url https://pypi.org/simple
+python main.py
+```
+
+依赖已经安装时直接运行第二条命令。`main.py` 不执行 pip、不调用批处理或 PowerShell，优先加载相邻源码；它启动完整中心 A、业务工作进程及 Web，继续使用已有配置和账户绑定。默认访问 `http://127.0.0.1:8765/`，也可使用已保存的端口。进程在前台运行，终端需保持打开；按 `Ctrl+C` 停止服务。
+
+```powershell
+python main.py --help
+python main.py --port 8766
+python main.py --no-web
+python main.py --no-auto-start-qmt
+python main.py --dry-run
+```
+
+`--no-web` 仅关闭页面，管理 API 和后台服务仍运行。`--no-auto-start-qmt` 禁止本次实例自动启动和定时重启 QMT。`--dry-run` 只检查启动参数。需要独立配置目录时使用 `--home D:\cfquant_state`。
+
+`start_cfquant.bat` 保留解释器选择、自动安装、后台启动、打开浏览器与日志入口。批处理不可用时可直接使用上述命令。直接 Python 启动只跳过启动前的依赖安装；后续用户主动发起的 SDK 安装、项目升级和 QMT 运行库准备仍按对应功能执行。
+
+## 仅通过 pip 安装
+
+```powershell
+python -m pip install --upgrade cfquant --index-url https://pypi.org/simple
+python -m cfquant
+```
+
+这条路径无需源码目录中的 `main.py`，也不依赖 `cfquant` 控制台命令是否加入 PATH。`python -m cfquant --help` 可查看同一套启动参数。
+
+## 自动安装的备用源
+
+启动安装助手、外部 SDK 安装及使用同一安装助手的维护操作，默认按以下顺序独立尝试：
+
+1. PyPI：`https://pypi.org/simple`
+2. 阿里云：`https://mirrors.aliyun.com/pypi/simple`
+3. 清华：`https://pypi.tuna.tsinghua.edu.cn/simple`
+
+连接、证书、源端 HTTP 错误、超时或镜像缺包时切换下一源，成功后停止。不会通过 `--extra-index-url` 同时合并这些源；本地构建错误或权限错误直接保留失败结果。连接默认超时 10 秒、源内重试 0 次；每次 pip 执行也有进程超时，全部失败时返回错误及尝试记录。
+
+自定义有序源列表，PowerShell 示例：
+
+```powershell
+$env:CFQUANT_PIP_INDEX_URLS = "https://mirrors.aliyun.com/pypi/simple;https://pypi.org/simple"
+.\start_cfquant.bat
+```
+
+源选择优先级为 `CFQUANT_PIP_INDEX_URLS`、`CFQUANT_PIP_INDEX_URL`、`PIP_INDEX_URL`、默认列表。显式设置单源时只访问该源；企业源需要备用源时请显式配置完整列表。空的 `CFQUANT_PIP_INDEX_URL` 表示交给 pip 自己的配置处理。助手不会改写用户全局 pip 配置。
+
+## 手动 pip 安装遇到故障
+
+`requirements.txt` 不包含固定源，普通 pip 命令本身不会执行本项目的源切换逻辑。可以直接指定一个可用源重试：
+
+```powershell
+python -m pip install -r requirements.txt --index-url https://mirrors.aliyun.com/pypi/simple --timeout 10 --retries 0
+python main.py
+```
+
+Conda 用户先激活目标环境，或直接使用该环境 `python.exe` 的完整路径。依赖缺失时按错误提示安装到同一解释器；依赖齐全后，启动本地服务不需要为安装检查访问 PyPI。

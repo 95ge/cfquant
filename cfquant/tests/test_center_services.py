@@ -157,7 +157,7 @@ def test_remote_stop_plan_includes_only_verified_center_parent(tmp_path, monkeyp
 
 
 @pytest.mark.skipif(os.name != 'nt', reason='Windows center')
-@pytest.mark.parametrize('stop_mode', ['management', 'script'])
+@pytest.mark.parametrize('stop_mode', ['management', 'script', 'python'])
 def test_headless_center_serves_application_rpc_without_web(broker, tmp_path, stop_mode):
     """Real A with embedded TCP + owned worker, empty bindings, no actual QMT or orders."""
     from cfquant.center_client import CenterRpcClient
@@ -184,6 +184,9 @@ def test_headless_center_serves_application_rpc_without_web(broker, tmp_path, st
                PYTHONPATH=str(root), PYTHONIOENCODING='utf-8')
     command = [sys.executable, '-u', '-m', 'cfquant.center_runtime', '--no-web', '--host', '127.0.0.1',
                '--port', str(api_port), '--pipe-name', r'\\.\pipe\cfquant-headless-' + uuid.uuid4().hex]
+    if stop_mode == 'python':
+        command[2:4] = [str(root / 'main.py')]
+        env['CFQUANT_PIP_INDEX_URL'] = 'http://127.0.0.1:1/simple'
     output = state / 'parent.log'
     rpc = CenterRpcClient(timeout=3)
     with output.open('wb') as log:
@@ -273,7 +276,7 @@ def test_headless_center_serves_application_rpc_without_web(broker, tmp_path, st
             return False
         eventually(handed_off, timeout=25)
         assert rpc.request('cftrader.list_algos', dict(account_id='TEST')) == []
-        if stop_mode == 'management':
+        if stop_mode in ('management', 'python'):
             api('/api/management/stop', {})
         else:
             # Run only the ownership-checked A subroutine, never broad legacy

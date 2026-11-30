@@ -1,5 +1,5 @@
-# Use the Tsinghua PyPI mirror by default for faster installs in mainland China.
---index-url https://pypi.tuna.tsinghua.edu.cn/simple
+# Source-neutral: use pip's configuration or pass --index-url explicitly.
+# The automatic startup installer retries alternate indexes on network failures.
 
 pandas
 packaging

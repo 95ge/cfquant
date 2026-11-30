@@ -13,6 +13,7 @@
 
 ## 部署、环境与运行
 
+- [安装源与 Python 启动](python_startup.md)：备用源、手动 pip 安装、`python main.py` 和 `python -m cfquant`。
 - [QMT 部署教程](QMT部署教程.md)：统一部署步骤。
 - [极致模式](极致模式部署指南.md)、[高级模式](高级模式部署指南.md)：单 QMT 与双 QMT 的选择和要求。
 - [Web 账号运行配置](Web账号运行配置说明.md)：绑定、模式及身份。

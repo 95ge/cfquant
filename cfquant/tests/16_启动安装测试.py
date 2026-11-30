@@ -88,12 +88,13 @@ def test_source_install_uses_regular_project_install(tmp_path):
     assert command[-1] == "."
 
 
-def test_requirements_uses_tsinghua_mirror():
+def test_requirements_does_not_force_a_package_index():
     requirements = (Path(__file__).resolve().parents[2] / "requirements.txt").read_text(
         encoding="utf-8"
     )
 
-    assert "--index-url https://pypi.tuna.tsinghua.edu.cn/simple" in requirements
+    assert not any(line.strip().startswith(("--index-url", "--extra-index-url", "-i "))
+                   for line in requirements.splitlines())
     assert "pycryptodome>=3.20" in requirements
     assert "Crypto.Cipher" in requirements
     assert "importlib-resources>=5" in requirements

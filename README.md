@@ -139,7 +139,7 @@ python -m pip show cfquant
 新用户和生产环境优先使用源码包部署。原因很简单：cfquant 的 Web 控制台、QMT 入口脚本和本地配置是一起工作的，源码包保留完整项目目录，后续在网页里检查更新、更新 Web、回滚版本、提示 QMT 入口脚本变更都更方便。
 
 1. 将项目解压到固定目录，例如 `D:\cfquant`。
-2. 直接双击项目目录中的 `start_cfquant.bat`。启动脚本会使用项目 `.venv`（如果存在）或当前 Python，先检查当前环境是否已经安装 `cfquant`；已通过 PyPI 或其他方式安装时直接跳过，缺失时会用等价于 `python -m pip install --editable .` 的参数列表自动安装当前源码版本，不需要用户手动执行安装命令。若 Web 端口上已经运行 cfquant，会直接复用已有实例并打开页面；若端口被其他程序占用，会提示换端口或停止占用进程。
+2. 双击项目目录中的 `start_cfquant.bat`，或按下方说明手动安装后运行 `python main.py`。批处理会选择 Python 并检查已安装版本；版本一致时跳过源码安装，缺失或版本不同时自动安装当前源码。若 Web 端口上已经运行 cfquant，会复用已有实例；若端口被其他程序占用，会提示处理端口冲突。
 
 首次启动时，Web 配置中可能还没有保存 Python 解释器。此时不需要先手工填写配置：`start_cfquant.bat` 会先寻找项目 `.venv`、`CFQUANT_PYTHON_EXE`、当前或常见 Conda 安装目录，以及 `%USERPROFILE%\.conda\environments.txt` 中登记的环境，找到后用该解释器启动 Web 控制台。
 
@@ -156,7 +156,16 @@ Web 控制台首次启动时，如果尚无账号绑定，会直接进入“账�
 
 自动安装失败时，启动窗口会保持打开，并把安装日志写入 `log\startup\cfquant_startup.log`，修复 Python、网络或权限问题后重新启动即可。
 
-项目默认使用清华 PyPI 镜像安装依赖，适合中国大陆网络环境。启动脚本、网页源码更新、`requirements.txt` 安装都会遵循这个设置。需要切换到企业私有源或其他镜像时，可在启动前设置 `CFQUANT_PIP_INDEX_URL` 环境变量。
+自动安装默认依次尝试 **PyPI 官方源 → 阿里云 → 清华**；网络、源端错误或镜像缺包时切换，成功后停止。`requirements.txt` 不再固定下载源，手动 pip 命令可使用自己的配置或 `--index-url`。自定义单源可设置 `CFQUANT_PIP_INDEX_URL`，按顺序指定多个源可设置 `CFQUANT_PIP_INDEX_URLS`，以分号分隔。显式单源不会自动追加公共源，详见[安装源与 Python 启动](docs/python_startup.md)。
+
+批处理不能运行时，在项目根目录使用同一个 Python 完成安装和启动：
+
+```powershell
+python -m pip install -r requirements.txt --index-url https://pypi.org/simple
+python main.py
+```
+
+`main.py` 直接使用当前解释器和相邻源码启动中心 A 与 Web，不执行启动前的 pip 安装，也不依赖批处理或 PowerShell。安装完成后无需每次执行 pip。默认访问 `http://127.0.0.1:8765/`，终端保持运行，按 `Ctrl+C` 退出；可使用 `python main.py --port 8766` 或 `python main.py --help`。需要让新的终端实例不自动启动 QMT，可加 `--no-auto-start-qmt`。
 
 #### 方式二：PyPI 安装（适合外部 Python 或不需要源码更新的环境）
 
@@ -172,7 +181,7 @@ python -m pip install --upgrade cfquant
 cfquant run
 ```
 
-也可以使用 `cfquant serve`、`cfquant center` 或 `cfquant-web`，这些入口均启动独立中心 A。仅运行后台可用 `cfquant center --no-web`，管理 API 仍可调用。首次部署通常保留页面，访问 <http://127.0.0.1:8765/> 配置 QMT 目录和账号；保存绑定后，由 A 自动启动 QMT、安装运行环境并部署极致模式入口，无需手工导出或导入 QMT 策略：
+控制台命令不在 PATH 时可使用 `python -m cfquant`。也可以使用 `cfquant serve`、`cfquant center` 或 `cfquant-web`，这些入口均启动独立中心 A。仅运行后台可用 `cfquant center --no-web`，管理 API 仍可调用。首次部署通常保留页面，访问 <http://127.0.0.1:8765/> 配置 QMT 目录和账号；保存绑定后，由 A 自动启动 QMT、安装运行环境并部署极致模式入口，无需手工导出或导入 QMT 策略：
 
 ```powershell
 cfquant qmt-scripts --output D:\QMT\cfquant

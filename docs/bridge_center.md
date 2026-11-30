@@ -29,6 +29,8 @@ python -m pip install --editable . --no-deps
 cfquant center --socket-host 127.0.0.1 --socket-port 2049 --no-web
 ```
 
+源码目录也可在安装依赖后执行 `python main.py --no-web`，无需批处理或启动前的 pip 检查；备用源和手动启动步骤见[安装源与 Python 启动](python_startup.md)。
+
 `--no-web` 关闭页面展示，业务与管理 API 继续运行。旧的 `cfquant serve`、`cfquant_web_server.py` 和批处理入口继续启动 A，无需另外部署分发服务。
 
 环境变量以 `CFQUANT_SOCKET_HOST`、`CFQUANT_SOCKET_PORT`、`CFQUANT_SOCKET_TOKEN` 为准，未设置时兼容对应的 `CFQUANT_LTTX_*`。旧 `--lttx-host/--lttx-port` 是新参数的别名。默认 token 仍为字符串 `LTtx`，仅用于配置兼容；自定义 token 必须在 A、SDK 和 TCP 模式 QMT 中一致。

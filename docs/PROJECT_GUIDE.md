@@ -21,7 +21,7 @@ MiniQMT 策略的主要业务逻辑可以继续保留。CFQuant 兼容 `xtdata`�
 
 1. 在 Windows 下载并安装 QMT，无需预先登录。
 2. 安装 Python 3.8--3.12；已有 MiniQMT 策略项目可在目标环境执行 `python -m pip install --upgrade cfquant`。
-3. 源码部署运行 `start_cfquant.bat`，或在已安装包的环境中执行 `cfquant run`。
+3. 源码部署运行 `start_cfquant.bat`，或手动安装依赖后执行 `python main.py`；已安装包的环境可执行 `python -m cfquant`。见[安装源与 Python 启动](python_startup.md)。
 4. 打开 `http://127.0.0.1:8765/`，完成大 QMT 目录、账户和账户类型绑定；默认使用单 QMT 极致模式；双 QMT 分工可选择高级模式。
 5. 保存绑定后，A 后台自动准备 Python 运行环境、启动 QMT 并部署对应桥接入口。
 6. 在“接口测试”中验证行情、资金、持仓和委托，然后接入策略。

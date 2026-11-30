@@ -4,10 +4,12 @@
 from __future__ import print_function
 
 import os
+import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from urllib.parse import urlsplit
 
 if __package__:
     from .qmt_dependencies import FRIDA_REQUIREMENT, FRIDA_VERSION, report_startup_dependencies
@@ -40,7 +42,12 @@ def _hidden_subprocess_kwargs():
     except Exception:
         pass
     return kwargs
-DEFAULT_PIP_INDEX_URL = "https://pypi.tuna.tsinghua.edu.cn/simple"
+DEFAULT_PIP_INDEX_URL = "https://pypi.org/simple"
+DEFAULT_PIP_INDEX_URLS = (
+    DEFAULT_PIP_INDEX_URL,
+    "https://mirrors.aliyun.com/pypi/simple",
+    "https://pypi.tuna.tsinghua.edu.cn/simple",
+)
 PIP_INDEX_URL_ENV = "CFQUANT_PIP_INDEX_URL"
 INSTALLED_CHECK_CODE = (
     "import importlib.metadata as metadata\n"
@@ -69,10 +76,72 @@ def installed_check_args(python_exe=None):
     return [python_exe or sys.executable, "-c", INSTALLED_CHECK_CODE]
 
 
+def pip_index_urls():
+    """Use one index at a time; explicit private indexes never gain public fallbacks."""
+    configured = os.environ.get("CFQUANT_PIP_INDEX_URLS")
+    if configured is not None:
+        values = re.split(r"[;,\s]+", configured.strip())
+    else:
+        primary = os.environ.get(PIP_INDEX_URL_ENV, os.environ.get("PIP_INDEX_URL"))
+        if primary is not None:
+            values = [primary.strip()]
+        else:
+            values = list(DEFAULT_PIP_INDEX_URLS)
+    # An empty explicit setting delegates index selection to pip's own config.
+    return list(dict.fromkeys(value for value in values if value)) or [None]
+
+
 def pip_index_args():
-    """Return the configured pip index, defaulting to the Tsinghua mirror."""
-    index_url = os.environ.get(PIP_INDEX_URL_ENV, DEFAULT_PIP_INDEX_URL).strip()
+    """Select the first configured source; failures are handled by the runner."""
+    index_url = pip_index_urls()[0]
     return ["--index-url", index_url] if index_url else []
+
+
+def _pip_install_commands(command):
+    command = list(command)
+    if command[1:4] != ["-m", "pip", "install"] or "--no-index" in command:
+        return [command]
+    # Limit connection waits; retain caller-provided pip timeout/retry options.
+    for option, value in (("--timeout", "10"), ("--retries", "0")):
+        if option not in command and not any(arg.startswith(option + "=") for arg in command):
+            command[4:4] = [option, value]
+    sources = pip_index_urls()
+    if "--index-url" not in command:
+        return [command]
+    position = command.index("--index-url") + 1
+    # Never replace an independently supplied source with automatic defaults.
+    if command[position] != sources[0]:
+        return [command]
+    commands = []
+    for source in sources:
+        if source:
+            attempt = list(command)
+            attempt[position] = source
+            commands.append(attempt)
+    return commands or [command]
+
+
+def _pip_source_label(command):
+    if "--index-url" not in command:
+        return "pip configuration"
+    value = urlsplit(command[command.index("--index-url") + 1])
+    # Do not put authentication/query parameters from a custom URL in our log.
+    return value.hostname or "configured index"
+
+
+def _pip_source_failure(result):
+    if result.get("timed_out"):
+        return True
+    output = (result.get("output") or "").lower()
+    return any(marker in output for marker in (
+        "could not fetch url", "connectionerror", "connection refused", "connection reset",
+        "connection aborted", "newconnectionerror", "connecttimeout", "readtimeout",
+        "timed out", "temporary failure in name resolution", "name or service not known",
+        "getaddrinfo failed", "network is unreachable", "proxyerror", "sslerror",
+        "certificate verify failed", "401 client error", "403 client error", "404 client error",
+        "429 client error", "500 server error", "502 server error", "503 server error",
+        "504 server error", "no matching distribution found", "could not find a version that satisfies",
+    ))
 
 
 def editable_install_args(project_root, python_exe=None, no_deps=False):
@@ -143,13 +212,15 @@ def tomli_install_args(project_root=None, python_exe=None):
 
 
 def _output_tail(value, limit=6000):
+    if isinstance(value, bytes):
+        value = value.decode("utf-8", errors="replace")
     text = str(value or "")
     if len(text) <= int(limit):
         return text
     return "...(output truncated)...\n" + text[-int(limit):]
 
 
-def _run_pip_command(
+def _run_pip_attempt(
     command,
     project_root,
     timeout=180.0,
@@ -175,7 +246,7 @@ def _run_pip_command(
             "ok": completed.returncode == 0,
             "returncode": completed.returncode,
             "timed_out": False,
-            "output": _output_tail(completed.stdout, output_limit),
+            "output": _output_tail(getattr(completed, "stdout", ""), output_limit),
             "error": "",
         }
     except subprocess.TimeoutExpired as error:
@@ -195,6 +266,26 @@ def _run_pip_command(
             "output": _output_tail(error, output_limit),
             "error": str(error),
         }
+
+
+def _run_pip_command(command, project_root, timeout=180.0, output_limit=6000, subprocess_kwargs=None):
+    """Retry index/network failures sequentially, preserving build errors and exit status."""
+    commands = _pip_install_commands(command)
+    attempts, outputs = [], []
+    for candidate in commands:
+        label = _pip_source_label(candidate)
+        if attempts:
+            print("[INFO] pip source unavailable; trying %s" % label, flush=True)
+        result = _run_pip_attempt(candidate, project_root, timeout=timeout,
+                                  output_limit=output_limit, subprocess_kwargs=subprocess_kwargs)
+        attempts.append({"source": label, "returncode": result["returncode"],
+                         "timed_out": result["timed_out"], "ok": result["ok"]})
+        outputs.append(result["output"])
+        if result["ok"] or not _pip_source_failure(result):
+            break
+    result["attempts"] = attempts
+    result["output"] = _output_tail("\n\n".join(outputs), output_limit)
+    return result
 
 
 def _read_installed_version():
@@ -361,21 +452,15 @@ def run_editable_install(
         "command": [str(item) for item in command],
         "command_text": subprocess.list2cmdline([str(item) for item in command]),
     })
-    kwargs = {
-        "cwd": str(project_root),
-        "env": pip_environment(),
-        "stdout": subprocess.PIPE,
-        "stderr": subprocess.STDOUT,
-        "text": True,
-        "encoding": "utf-8",
-        "errors": "replace",
-        "timeout": float(timeout),
-    }
-    kwargs.update(_hidden_subprocess_kwargs())
-    if subprocess_kwargs:
-        kwargs.update(dict(subprocess_kwargs))
     try:
-        completed = subprocess.run(command, **kwargs)
+        execution = _run_pip_command(command, project_root, timeout=timeout,
+                                     output_limit=output_limit, subprocess_kwargs=subprocess_kwargs)
+        result["pip_attempts"] = execution["attempts"]
+        if execution["timed_out"]:
+            raise subprocess.TimeoutExpired(command, timeout, output=execution["output"])
+        if execution["returncode"] is None:
+            raise RuntimeError(execution["error"])
+        completed = subprocess.CompletedProcess(command, execution["returncode"], execution["output"])
         output = _output_tail(completed.stdout, output_limit)
         result["returncode"] = completed.returncode
         result["output"] = _combine_install_output(
@@ -473,6 +558,12 @@ def neutral_check_cwd():
 
 
 def run(args, cwd, quiet=False, clear_pythonpath=False):
+    if list(args)[1:4] == ["-m", "pip", "install"]:
+        result = _run_pip_command(args, cwd)
+        if not quiet and result["output"]:
+            print(result["output"], flush=True)
+        return subprocess.CompletedProcess(args, result["returncode"] if result["returncode"] is not None else 1,
+                                           result["output"])
     stdout = subprocess.DEVNULL if quiet else None
     stderr = subprocess.DEVNULL if quiet else None
     return subprocess.run(
@@ -540,12 +631,11 @@ def reconcile_startup_frida(project_root, python_exe):
         return
     print("[INFO] Installing QMT compatibility dependency: %s" % FRIDA_REQUIREMENT)
     command = [python_exe, "-m", "pip", "install", "--disable-pip-version-check", "--no-input",
-               "--timeout", "15", "--retries", "1"] + pip_index_args() + [FRIDA_REQUIREMENT]
+               "--timeout", "10", "--retries", "0"] + pip_index_args() + [FRIDA_REQUIREMENT]
     try:
-        completed = subprocess.run(command, cwd=str(project_root), env=pip_environment(),
-                                   timeout=120, **_hidden_subprocess_kwargs())
-        if completed.returncode:
-            raise RuntimeError("pip exit code %s" % completed.returncode)
+        result = _run_pip_command(command, project_root, timeout=120)
+        if not result["ok"]:
+            raise RuntimeError(result.get("error") or "pip exit code %s" % result["returncode"])
     except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
         print("[WARN] Frida compatibility repair failed: %s. Web can continue; use manual QMT login." % error)
     report_startup_dependencies(python_exe)

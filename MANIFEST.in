@@ -1,5 +1,6 @@
 include README.md
 include requirements.txt
+include main.py
 include cfquant_web_server.py
 include cfquant_pipe_hub.py
 

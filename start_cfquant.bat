@@ -64,6 +64,9 @@ if errorlevel 1 (
 call :ensure_cfquant_package
 if errorlevel 1 (
     echo [ERROR] cfquant package version check or installation failed.
+    echo [HELP] Manual startup from the project directory:
+    echo   "%PYTHON_EXE%" -m pip install -r requirements.txt --index-url https://pypi.org/simple
+    echo   "%PYTHON_EXE%" main.py
     call :show_logs
     call :pause_on_error
     endlocal
