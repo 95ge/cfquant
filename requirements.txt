@@ -19,3 +19,5 @@ frida==17.16.4; sys_platform == 'win32'
 typing_extensions>=4.4; python_version < '3.11'
 pywin32>=306; sys_platform == 'win32'
 pefile>=2023.2.7; sys_platform == 'win32'
+# A's direct TCP transport uses Python's standard library (socket/asyncio).
+# No LTtx, pyzmq or websocket package is required for SDK channel distribution.

@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from cfquant import configure, get_client, xtconstant, xtdata
-from cfquant.client import LTtxRpcClient
+from cfquant.client import SocketRpcClient
 from cfquant.protocol import encode_value
 from cfquant.xttrader import XtQuantTrader, XtQuantTraderCallback
 from cfquant.xttype import StockAccount, XtAsset, XtOrder, XtPosition, XtTrade
@@ -375,8 +375,8 @@ def main():
     account = StockAccount(settings.account_id, "STOCK", bridge_id="default")
     trader = XtQuantTrader(account=account, callback=make_trader_callback(run))
     trader.set_timeout(8)
-    direct = LTtxRpcClient(request_channel="cfquant.trade.request", timeout=6)
-    normal = LTtxRpcClient(request_channel="cfquant.normal.request", timeout=6)
+    direct = SocketRpcClient(request_channel="cfquant.trade.request", timeout=6)
+    normal = SocketRpcClient(request_channel="cfquant.normal.request", timeout=6)
     quote_subscriptions = []
     formula_subscription = None
     try:
@@ -386,7 +386,7 @@ def main():
             if not status or (status.get("runtime") or {}).get("account_id") != settings.account_id:
                 raise RuntimeError("Bridge account identity does not match")
         run.environment["sdk_client"] = type(get_client()).__name__
-        if run.environment["sdk_client"] != "WebLttxRpcClient":
+        if run.environment["sdk_client"] != "ChannelRpcClient":
             raise RuntimeError("Advanced mode web routing registry was not discovered")
         get_client().add_callback("__event__", lambda event: run.event(str(event.get("event")), event, "quote_wire"))
         direct.add_callback("__event__", lambda event: run.event(str(event.get("event")), event, "direct_trade_wire"))

@@ -97,7 +97,7 @@ def test_sdk_diagnostic_callback_measures_before_user_work_and_unsubscribes(monk
     from cfquant import client, market_channel
     from cfquant.protocol import pack_quote_latency_event
     transport = FakeTx()
-    monkeypatch.setattr(client, '_load_txl', lambda: lambda *a, **kw: transport)
+    monkeypatch.setattr(client, '_transport_factory', lambda: lambda *a, **kw: transport)
     monkeypatch.setattr(xtdata, 'get_client', lambda: pytest.fail('whole quote must not use RPC'))
     monkeypatch.setattr(diagnostics.time, 'time', lambda: (STAMP + 40) / 1000)
     received = []
@@ -204,7 +204,7 @@ def test_print_script_reports_and_cleans_up_on_keyboard_interrupt(monkeypatch, c
 
 def test_web_lttx_forwards_diagnostic_envelope_and_unsubscribes(monkeypatch):
     messages = []
-    router = web.LttxWebRouteServer()
+    router = web.ApplicationRouteServer()
     router.tx = SimpleNamespace(push=lambda kind, payload, channel: messages.append((kind, loads_message(payload), channel)))
     packet = envelope()
     def acquire(key, codes, callback, **kwargs):

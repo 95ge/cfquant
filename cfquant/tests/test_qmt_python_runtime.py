@@ -196,11 +196,10 @@ def test_trade_runtime_job_switches_and_restarts_only_trade_qmt(tmp_path, monkey
     assert target["_qmt_binding_source_row"]["qmt_dir"] == row["qmt_dir"]
     assert web._qmt_auto_login_session_key(target) != web._qmt_auto_login_session_key(row)
     assert row["qmt_dir"] == str(normal.qmt_dir)
-    if auto_fill:
-        store.password.assert_called_once_with(str(normal.qmt_dir), "fixture-login")
-        store.save.assert_called_once_with(str(trade.bin_dir), "fixture-login", "fixture-password")
-    else:
-        store.save.assert_not_called()
+    # The managed login worker reads the source binding's credential directly;
+    # runtime switching must not create an independent stale password copy.
+    store.password.assert_not_called()
+    store.save.assert_not_called()
 
 
 def test_two_qmt_runtime_capabilities_are_checked_independently(tmp_path, monkeypatch):

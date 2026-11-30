@@ -448,7 +448,7 @@ def test_websocket_broadcast_encodes_once_and_slow_client_is_independent(monkeyp
 
 
 def test_web_route_parallel_clients_and_expired_query_not_order(monkeypatch):
-    route = web.LttxWebRouteServer()
+    route = web.ApplicationRouteServer()
     route.tx = SimpleNamespace(push=lambda *args: replies.append(protocol.loads_message(args[1])))
     entered, release = threading.Event(), threading.Event()
     replies, calls = [], []
@@ -458,7 +458,7 @@ def test_web_route_parallel_clients_and_expired_query_not_order(monkeypatch):
             entered.set()
             assert release.wait(3)
         return True, {}
-    monkeypatch.setattr(web, 'route_external_lttx_request', dispatch)
+    monkeypatch.setattr(web, 'route_application_request', dispatch)
     def enqueue(identity, client='a', action='xtdata.get_full_tick', timeout=5):
         route._enqueue_raw(protocol.pack_request(action, client_id=client, request_id=identity, timeout=timeout), route.tx)
     try:
@@ -483,7 +483,7 @@ def test_web_route_parallel_clients_and_expired_query_not_order(monkeypatch):
 
 @pytest.mark.parametrize('action', ['xtdata.subscribe_quote', 'xtdata.subscribe_whole_quote'])
 def test_subscription_completed_after_connection_change_is_released(monkeypatch, action):
-    route = web.LttxWebRouteServer()
+    route = web.ApplicationRouteServer()
     old = SimpleNamespace(push=lambda *args: pytest.fail('sent on retired transport'))
     route.tx = old
     released = []
@@ -497,7 +497,7 @@ def test_subscription_completed_after_connection_change_is_released(monkeypatch,
         acquire=acquire, release=released.append,
         status=lambda: {'source': {'bridge_id': 'test', 'channel': 'normal'}},
     ))
-    monkeypatch.setattr(web, 'route_external_lttx_request', dispatch)
+    monkeypatch.setattr(web, 'route_application_request', dispatch)
     monkeypatch.setattr(route, '_release_external_quote', lambda row, timeout: released.append(row['native_id']))
     route._handle_raw(protocol.pack_request(action, {'code_list': ['SH', 'SZ', 'BJ']}, client_id='a'), response_tx=old)
     assert released == [77] and not route._quote_routes and not route._quote_event_routes

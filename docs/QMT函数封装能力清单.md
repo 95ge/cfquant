@@ -39,9 +39,9 @@ cfquant 的本质是把外部程序、Web 控制台和大 QMT 策略环境连起
 | --- | --- | --- |
 | 桥接连通检测 | `cfquant.ping` / `GET /api/status` | 普通桥、极速桥都支持。 |
 | 桥接状态查询 | `cfquant.status` / `GET /api/status` | 返回 context、tx、通道、队列等状态。 |
-| 通信模式切换 | `GET /api/transport` / `POST /api/transport` | 支持通用模式 `ctypes`、高级模式 `lttx`、极致模式 `lite`；高级模式要求普通 QMT、极速交易端同时在线。 |
-| `xtdata` 高级模式路由 | Web 请求路由 / 客户端请求路由 | 只读 `xtdata` 默认极速交易桥优先、普通桥回退；订阅、下载、callback/event 类 `xtdata` 固定普通桥。 |
-| PipeHub 状态 | `GET /api/pipe-hub` / `POST /api/pipe-hub/start` / `POST /api/pipe-hub/stop` | 通用模式使用；负责单文件 ctypes 双通道的请求、响应和回调转发。 |
+| 通信模式切换 | `GET /api/transport` / `POST /api/transport` | 单 QMT 为 `lite`；双 QMT 高级模式为 `lite_advanced`（管道）或历史配置值 `lttx`（新 TCP）。通用模式不再新建，配置方式见部署指南。 |
+| `xtdata` 高级模式路由 | A 请求路由 / 管理 API | 根据请求类型、行情提供者及绑定选取桥接；订阅和对外回调由普通端拥有，具体请求通道以运行状态与响应信息为准。 |
+| PipeHub 状态 | `GET /api/pipe-hub` / `POST /api/pipe-hub/start` / `POST /api/pipe-hub/stop` | A 内置命名管道服务，供极致模式和 ctypes 高级模式接入；查询、交易与全推收发分离。 |
 | 多账号路由 | Web 账号绑定 / `account_key` | 同一 QMT 的多个普通、信用、期货、期货期权、股票期权账户共用一个 `bridge_id`，请求按 `bridge_id:account_type:account_id` 路由；多个 QMT 使用不同 `bridge_id` 和对应频道。 |
 | QMT 核心更新 | `POST /api/account-config/update-core` | 将当前项目里的 cfquant 核心文件同步到绑定 QMT 目录，用于客户侧更新桥脚本。 |
 | QMT 日志语言设置 | `cfquant.set_log_language` | 用于桥接脚本日志中英文切换。 |

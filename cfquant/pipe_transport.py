@@ -327,7 +327,7 @@ class PipeTxClient(object):
     QMT-side tx-like adapter over a named pipe hub.
 
     It intentionally exposes start_tx/start_txg/push/close so bridge classes can
-    reuse the existing LTtx-oriented dispatch code without changing behavior.
+    reuse the existing channel dispatch code without changing behavior.
     """
 
     def __init__(
@@ -385,6 +385,11 @@ class PipeTxClient(object):
         # observe callback/quote counters without issuing a request on the
         # already busy QMT thread.
         self.status_provider = None
+        self.quote_conn = None
+        self._quote_sender = None
+        self._quote_thread = None
+        self._quote_demand = (None, -1, 0.0)
+        self.quote_error = ''
 
     def start(self):
         with self.conn_lock:
@@ -398,6 +403,9 @@ class PipeTxClient(object):
             self.thread = threading.Thread(target=self._connect_loop, name="cfquant-pipe-connect")
             self.thread.daemon = True
             self.thread.start()
+            self._quote_thread = threading.Thread(target=self._quote_connect_loop,
+                                                   name='cfquant-pipe-quotes', daemon=True)
+            self._quote_thread.start()
             if self.heartbeat_interval > 0 or self.send_timeout > 0:
                 self.heartbeat_thread = threading.Thread(target=self._heartbeat_loop, name="cfquant-pipe-heartbeat")
                 self.heartbeat_thread.daemon = True
@@ -413,6 +421,8 @@ class PipeTxClient(object):
         return {"code": 0, "msg": "pipe request channel registered"}
 
     def push(self, key, payload, channel):
+        if channel == 'all_gp_hq':
+            return self._push_quote(key, payload, channel)
         if isinstance(payload, bytes):
             payload = payload.decode("utf-8", errors="replace")
         conn, generation = self._get_tx_state()
@@ -461,6 +471,8 @@ class PipeTxClient(object):
             self._connecting_conns.clear()
             sender = self._sender
             workers = (self.thread, self.heartbeat_thread)
+        self._drop_quote()
+        workers += (self._quote_thread,)
         # Interrupt ReadFile/WriteFile, including either hello handshake,
         # before joining. Native cleanup and joins must not hold conn_lock.
         self._drop_pair(None, reason="pipe tx client closed", conns=connecting)
@@ -540,6 +552,9 @@ class PipeTxClient(object):
             envelope = loads_pipe_message(raw)
             if envelope:
                 payload = envelope.get("payload")
+                if isinstance(payload, str) and payload.startswith('cfquant.uplink:'):
+                    self._set_quote_demand(json.loads(payload[len('cfquant.uplink:'):]))
+                    continue
                 if payload and not self._queue_received(payload):
                     return
                 continue
@@ -609,6 +624,7 @@ class PipeTxClient(object):
                         close_conns.append(conn)
                 self.rx_conn = None
                 self.tx_conn = None
+                self._quote_demand = (None, -1, 0.0)
                 if reason:
                     self.last_error = reason
             for conn in conns or ():
@@ -676,7 +692,82 @@ class PipeTxClient(object):
 
     def send_status(self):
         sender = self._sender
-        return sender.status() if sender is not None else {"queued_frames": 0, "buffered_bytes": 0, "error": self.last_error}
+        result = sender.status() if sender is not None else {"queued_frames": 0, "buffered_bytes": 0, "error": self.last_error}
+        result['quotes'] = self._quote_sender.status() if self._quote_sender else {'error': self.quote_error}
+        result['quote_demand'] = self.quote_demand_active()
+        return result
+
+    def _set_quote_demand(self, data):
+        epoch, revision = data.get('epoch'), int(data.get('revision', 0))
+        with self.conn_lock:
+            if self._quote_demand[0] == epoch and revision < self._quote_demand[1]:
+                return
+            expires = time.monotonic() + min(15, max(0, float(data.get('ttl', 0)))) if data.get('enabled') else 0.0
+            self._quote_demand = (epoch, revision, expires)
+
+    def quote_demand_active(self):
+        return self.quote_conn is not None and time.monotonic() < self._quote_demand[2]
+
+    def _quote_connect_loop(self):
+        # The large uplink has its own connection, FIFO writer and watchdog.
+        # Never reconnect or write synchronously inside the native callback.
+        while not self._stop_event.is_set():
+            conn = None
+            try:
+                if time.monotonic() >= self._quote_demand[2]:
+                    self._stop_event.wait(.1)
+                    continue
+                conn = self._open_connection('qmt_quote')
+                with self.conn_lock:
+                    self._connecting_conns.discard(conn)
+                    if self._closed:
+                        raise ConnectionAbortedError('pipe quote client closed')
+                    self._quote_sender = OrderedSender(
+                        # This connection's hello fixes source and channel.
+                        # Forward the frozen event without a second JSON envelope.
+                        lambda item, target=conn: target.write_frame(item[1]),
+                        lambda error, target=conn: self._drop_quote(str(error), target), max_bytes=self.send_max_bytes)
+                    self.quote_conn = conn
+                while not self._stop_event.wait(.2) and self.quote_conn is conn:
+                    sender = self._quote_sender
+                    if time.monotonic() >= self._quote_demand[2]:
+                        break
+                    if sender and self.send_timeout > 0 and sender.status()['oldest_age_ms'] > self.send_timeout * 1000:
+                        raise TimeoutError('quote uplink backlog expired')
+            except Exception as error:
+                self.quote_error = str(error)
+            finally:
+                if conn is not None:
+                    with self.conn_lock:
+                        self._connecting_conns.discard(conn)
+                    self._drop_quote(conn=conn)
+            self._stop_event.wait(self.reconnect_interval)
+
+    def _push_quote(self, key, payload, channel):
+        with self.conn_lock:
+            sender, conn = self._quote_sender, self.quote_conn
+        if sender is None or conn is None:
+            return {'code': -1, 'msg': 'quote uplink is not connected'}
+        try:
+            if not isinstance(payload, str):
+                raise TypeError('quote payload must be an encoded string')
+            sender.submit((key, payload, channel), size=sys.getsizeof(payload) + 1024)
+            return {'code': 0, 'msg': 'queued'}
+        except Exception as error:
+            self._drop_quote(str(error), conn)
+            return {'code': -1, 'msg': str(error)}
+
+    def _drop_quote(self, reason='', conn=None):
+        with self.conn_lock:
+            target = conn or self.quote_conn
+            if conn is None or self.quote_conn is conn:
+                if self._quote_sender:
+                    self._quote_sender.close()
+                self._quote_sender = None
+                self.quote_conn = None
+                if reason:
+                    self.quote_error = reason
+        self._close_conns((target,))
 
     def _log(self, msg):
         if self.show and get_log_enabled():

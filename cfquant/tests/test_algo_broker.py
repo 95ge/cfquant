@@ -97,7 +97,7 @@ def test_external_algorithm_route_restores_account_identity(monkeypatch):
     engine = SimpleNamespace(submit=lambda params:submitted.append(params) or "algo_test",
                              query=lambda algo,account:{"algo_id":algo,"account":account})
     monkeypatch.setattr(web, "algorithm_engine", lambda:engine)
-    result, meta = web.route_external_lttx_request(dict(action="cftrader.order_algo",
+    result, meta = web.route_application_request(dict(action="cftrader.order_algo",
         params=dict(account={"account_id":"TEST_ONLY","account_type":"STOCK"},algo="TWAP",channel="trade")))
     assert result == "algo_test" and meta["route"] == "algorithm_service"
     assert submitted[0]["account"]["bridge_id"] == "test-bridge"

@@ -1,18 +1,19 @@
-"""SDK requests through the independent center, account callbacks through LTtx."""
+"""SDK requests through the independent center, account callbacks through A TCP."""
 import threading
 
-from .client import WebLttxRpcClient
+from .client import ChannelRpcClient
 from .bridge_center import CENTER_CHANNEL
 from .market_channel import ChannelSubscription
 
 
-class CenterRpcClient(WebLttxRpcClient):
+class CenterRpcClient(ChannelRpcClient):
     def __init__(self, request_channel=None, registry=None, **kwargs):
         self.bridge_request_channel = ('trade' if str(request_channel).endswith('.trade.request') else
                                        'normal' if str(request_channel).endswith('.normal.request') else request_channel)
         self.registry = registry or {}
         self._account_channels = {}
         self._account_lock = threading.RLock()
+        self._query_clients = {}
         super().__init__(request_channel=self.registry.get('center_request_channel') or CENTER_CHANNEL,
                          registry=self.registry or {'center_request_channel': CENTER_CHANNEL}, **kwargs)
 
@@ -21,6 +22,19 @@ class CenterRpcClient(WebLttxRpcClient):
         channel = request_channel or self.bridge_request_channel
         if channel:
             params['_center_request_channel'] = channel
+        # Market snapshots/history never share the trading reply socket.
+        if action.startswith(('xtdata.get_', 'xtdata.download_')):
+            from .client import SocketRpcClient
+            lane = 'bulk' if action.startswith('xtdata.download_') or any(
+                name in action for name in ('market_data', 'financial_data', 'history')) else 'query'
+            with self._account_lock:
+                client = self._query_clients.get(lane)
+                if client is None:
+                    client = self._query_clients[lane] = SocketRpcClient(host=self.host, port=self.port,
+                        token=self.token, timeout=self.timeout, request_channel=self.request_channel,
+                        client_id=self.client_id + '.' + lane)
+                    client.add_callback('__event__', self._dispatch_event)
+            return client.request(action, params, timeout=timeout, response_meta=response_meta)
         if action in ('xttrader.subscribe', 'xttrader.unsubscribe', 'cfquant.account_subscription_status'):
             route = super().request('cfquant.center.route', dict(params, action=action), timeout=timeout)
             # Also work with centers started before callback-owner routing was
@@ -41,7 +55,7 @@ class CenterRpcClient(WebLttxRpcClient):
                     self._account_channels[event_channel] = subscription
                 else:
                     subscription = existing
-            # LTtx may retry connecting for a long time. close()/unsubscribe()
+            # A connection may be waiting for its handshake. close()/unsubscribe()
             # must be able to acquire the map lock and cancel that connection.
             if action == 'xttrader.unsubscribe':
                 if subscription:
@@ -62,10 +76,14 @@ class CenterRpcClient(WebLttxRpcClient):
 
     def close(self):
         with self._account_lock:
+            queries = list(self._query_clients.values())
+            self._query_clients.clear()
             subscriptions = list(self._account_channels.values())
             self._account_channels.clear()
         for subscription in subscriptions:
             subscription.close()
+        for client in queries:
+            client.close()
         super().close()
 
     def callback_status(self):

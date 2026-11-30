@@ -234,7 +234,7 @@ class _CqStrategyLease(object):
                         raise RuntimeError("The account's cfquant strategy mode has changed.")
                     return None
                 self.calls += 1
-            # LTtx init runs its bridge loop synchronously. The watchdog must
+            # The TCP bridge init runs its bridge loop synchronously. The watchdog must
             # remain able to close that loop while init is still on the stack.
             try:
                 return function(*args, **kwargs)

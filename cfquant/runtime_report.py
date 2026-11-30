@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """QMT runtime version marker helpers.
 
-The marker file is intentionally independent from LTtx and pipe RPC so the web
+The marker file is intentionally independent from TCP and pipe RPC so the web
 process can identify the running QMT script version even while request channels
 are blocked or still warming up.
 """

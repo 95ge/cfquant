@@ -29,12 +29,14 @@ CFQuant 的迁移目标是**保留 MiniQMT 策略的接口和函数调用方式*
 
 ```text
 外部策略进程
-  -> cfquant Python SDK / HTTP API / Web 控制台
-  -> cfquant Web 统一路由
-  -> PipeHub 或 LTtx
+  -> cfquant Python SDK
+  -> A 内置 TCP / 账号路由
+  -> QMT 管道或 TCP 桥接
   -> QMT 入口脚本
   -> 大 QMT 交易、查询、行情能力
 ```
+
+HTTP API 和 Web 控制台由 A 的业务工作进程提供。进程和回调路径见[运行架构](architecture.md)。
 
 和 miniQMT 的区别：
 
@@ -42,13 +44,13 @@ CFQuant 的迁移目标是**保留 MiniQMT 策略的接口和函数调用方式*
 | --- | --- | --- |
 | 运行位置 | 外部程序直接连接 miniQMT 客户端 | 大 QMT 内运行桥接脚本，外部程序请求本地 cfquant 服务 |
 | 账号识别 | 常见做法是用 `session_id` 区分连接 | 用 Web 绑定生成的 `account_key`、`bridge_id` 和账号类型路由 |
-| 多进程访问 | 多进程各自创建 trader/session | 多进程统一请求本机 cfquant 服务，再由 PipeHub/LTtx 路由 |
+| 多进程访问 | 多进程各自创建 trader/session | 多进程统一请求本机 cfquant 服务，再由 A TCP / PipeHub 路由 |
 | 数据读取 | miniQMT 本地 `xtquant` 读取较快 | 通过桥接跨进程、跨 QMT 上下文，批量读取不适合做回测主链路 |
-| 低延迟交易 | 依赖 miniQMT 和券商环境 | 统一使用极致模式自包含入口，实际耗时仍取决于 QMT、柜台和网络环境 |
+| 低延迟交易 | 依赖 miniQMT 和券商环境 | 默认极致模式，也可采用双 QMT 高级模式；实际耗时仍取决于 QMT、柜台和网络环境 |
 
 ## 运行方式
 
-当前仅支持**极致模式**。它使用自包含的 QMT 桥接入口，避免依赖 QMT 内部导入 `cfquant`，适配存在 Python 包白名单或导入限制的 QMT 环境。用户无需在通用模式和高级模式之间选择，也不需要准备两个 QMT；在前端绑定页面保存配置后，系统会自动启动 QMT、安装运行环境并部署极致模式入口。
+默认使用单 QMT **极致模式**，自包含入口适配 QMT 的 Python 包导入限制。需要两个独立 QMT 分担行情/回调与交易时，可使用[高级模式](高级模式部署指南.md)。绑定完成后，A 自动准备环境、启动 QMT 并部署入口。通用模式不再作为新部署选项。
 
 ## 迁移步骤
 
@@ -100,7 +102,7 @@ http://127.0.0.1:8765/
 - QMT 核心目录，建议填大 QMT 的 `bin.x64` 目录。
 - 是否作为共享行情数据提供商。
 
-多 QMT 或多券商时，每个账号会生成独立的 `bridge_id`。QMT 入口脚本启动时会读取对应目录下的 `cfquant_bridge_config.json`，并注册到对应通道。外部策略不要手工猜通道名，优先让 Web 按账号配置路由。
+多 QMT 或多券商时，每个账号会生成独立的 `bridge_id`。QMT 入口脚本启动时会读取对应目录下的 `cfquant_bridge_config.json`，并注册到对应通道。外部策略不要手工猜通道名，优先让 A 按账号配置路由。
 
 ### 4. 自动部署 QMT 入口
 
@@ -141,7 +143,7 @@ positions = trader.query_stock_positions(account)
 print(asset, positions)
 ```
 
-默认 `transport=auto`。只要本地 Web 服务和 QMT 入口在线，外部程序通常不需要手动配置 PipeHub、LTtx 或 HTTP 端口。
+默认 `transport=auto`。只要本地 Web 服务和 QMT 入口在线，外部程序通常不需要手动配置 PipeHub、TCP 或 HTTP 端口。
 
 详细外部接入规则见 [外部 Python 接入](外部Python接入.md)。
 
@@ -215,7 +217,7 @@ trader.start()
 原因：
 
 - miniQMT 的本地 `xtquant` 读取本地数据通常很快。
-- 大 QMT 桥接需要跨 Web、PipeHub/LTtx、QMT 策略上下文和序列化层。
+- 大 QMT 桥接需要跨 Web、A TCP / PipeHub、QMT 策略上下文和序列化层。
 - 批量历史数据读取会放大桥接开销，容易出现“策略回测慢了很多”的体感。
 
 实盘里建议 `cfquant` 负责：
@@ -274,7 +276,7 @@ trader.start()
 
 ### 多进程访问一个账户是否支持？
 
-支持。多个外部进程可以同时请求同一个本地 `cfquant` 服务，由 Web 和 PipeHub/LTtx 统一路由到对应账户。迁移时建议把原来的 `session_id` 只作为兼容参数或策略侧标识，真实路由以账号绑定为准。
+支持。多个外部进程可以同时请求同一个本地 `cfquant` 服务，由 A 内置 TCP / PipeHub 路由到对应账户。迁移时建议把原来的 `session_id` 只作为兼容参数或策略侧标识，真实路由以账号绑定为准。
 
 ### 下单能否做到 50ms 以下？
 

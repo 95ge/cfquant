@@ -59,7 +59,7 @@ def test_web_sdk_and_algorithm_share_source_and_independent_lifetimes(service):
     web_store = web.QuoteSubscriptionStore(shared_service=project,
                                           manager=SimpleNamespace(count=lambda *args: 0, broadcast=lambda e: None))
     web_store._schedule_idle_release_locked = lambda: None
-    router = web.LttxWebRouteServer()
+    router = web.ApplicationRouteServer()
     messages = []
     router.tx = SimpleNamespace(push=lambda kind, payload, client: messages.append((kind, loads_message(payload), client)))
     try:
@@ -379,7 +379,7 @@ def test_diagnostic_and_algo_share_one_rpc_and_preserve_source_time(service):
 def test_sdk_heartbeat_and_expiry_preserve_algorithm_lease(service):
     import time
     service.project.acquire("algo", ["SH"], purpose="algo")
-    router = web.LttxWebRouteServer()
+    router = web.ApplicationRouteServer()
     messages = []
     router.tx = SimpleNamespace(push=lambda kind,payload,client:messages.append(loads_message(payload)))
     router._handle_raw(pack_request("xtdata.subscribe_whole_quote", {"code_list":["SH"], "lease_timeout":45}, client_id="sdk"))

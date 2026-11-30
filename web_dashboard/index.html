@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>cfquant 控制台</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-  <link rel="stylesheet" href="/styles.css?v=web_20261125_03">
+  <link rel="stylesheet" href="/styles.css?v=web_20261130_01">
 </head>
 <body>
   <div id="webAuthOverlay" class="auth-overlay hidden" aria-live="polite">
@@ -409,7 +409,7 @@
           </div>
         </div>
       <div class="status-strip">
-        <div class="status-pill" id="lttxStatus"><span></span><strong id="lttxStatusLabel">LTtx（库通信）</strong></div>
+        <div class="status-pill" id="lttxStatus"><span></span><strong id="lttxStatusLabel">A TCP（库通信）</strong></div>
         <div class="status-pill" id="normalStatus"><span></span><strong id="normalStatusLabel">通用查询通道</strong></div>
         <div class="status-pill" id="tradeStatus"><span></span><strong id="tradeStatusLabel">通用交易通道</strong></div>
         <div class="status-pill" id="transportStatus"><span></span><strong id="transportStatusLabel">通用模式</strong></div>
@@ -462,11 +462,11 @@
               <div class="home-intro-copy">
                 <span class="home-kicker">QMT 能力转接控制台</span>
                 <h2>用 cfquant 替代 miniqmt，把大 QMT 的交易、行情和多账号能力统一接出来。</h2>
-                <p>项目在本机启动 Web 服务，外部 Python 默认先通过 LTtx 发现 Web 路由，网页请求直接进入 Web；两者最终都由账号配置自动路由到通用端或高级端。新用户优先使用通用模式，一个 QMT 加载一个 ctypes 文件即可完成资金、持仓、委托、下单、撤单和回调验证。</p>
+                <p>项目在本机启动中心 A，外部 Python 通过 TCP 直连 A，网页调用 A 的服务；请求按照账号配置路由到对应 QMT。新用户优先使用通用模式，一个 QMT 加载一个 ctypes 文件即可完成资金、持仓、委托、下单、撤单和回调验证。</p>
                 <div class="home-intro-tags" aria-label="核心能力">
                   <span>通用模式单文件部署</span>
                   <span>高级模式低延迟交易</span>
-                  <span>LTtx 自动发现</span>
+                  <span>TCP 直连 A</span>
                   <span>PipeHub 通用后端</span>
                   <span>多账号自动路由</span>
                   <span>WebSocket 回调</span>
@@ -499,17 +499,17 @@
               <span id="lastRefresh" class="metric-note"></span>
             </div>
             <div class="action-row">
-              <button id="lttxStartBtn">启动 LTtx</button>
-              <button id="lttxStopBtn" disabled>完整退出停止</button>
+              <button id="lttxStartBtn" disabled data-runtime-disabled="true">随 A 启动</button>
+              <button id="lttxStopBtn" disabled data-runtime-disabled="true">随 A 停止</button>
               <button id="statusBtn">状态检查</button>
               <button id="ordersBtn">刷新委托</button>
             </div>
             <div id="lttxRuntime" class="runtime-note"></div>
-            <div class="runtime-status-grid" aria-label="LTtx 运行状态">
-              <div><span>LTtx 地址</span><strong id="lttxAddress">--</strong></div>
-              <div><span>LTtx PID</span><strong id="lttxPid">--</strong></div>
+            <div class="runtime-status-grid" aria-label="A TCP 运行状态">
+              <div><span>TCP 地址</span><strong id="lttxAddress">--</strong></div>
+              <div><span>所属进程</span><strong id="lttxPid">--</strong></div>
               <div><span>cfquant 库</span><strong id="lttxLibraryStatus">--</strong></div>
-              <div><span>重启策略</span><strong id="lttxRestartPolicy">保留</strong></div>
+              <div><span>重启策略</span><strong id="lttxRestartPolicy">随 A 重启</strong></div>
             </div>
             <div class="remote-access-box">
               <div id="serverAccessStatus" class="runtime-note"></div>
@@ -758,7 +758,7 @@
           <div class="panel span-12 view-panel view-status">
             <div class="panel-head">
               <h2>系统状态</h2>
-              <span class="metric-note">LTtx / normal / trade</span>
+              <span class="metric-note">TCP / normal / trade</span>
             </div>
             <pre id="statusDetail" class="json-box"></pre>
           </div>
@@ -1906,13 +1906,13 @@
                     <div class="project-architecture-head">
                       <div>
                         <h3>项目架构</h3>
-                        <p>与官网相同的交互式架构图。点击节点查看职责，切换引导视图了解主控制链路、QMT 部署和 Python 接入。</p>
+                        <p>当前项目的交互式架构图，展示 SDK 直连 A、QMT 分离通道和后台业务进程。点击节点查看职责，可切换主题或导出图片。</p>
                       </div>
-                      <a class="project-architecture-link" href="/cfquant-architecture.html?v=web_20261108_arch_01" target="_blank" rel="noopener">在新窗口打开</a>
+                      <a class="project-architecture-link" href="/cfquant-architecture.html?v=web_20261130_tcp_arch_01" target="_blank" rel="noopener">在新窗口打开</a>
                     </div>
                     <!-- Keep this viewer synced with official_site/frontend/assets/cfquant-architecture.html. -->
                     <div class="project-architecture-frame-wrap">
-                      <iframe class="project-architecture-frame" src="/cfquant-architecture.html?v=web_20261108_arch_01" title="cfquant QMT 量化接入架构" loading="lazy"></iframe>
+                      <iframe class="project-architecture-frame" src="/cfquant-architecture.html?v=web_20261130_tcp_arch_01" title="CFQuant 当前运行架构" loading="lazy"></iframe>
                     </div>
                   </div>
                 </article>
@@ -1938,7 +1938,7 @@
                       <span>绑定</span>
                       <strong>维护账号、QMT 目录、模式和共享行情源。</strong>
                       <span>状态</span>
-                      <strong>确认 Web、PipeHub、LTtx 和 QMT 入口是否在线。</strong>
+                      <strong>确认 中心 A、TCP 和 QMT 入口是否在线。</strong>
                       <span>接口</span>
                       <strong>调试 HTTP、WebSocket、行情下载和回调。</strong>
                     </div>
@@ -1953,7 +1953,7 @@
                       <div class="web-tutorial-card"><strong>首页</strong><span>当前账号的资产、持仓、委托和基础状态。</span></div>
                       <div class="web-tutorial-card"><strong>绑定</strong><span>账号、账户类型、QMT 目录、运行模式、共享行情源。</span></div>
                       <div class="web-tutorial-card"><strong>交易</strong><span>单笔下单、批量下单、撤单和委托刷新。</span></div>
-                      <div class="web-tutorial-card"><strong>状态</strong><span>查看普通端、交易端、PipeHub、LTtx 是否在线。</span></div>
+                      <div class="web-tutorial-card"><strong>状态</strong><span>查看普通端、交易端、中心 A 的 TCP 是否在线。</span></div>
                       <div class="web-tutorial-card"><strong>回调</strong><span>查看委托、成交、下单错误、撤单错误事件。</span></div>
                       <div class="web-tutorial-card"><strong>接口</strong><span>在线调试行情、交易、下载和 WebSocket。</span></div>
                       <div class="web-tutorial-card"><strong>设置</strong><span>API Key、远程访问、日志、版本检查和更新。</span></div>
@@ -2299,7 +2299,7 @@ finally:
 
                   <div class="guide-section" id="python-routing">
                     <h3>9. 旧版手动通道与当前 auto 路由</h3>
-                    <p>如果原来用的已经是 cfquant，并手工指定 Pipe 或 LTtx 通道，当前常规部署可改用默认 <code>auto</code>。Web 在线且自动发现成功时，请求进入 Web 统一路由，再按账号绑定选择通用、极致或高级模式；发现不到 Web 注册信息时，会回退到通用 PipeHub。</p>
+                    <p>使用 cfquant 的程序可采用默认 <code>auto</code> 或 <code>tcp</code> 直连中心 A，由 A 按账号配置选择 QMT 桥接。网页关闭不会改变 SDK 请求入口。</p>
                     <h4>原来：显式指定连接链路</h4>
                     <pre class="guide-code" data-language="python">from cfquant import configure
 
@@ -2311,12 +2311,12 @@ configure(transport="ctypes", pipe_name=r"\\.\pipe\cfquant_pipe_hub")
 # 无旧配置时可省略；迁移旧脚本时可显式选择 auto
 configure(transport="auto")
 print(xtdata.get_full_tick(["000001.SZ"]))</pre>
-                    <p>检查旧脚本及启动环境中的 <code>CFQUANT_TRANSPORT</code>，避免仍被固定为 <code>ctypes</code> 或 <code>lttx</code>。自定义 LTtx 地址、端口、认证或 Pipe 名称仍需保持一致；auto 不会自动修复这些连接参数。</p>
+                    <p>检查旧脚本及启动环境中的 <code>CFQUANT_TRANSPORT</code>，避免仍被固定为 <code>ctypes</code> 或 <code>lttx</code>。自定义 TCP 地址、端口、认证或 Pipe 名称仍需保持一致；auto 不会自动修复这些连接参数。</p>
                     <h4>排查时：显式指定 Web 路由</h4>
                     <pre class="guide-code" data-language="python">from cfquant import configure
 
 configure(
-    transport="web_lttx",
+    transport="tcp",
     host="127.0.0.1",
     port=2049,
     token="LTtx",
@@ -2324,7 +2324,7 @@ configure(
     timeout=15,
 )
 # 然后再创建 trader 或调用 xtdata</pre>
-                    <p>这里的 <code>2049</code> 是默认 LTtx 端口，<code>LTtx</code> 是默认通信 token；都要与实际服务配置一致。它们不同于网页 HTTP 地址（默认 <code>8765</code>）及 HTTP API Key。<code>configure()</code> 应在创建交易实例、查询和订阅之前调用；切换通道后重启外部策略进程更便于确认配置生效。</p>
+                    <p>这里的 <code>2049</code> 是A 的默认 TCP 端口，<code>LTtx</code> 是默认通信 token；都要与实际服务配置一致。它们不同于网页 HTTP 地址（默认 <code>8765</code>）及 HTTP API Key。<code>configure()</code> 应在创建交易实例、查询和订阅之前调用；切换通道后重启外部策略进程更便于确认配置生效。</p>
                   </div>
 
                   <div class="guide-section" id="python-troubleshooting">
@@ -2334,7 +2334,7 @@ configure(
                         <thead><tr><th scope="col">现象</th><th scope="col">检查与处理</th></tr></thead>
                         <tbody>
                           <tr><td><code>ModuleNotFoundError: cfquant</code></td><td>在策略使用的解释器执行 <code>python -m pip install cfquant</code>。核对 IDE 解释器和 <code>cfquant.__file__</code>，确认没有装到另一个环境或导入旧副本。</td></tr>
-                          <tr><td>连接返回 -1，或出现 <code>CfquantTimeout</code></td><td>检查 Web、LTtx / PipeHub 和对应 QMT 入口是否在线，再核对旧环境变量和自定义端口。交易请求超时后先查委托，不要立即重复下单。</td></tr>
+                          <tr><td>连接返回 -1，或出现 <code>CfquantTimeout</code></td><td>检查 中心 A、TCP / PipeHub 和对应 QMT 入口是否在线，再核对旧环境变量和自定义端口。交易请求超时后先查委托，不要立即重复下单。</td></tr>
                           <tr><td>连接成功，但账号查询为空或报错</td><td>核对资金账号字符串、STOCK / CREDIT 等账户类型、绑定目录和 QMT 登录账号；先在网页执行同一查询，区分绑定问题与脚本问题。</td></tr>
                           <tr><td>快照 / 历史数据为空</td><td>核对证券代码后缀、日期范围、周期、行情源、下载完成情况及券商权限。先查单只证券的小区间，再扩大批量。</td></tr>
                           <tr><td>没有回调</td><td>检查回调注册、对应的行情或账号订阅、进程是否仍在运行，以及 QMT 是否实际产生了该事件；<code>stop()</code> 后本进程不再监听。</td></tr>
@@ -3753,7 +3753,7 @@ else:
   <script src="/trading-monitor.js?v=20261111_runtime_window_01"></script>
   <script src="/navigation.js?v=web_20261108_nav_03"></script>
   <script src="/activity-log.js?v=web_20261108_logs_01"></script>
-  <script src="/app.js?v=web_20261125_03"></script>
+  <script src="/app.js?v=web_20261130_01"></script>
   <script src="/remote-management.js?v=20261103"></script>
 </body>
 </html>

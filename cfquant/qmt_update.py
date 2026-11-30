@@ -337,7 +337,7 @@ class UpdateMonitor:
 
 def manage_qmt_startup(directory, pid, login, *, auto_update=False,
                        should_cancel=lambda: False, on_wait=lambda phase: None,
-                       on_pid=lambda pid: None, launch_client=None):
+                       on_pid=lambda pid: None, launch_client=None, current_pid=None):
     """Supervise update/restart and rerun login only for the resulting new PID.
 
     login is None for a client with its own automatic login; no Qt injection or
@@ -347,9 +347,25 @@ def manage_qmt_startup(directory, pid, login, *, auto_update=False,
     processes = (UpdateProcesses(directory, pid, launch_client=launch_client) if launch_client is not None
                  else UpdateProcesses(directory, pid))
     monitor = UpdateMonitor(processes, auto_update, should_cancel, on_wait, on_pid)
+
+    def before_poll():
+        nonlocal processes, monitor
+        if should_cancel():
+            return
+        observed_pid = current_pid() if current_pid is not None else processes.pid
+        if observed_pid != processes.pid:
+            # Captcha recovery can replace QMT inside the login callback. Attach
+            # the update watcher to that verified new process before polling it.
+            updates = monitor.updates
+            processes = (UpdateProcesses(directory, observed_pid, launch_client=launch_client)
+                         if launch_client is not None else UpdateProcesses(directory, observed_pid))
+            monitor = UpdateMonitor(processes, auto_update, should_cancel, on_wait, on_pid)
+            monitor.updates = updates
+        monitor.before_poll()
+
     while not should_cancel():
         try:
-            monitor.before_poll()
+            before_poll()
             if should_cancel():
                 break
             if login is None:
@@ -359,13 +375,13 @@ def manage_qmt_startup(directory, pid, login, *, auto_update=False,
                 while time.monotonic() < deadline or monitor.active:
                     if should_cancel():
                         break
-                    monitor.before_poll()
+                    before_poll()
                     time.sleep(0.5)
             else:
-                result = login(processes.pid, monitor.before_poll)
+                result = login(processes.pid, before_poll)
                 # Catch the updater in the gap between the final login poll and
                 # completion, and continue handling any background download.
-                monitor.before_poll()
+                before_poll()
                 # A client downgraded to manual login may still launch a late
                 # updater. Observe it without calling the login callback again.
                 manual_deadline = time.monotonic() + 90 if result.get("outcome") == "manual_login_required" else 0
@@ -373,7 +389,7 @@ def manage_qmt_startup(directory, pid, login, *, auto_update=False,
                     if monitor.active:
                         on_wait("update_background")
                     time.sleep(0.5)
-                    monitor.before_poll()
+                    before_poll()
             if should_cancel():
                 break
             return dict(result, pid=processes.pid, update_count=monitor.updates)

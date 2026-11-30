@@ -21,13 +21,9 @@ if not defined WEB_PORT set "WEB_PORT=8765"
 if defined CFQUANT_WEB_PORT set "WEB_PORT=%CFQUANT_WEB_PORT%"
 if defined CFQUANT_START_WEB_PORT set "WEB_PORT=%CFQUANT_START_WEB_PORT%"
 
-echo Restarting cfquant local services, keeping LTtx running...
+echo Restarting cfquant center A and its application worker...
 set "CFQUANT_STOP_NO_PAUSE=1"
-if defined CFQUANT_RESTART_RESTART_LTTX (
-    call "%~dp0stop_cfquant.bat"
-) else (
-    call "%~dp0stop_cfquant.bat" --keep-lttx
-)
+call "%~dp0stop_cfquant.bat"
 set "STOP_CODE=0"
 if errorlevel 1 set "STOP_CODE=1"
 if not "%STOP_CODE%"=="0" (

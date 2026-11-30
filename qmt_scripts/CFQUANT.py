@@ -318,9 +318,9 @@ for _channel_key in ("normal", "callback"):
 
 _cf_bridge = start_normal_bridge(
     None,
-    ip="127.0.0.1",
-    port=2049,
-    token="LTtx",
+    ip=RUNTIME_CONFIG.get("socket_host") or os.environ.get("CFQUANT_SOCKET_HOST") or os.environ.get("CFQUANT_LTTX_HOST") or "127.0.0.1",
+    port=int(RUNTIME_CONFIG.get("socket_port") or os.environ.get("CFQUANT_SOCKET_PORT") or os.environ.get("CFQUANT_LTTX_PORT") or 2049),
+    token=RUNTIME_CONFIG.get("socket_token") or os.environ.get("CFQUANT_SOCKET_TOKEN") or os.environ.get("CFQUANT_LTTX_TOKEN") or "LTtx",
     request_channel=BRIDGE_CHANNELS["normal"],
     callback_event_channel=BRIDGE_CHANNELS["callback"],
     bridge_id=BRIDGE_ID,

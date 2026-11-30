@@ -107,7 +107,6 @@ def _is_project_root(path):
 _IMPORTED_SOURCE_ROOT = os.path.abspath(os.path.join(_PACKAGE_DIR, os.pardir))
 _SOURCE_ROOT = _PROJECT_DIR if _is_project_root(_PROJECT_DIR) else _IMPORTED_SOURCE_ROOT
 _RUNNING_FROM_SOURCE = _is_project_root(_SOURCE_ROOT)
-_LTTX_TX_DIR = os.path.join(_SOURCE_ROOT, "LTtx", "tx")
 
 
 def _prepend_import_path(path):
@@ -123,9 +122,8 @@ def _prepend_import_path(path):
 
 
 _prepend_import_path(_PROJECT_DIR)
-_prepend_import_path(_LTTX_TX_DIR)
 
-from cfquant.client import CfquantError, CfquantTimeout, LTtxRpcClient
+from cfquant.client import CfquantError, CfquantTimeout, SocketRpcClient
 from cfquant.api_access import ApiAccessStore, AccessDenied, DEFAULT_LIMITS, permission_for, ACCOUNT_OPTIONAL
 from cfquant.batch_orders import (
     CFTRADER_BATCH_ACTIONS, CFTRADER_BATCH_CANCEL_ACTIONS, CFTRADER_BATCH_ORDER_ACTIONS,
@@ -165,7 +163,7 @@ from cfquant.runtime_report import module_source_state
 from cfquant.version import WEB_VERSION, __version__ as CORE_VERSION
 from cfquant.diagnostic_context import versioned_message
 from cfquant.build_info import build_identity
-from tx import txl
+from cfquant.tcp_transport import SocketTransport
 
 
 BASE_DIR = os.path.abspath(os.environ.get("CFQUANT_BASE_DIR") or _SOURCE_ROOT)
@@ -191,7 +189,6 @@ STATE_DIR = default_state_dir()
 RUNTIME_DIR = os.path.abspath(os.environ.get("CFQUANT_RUNTIME_DIR") or os.path.join(STATE_DIR, "runtime"))
 RUNTIME_CONFIG_DIR = os.path.join(RUNTIME_DIR, "config")
 RUNTIME_DB_DIR = os.path.join(RUNTIME_DIR, "db")
-RUNTIME_LTTX_DIR = os.path.join(RUNTIME_DIR, "lttx")
 RUNTIME_MEDIA_DIR = os.path.join(RUNTIME_DIR, "media")
 RUNTIME_REPORTS_DIR = os.path.join(RUNTIME_DIR, "reports")
 RUNTIME_STATUS_DIR = os.path.join(RUNTIME_DIR, "status")
@@ -202,7 +199,6 @@ RUNTIME_AVATAR_DIR = os.path.join(RUNTIME_MEDIA_DIR, "avatars")
 try:
     os.makedirs(RUNTIME_CONFIG_DIR, exist_ok=True)
     os.makedirs(RUNTIME_DB_DIR, exist_ok=True)
-    os.makedirs(RUNTIME_LTTX_DIR, exist_ok=True)
     os.makedirs(RUNTIME_MEDIA_DIR, exist_ok=True)
     os.makedirs(RUNTIME_REPORTS_DIR, exist_ok=True)
     os.makedirs(RUNTIME_STATUS_DIR, exist_ok=True)
@@ -214,7 +210,6 @@ except Exception:
     RUNTIME_DIR = os.path.join(tempfile.gettempdir(), "cfquant", "runtime")
     RUNTIME_CONFIG_DIR = os.path.join(RUNTIME_DIR, "config")
     RUNTIME_DB_DIR = os.path.join(RUNTIME_DIR, "db")
-    RUNTIME_LTTX_DIR = os.path.join(RUNTIME_DIR, "lttx")
     RUNTIME_MEDIA_DIR = os.path.join(RUNTIME_DIR, "media")
     RUNTIME_REPORTS_DIR = os.path.join(RUNTIME_DIR, "reports")
     RUNTIME_STATUS_DIR = os.path.join(RUNTIME_DIR, "status")
@@ -225,7 +220,6 @@ except Exception:
     for directory in (
         RUNTIME_CONFIG_DIR,
         RUNTIME_DB_DIR,
-        RUNTIME_LTTX_DIR,
         RUNTIME_MEDIA_DIR,
         RUNTIME_REPORTS_DIR,
         RUNTIME_STATUS_DIR,
@@ -247,7 +241,7 @@ except Exception:
         LOG_COMPONENT_DIRS = component_log_dirs(LOG_DIR)
     except Exception:
         LOG_DIR = tempfile.gettempdir()
-        LOG_COMPONENT_DIRS = {name: LOG_DIR for name in ("web", "startup", "lttx", "pipe_hub", "qmt_bridge")}
+        LOG_COMPONENT_DIRS = {name: LOG_DIR for name in ("web", "center", "startup", "pipe_hub", "qmt_bridge")}
 LOG_FILE = os.path.join(LOG_COMPONENT_DIRS["web"], "cfquant_web_server.runtime.log")
 LOG_RETENTION_DAYS = int(os.environ.get("CFQUANT_LOG_RETENTION_DAYS", "30"))
 LOG_RETENTION_DAYS = max(1, min(3650, LOG_RETENTION_DAYS))
@@ -502,12 +496,8 @@ def read_static_asset(path):
     return rel_path, None
 
 
-LTTX_HOST = os.environ.get("CFQUANT_LTTX_HOST", "127.0.0.1")
-LTTX_PORT = int(os.environ.get("CFQUANT_LTTX_PORT", "2049"))
-LTTX_DIR = os.path.join(BASE_DIR, "LTtx", "tx")
-LTTX_ENTRY = os.environ.get("CFQUANT_LTTX_ENTRY") or os.path.join(LTTX_DIR, "LTtx_server.py")
-LTTX_STDOUT_LOG = os.path.join(LOG_COMPONENT_DIRS["lttx"], "lttx_server.stdout.log")
-LTTX_STDERR_LOG = os.path.join(LOG_COMPONENT_DIRS["lttx"], "lttx_server.stderr.log")
+TCP_HOST = get_cfquant_config()["host"]
+TCP_PORT = int(get_cfquant_config()["port"])
 PIPE_HUB_ENTRY = os.environ.get("CFQUANT_PIPE_HUB_ENTRY") or os.path.join(_SOURCE_ROOT, "cfquant_pipe_hub.py")
 PIPE_HUB_MODULE = "cfquant_pipe_hub"
 PIPE_HUB_STDOUT_LOG = os.path.join(LOG_COMPONENT_DIRS["pipe_hub"], "cfquant_pipe_hub.stdout.log")
@@ -517,9 +507,10 @@ PIPE_HUB_STATUS_FILE = os.environ.get("CFQUANT_PIPE_HUB_STATUS_FILE") or os.path
     "cfquant_pipe_hub_status.json",
 )
 QMT_BRIDGE_CONFIG_FILENAME = os.environ.get("CFQUANT_QMT_BRIDGE_CONFIG_FILENAME", "cfquant_bridge_config.json")
-LTTX_DISCOVERY_KEY = os.environ.get("CFQUANT_DISCOVERY_KEY", "cfquant.runtime")
-LTTX_WEB_REQUEST_CHANNEL = os.environ.get("CFQUANT_WEB_REQUEST_CHANNEL", "cfquant.web.request")
-LTTX_REGISTRY_INTERVAL_SECONDS = float(os.environ.get("CFQUANT_LTTX_REGISTRY_INTERVAL_SECONDS", "5"))
+TCP_DISCOVERY_KEY = os.environ.get("CFQUANT_DISCOVERY_KEY", "cfquant.runtime")
+APPLICATION_REQUEST_CHANNEL = os.environ.get("CFQUANT_WEB_REQUEST_CHANNEL", "cfquant.web.request")
+TCP_REGISTRY_INTERVAL_SECONDS = float(os.environ.get("CFQUANT_TCP_REGISTRY_INTERVAL_SECONDS") or
+                                      os.environ.get("CFQUANT_LTTX_REGISTRY_INTERVAL_SECONDS", "5"))
 try:
     _LOG_FP = RollingLogWriter(LOG_FILE)
     _WINDOWLESS = os.path.basename(sys.executable).lower() == "pythonw.exe"
@@ -2973,7 +2964,7 @@ class WebRuntimeConfig(object):
         qmt_dir=None,
         qmt_trade_dir=None,
         mode=None,
-        data_provider=False,
+        data_provider=None,
         enabled=True,
         market_routing_enabled=None,
         market_bridges=None,
@@ -3044,6 +3035,10 @@ class WebRuntimeConfig(object):
             if enabled is None and isinstance(existing, dict):
                 enabled = existing.get("enabled", True)
             enabled = parse_config_bool(enabled, True)
+            if data_provider is None:
+                # Only the first binding defaults to supplying shared quotes.
+                # Omitted fields on edits preserve the user's saved choice.
+                data_provider = existing.get("data_provider", False) if existing else not configs
             data_provider = bool(data_provider and enabled)
             if market_bridges is None and isinstance(existing, dict):
                 market_bridges = existing.get("market_bridges") or {}
@@ -4104,7 +4099,7 @@ def transport_mode_detail_label(mode):
         return "ctypes 行情回调 / 独立交易双端"
     if mode == "lite":
         return "纯 ctypes 自包含版"
-    return "ctypes 通用版" if mode == "ctypes" else "LTtx 普通/极速双桥"
+    return "ctypes 通用版" if mode == "ctypes" else "TCP 普通/极速双桥"
 
 
 def transport_mode_summary(mode):
@@ -4120,9 +4115,9 @@ def transport_mode_summary(mode):
 def _advanced_mode_readiness(bridge_id=None):
     bridge_id = normalize_bridge_id(bridge_id or DEFAULT_BRIDGE_ID)
     cfg = get_cfquant_config()
-    probe_client = LTtxRpcClient(
-        host=cfg.get("host") or LTTX_HOST,
-        port=cfg.get("port") or LTTX_PORT,
+    probe_client = SocketRpcClient(
+        host=cfg.get("host") or TCP_HOST,
+        port=cfg.get("port") or TCP_PORT,
         token=cfg.get("token") or "LTtx",
         client_id=new_id("cfquant_advanced_probe"),
     )
@@ -4436,7 +4431,7 @@ def configured_runtime_modes():
     return modes
 
 
-def bridge_has_lttx_account(bridge_id=None):
+def bridge_has_tcp_account(bridge_id=None):
     bridge_id = normalize_bridge_id(bridge_id or DEFAULT_BRIDGE_ID)
     configs = enabled_account_configs()
     if not configs:
@@ -4449,7 +4444,7 @@ def bridge_has_lttx_account(bridge_id=None):
     return False
 
 
-def lttx_runtime_enabled():
+def tcp_runtime_enabled():
     return "lttx" in configured_runtime_modes()
 
 
@@ -4479,7 +4474,7 @@ def xtdata_action_requires_normal_bridge(action, params=None):
     return action in NORMAL_QMT_ACTIONS or method.startswith(XTDATA_NORMAL_METHOD_PREFIXES)
 
 
-def xtdata_prefers_lttx_trade_channel(action, mode=None, params=None):
+def xtdata_prefers_tcp_trade_channel(action, mode=None, params=None):
     action = str(action or "")
     mode = normalize_transport_mode(mode or default_runtime_client_mode())
     return (
@@ -4491,7 +4486,7 @@ def xtdata_prefers_lttx_trade_channel(action, mode=None, params=None):
 
 def default_channel_for_action(action, mode=None, default="normal", params=None):
     default = normalize_channel(default, "normal")
-    if xtdata_prefers_lttx_trade_channel(action, mode=mode, params=params):
+    if xtdata_prefers_tcp_trade_channel(action, mode=mode, params=params):
         return "trade"
     return default
 
@@ -4500,7 +4495,7 @@ def action_channel_attempts(action, requested_channel, selected_channel, mode=No
     selected_channel = normalize_channel(selected_channel, "normal")
     attempts = [selected_channel]
     if (
-        xtdata_prefers_lttx_trade_channel(action, mode=mode, params=params)
+        xtdata_prefers_tcp_trade_channel(action, mode=mode, params=params)
         and selected_channel == "trade"
         and not str(requested_channel or "").strip()
     ):
@@ -5478,7 +5473,7 @@ def account_route_status(account_id, bridge_id=None, account_type=None, account_
             "ready": False,
             "missing": [],
             "skipped": True,
-            "reason": "当前账号为通用/极致模式，请求路由不走 LTtx；LTtx 仅用于自动发现和兼容服务",
+            "reason": "当前账号为通用/极致模式，QMT 请求通过命名管道；SDK 通过 A 内置 TCP 接入",
             "status": {},
         }
     advanced_status = advanced.get("status") or {}
@@ -5601,6 +5596,7 @@ def account_route_status(account_id, bridge_id=None, account_type=None, account_
 
 def binding_status_snapshot():
     configs = WEB_CONFIG.account_configs() if WEB_CONFIG is not None else {}
+    configured_rows = {_qmt_auto_login_session_key(row): row for row in configs.values() if isinstance(row, dict)}
     pairs = WEB_CONFIG.account_pairs() if WEB_CONFIG is not None else {}
     entries = []
     known_keys = set()
@@ -5659,7 +5655,7 @@ def binding_status_snapshot():
             rows.append(dict(entry, error=str(error)))
         rows[-1]["qmt_strategy_deploy"] = QMT_STRATEGY_RECOVERY.decorate(
             entry["account_key"], QMT_STRATEGIES.status(entry["account_key"]))
-        rows[-1]["qmt_auto_login"] = _qmt_auto_login_saved_session(entry)
+        rows[-1]["qmt_auto_login"] = _qmt_auto_login_binding_status(configured_rows.get(entry["account_key"], entry))
     now = time.time()
     return {
         "bindings": rows,
@@ -5895,7 +5891,7 @@ def _external_default_channel(action):
     forced = forced_channel_for_action(action, mode=mode)
     if forced:
         return forced
-    if xtdata_prefers_lttx_trade_channel(action, mode=mode):
+    if xtdata_prefers_tcp_trade_channel(action, mode=mode):
         return "trade"
     if action in {
         "xttrader.order_stock",
@@ -5914,7 +5910,7 @@ def _external_default_channel(action):
     return "trade"
 
 
-def build_lttx_registry():
+def build_tcp_registry():
     core_info = current_core_version_info()
     configs = enabled_account_configs() if WEB_CONFIG is not None else {}
     accounts = {}
@@ -5936,7 +5932,7 @@ def build_lttx_registry():
         }
     now = time.time()
     return {
-        "schema": "cfquant.lttx.registry",
+        "schema": "cfquant.tcp.registry",
         "version": core_info["version"],
         "core_version": core_info["version"],
         "core_version_info": core_info,
@@ -5944,8 +5940,8 @@ def build_lttx_registry():
         "frontend_version": WEB_VERSION,
         "updated_at": now,
         "updated_at_text": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)),
-        "discovery_key": LTTX_DISCOVERY_KEY,
-        "web_request_channel": LTTX_WEB_REQUEST_CHANNEL,
+        "discovery_key": TCP_DISCOVERY_KEY,
+        "web_request_channel": APPLICATION_REQUEST_CHANNEL,
         "transport_mode": WEB_CONFIG.transport_mode() if WEB_CONFIG is not None else "ctypes",
         "default_account_id": configured_default_account_id(),
         "default_account_type": configured_default_account_type(),
@@ -5957,9 +5953,9 @@ def build_lttx_registry():
         "bridges": current_bridges(),
         "web_route": {
             "enabled": True,
-            "request_channel": LTTX_WEB_REQUEST_CHANNEL,
+            "request_channel": APPLICATION_REQUEST_CHANNEL,
             "transport": "web_lttx",
-            "description": "外部 cfquant 通过 LTtx 统一请求频道进入 Web 账号路由。",
+            "description": "外部 cfquant 通过 TCP 连接中心 A，由 A 进行账号路由。",
         },
         "direct_fallback_transport": "ctypes",
         "features": {
@@ -6002,9 +5998,9 @@ class _WebSubscriptionAdapter(object):
                                account_type=route["account_type"], account_key=route["account_key"])["result"]
 
     def emit(self, client, event, payload, subscription_id):
-        # LTTX route owns the external response channel; it will reject stale
+        # Application route owns the external response channel; it will reject stale
         # client IDs after a connection generation changes.
-        LTTX_WEB_ROUTE._push_event(client, event, payload, subscription_id)
+        APPLICATION_ROUTE._push_event(client, event, payload, subscription_id)
 
 
 _SUBSCRIPTION_MANAGER = None
@@ -6045,7 +6041,7 @@ def send_user_notification(body):
     return result
 
 
-def route_external_lttx_request(msg):
+def route_application_request(msg):
     action = str(msg.get("action") or "")
     params = msg.get("params") or {}
     if not isinstance(params, dict):
@@ -6058,13 +6054,13 @@ def route_external_lttx_request(msg):
     if action in ALGO_ACTIONS:
         return algorithm_request(action, params), {"route": "algorithm_service"}
     if action in ("cfquant.registry", "cfquant.discovery", "cfquant.runtime"):
-        return build_lttx_registry(), {"route": "registry"}
+        return build_tcp_registry(), {"route": "registry"}
     if action == "cfquant.ping":
         return {
             "pong": True,
             "via": "web_lttx",
             "ts": time.time(),
-            "web_request_channel": LTTX_WEB_REQUEST_CHANNEL,
+            "web_request_channel": APPLICATION_REQUEST_CHANNEL,
             "version": current_core_version(),
         }, {"route": "web_lttx"}
     if action == "cfquant.status":
@@ -6073,7 +6069,7 @@ def route_external_lttx_request(msg):
         account_key = _external_account_key(params)
         if account_id:
             return account_route_status(account_id, bridge_id=params.get("bridge_id"), account_type=account_type, account_key=account_key), {"route": "account_status"}
-        return build_lttx_registry(), {"route": "registry"}
+        return build_tcp_registry(), {"route": "registry"}
 
     default_channel = normalize_channel(params.get("default_channel") or _external_default_channel(action), "normal")
     requested_channel = params.get("channel") or params.get("request_channel")
@@ -6168,8 +6164,8 @@ def route_external_lttx_request(msg):
     raise ValueError("unsupported external web_lttx action: %s" % action)
 
 
-class LttxWebRouteServer(object):
-    def __init__(self, request_channel=LTTX_WEB_REQUEST_CHANNEL, discovery_key=LTTX_DISCOVERY_KEY):
+class ApplicationRouteServer(object):
+    def __init__(self, request_channel=APPLICATION_REQUEST_CHANNEL, discovery_key=TCP_DISCOVERY_KEY):
         self.request_channel = request_channel
         self.discovery_key = discovery_key
         self.running = False
@@ -6181,7 +6177,8 @@ class LttxWebRouteServer(object):
         self._quote_sequence = int(new_id("quote").rsplit("_", 1)[-1], 16)
         self._account_subscribers = {}
         self._trader_event_dedupe = {}
-        self._trader_event_dedupe_ttl = float(os.environ.get("CFQUANT_WEB_LTTX_TRADER_EVENT_DEDUPE_SECONDS", "2.0") or 2.0)
+        self._trader_event_dedupe_ttl = float(os.environ.get("CFQUANT_TCP_TRADER_EVENT_DEDUPE_SECONDS") or
+                                            os.environ.get("CFQUANT_WEB_LTTX_TRADER_EVENT_DEDUPE_SECONDS", "2.0") or 2.0)
         self._last_registry_put = 0.0
         self._executor = None
         self._subscription_probe_executor = None
@@ -6196,7 +6193,7 @@ class LttxWebRouteServer(object):
             self.thread = threading.Thread(target=self._loop)
             self.thread.daemon = True
             self.thread.start()
-        safe_print("cfquant LTtx 统一路由已启动 channel=%s registry=%s" % (self.request_channel, self.discovery_key))
+        safe_print("cfquant TCP 统一路由已启动 channel=%s registry=%s" % (self.request_channel, self.discovery_key))
 
     def close(self):
         self.running = False
@@ -6233,9 +6230,9 @@ class LttxWebRouteServer(object):
         if tx is None:
             return False
         now = time.time()
-        if not force and now - self._last_registry_put < LTTX_REGISTRY_INTERVAL_SECONDS:
+        if not force and now - self._last_registry_put < TCP_REGISTRY_INTERVAL_SECONDS:
             return False
-        registry = build_lttx_registry()
+        registry = build_tcp_registry()
         try:
             tx.put(self.discovery_key, registry)
             tx.put("%s.version" % self.discovery_key, registry.get("version"))
@@ -6244,14 +6241,14 @@ class LttxWebRouteServer(object):
             self._last_registry_put = now
             return True
         except Exception as e:
-            safe_print("cfquant LTtx 注册信息写入失败: %s" % e)
+            safe_print("cfquant TCP 注册信息写入失败: %s" % e)
             return False
 
     def _loop(self):
         while self.running:
             tx = None
             try:
-                tx = txl(LTTX_HOST, LTTX_PORT, "LTtx", show=False)
+                tx = SocketTransport(TCP_HOST, TCP_PORT, get_cfquant_config()["token"], show=False)
                 tx.start_tx()
                 tx.start_txg(self.request_channel)
                 self.tx = tx
@@ -6267,7 +6264,7 @@ class LttxWebRouteServer(object):
                     self._enqueue_raw(raw, tx)
             except Exception as e:
                 if self.running:
-                    safe_print("cfquant LTtx 统一路由异常: %s，1秒后重试" % e)
+                    safe_print("cfquant TCP 统一路由异常: %s，1秒后重试" % e)
                     time.sleep(1)
             finally:
                 if self.tx is tx:
@@ -6384,7 +6381,7 @@ class LttxWebRouteServer(object):
                 result = self._release_external_quote(row, timeout=float(msg.get("timeout") or 12.0))
                 meta = row["route"]
             else:
-                result, meta = route_external_lttx_request(msg)
+                result, meta = route_application_request(msg)
             if quote_route is not None:
                 native_id = result.get("subscribe_id") if isinstance(result, dict) else result
                 if native_id is None or isinstance(native_id, bool) or int(native_id) <= 0:
@@ -6409,13 +6406,13 @@ class LttxWebRouteServer(object):
                     self._quote_event_routes.pop(callback_event, None)
             response = pack_response(request_id, ok=False, error=e,
                                      meta={"route": "web_lttx", "web_queue_ms": msg.get("_web_queue_ms", 0)})
-            safe_print("cfquant LTtx 统一路由请求失败 action=%s id=%s error=%s" % (action, request_id, e))
+            safe_print("cfquant TCP 统一路由请求失败 action=%s id=%s error=%s" % (action, request_id, e))
         response_tx = response_tx if response_tx is not None else self.tx
         if client_id and response_tx is not None and response_tx is self.tx:
             try:
                 response_tx.push("response", response, client_id)
             except Exception as e:
-                safe_print("cfquant LTtx 统一路由回包失败 client=%s error=%s" % (client_id, e))
+                safe_print("cfquant TCP 统一路由回包失败 client=%s error=%s" % (client_id, e))
 
     def _release_external_quote(self, row, timeout):
         if "shared_lease_id" in row:
@@ -6653,10 +6650,10 @@ class LttxWebRouteServer(object):
                 payload = pack_event(event, data=data, client_id=client_id, subscription_id=subscription_id)
             tx.push("event", payload, client_id)
         except Exception as e:
-            safe_print("cfquant LTtx 统一路由事件转发失败 client=%s event=%s error=%s" % (client_id, event, e))
+            safe_print("cfquant TCP 统一路由事件转发失败 client=%s event=%s error=%s" % (client_id, event, e))
 
 
-LTTX_WEB_ROUTE = LttxWebRouteServer()
+APPLICATION_ROUTE = ApplicationRouteServer()
 
 
 def safe_print(message):
@@ -7753,11 +7750,11 @@ class CallbackEventStore(object):
                     target=self._maintain_pipe_listeners, args=(self._stop_event, self._retry_event),
                     name="cfquant-callback-reconnect", daemon=True,
                 )
-            # LTtx has its own blocking connection/retry code. Keep it separate
-            # so an unavailable LTtx service cannot stall Pipe listener repair.
+            # TCP has its own connection lifecycle. Keep it separate
+            # so an unavailable TCP endpoint cannot stall Pipe listener repair.
             self._thread = threading.Thread(
-                target=self._start_lttx_client, args=(self._stop_event, tuple(self.channels)),
-                name="cfquant-callback-lttx", daemon=True,
+                target=self._start_tcp_client, args=(self._stop_event, tuple(self.channels)),
+                name="cfquant-callback-tcp", daemon=True,
             )
             if self._retry_thread is not None:
                 self._retry_thread.start()
@@ -7966,16 +7963,16 @@ class CallbackEventStore(object):
         _record_monitor_notification("record_callback", row)
         WS_CALLBACKS.broadcast(row)
         if source == "channel":
-            self._forward_to_lttx_route(row)
+            self._forward_to_application_route(row)
 
-    def _forward_to_lttx_route(self, row):
+    def _forward_to_application_route(self, row):
         event = str(row.get("event") or "")
         if not event.startswith("trader:"):
             return
         try:
-            LTTX_WEB_ROUTE._on_client_event(row)
+            APPLICATION_ROUTE._on_client_event(row)
         except Exception as e:
-            safe_print("callback event forward to LTtx route failed event=%s error=%s" % (event, e))
+            safe_print("callback event forward to TCP route failed event=%s error=%s" % (event, e))
 
     def _on_client_event(self, event):
         if not isinstance(event, dict):
@@ -8014,14 +8011,14 @@ class CallbackEventStore(object):
         event = self._normalize_channel_event(event)
         self._append(event, source="channel")
 
-    def _start_lttx_client(self, stop_event, channels):
+    def _start_tcp_client(self, stop_event, channels):
         if not channels:
             return
         while not stop_event.is_set():
             tx = None
             try:
-                if lttx_server_reachable():
-                    tx = txl(LTTX_HOST, LTTX_PORT, "LTtx", show=False)
+                if tcp_server_reachable():
+                    tx = SocketTransport(TCP_HOST, TCP_PORT, get_cfquant_config()["token"], show=False)
                     with self._listener_lock:
                         if stop_event.is_set():
                             return
@@ -8031,11 +8028,11 @@ class CallbackEventStore(object):
                         return
                     tx.start_txg("@".join(channels))
                     if not stop_event.is_set():
-                        safe_print("cfquant callback LTtx listener started count=%s channels=%s" % (len(channels), ",".join(channels)))
+                        safe_print("cfquant callback TCP listener started count=%s channels=%s" % (len(channels), ",".join(channels)))
                         self._loop(tx, stop_event)
             except Exception as e:
                 if not stop_event.is_set():
-                    safe_print("cfquant callback LTtx listener start failed: %s" % e)
+                    safe_print("cfquant callback TCP listener start failed: %s" % e)
             finally:
                 with self._listener_lock:
                     if self._tx is tx:
@@ -8357,8 +8354,6 @@ def cleanup_cfquant_local_logs(retention_days=LOG_RETENTION_DAYS):
         (BASE_DIR, ["*.log"], False),
         (os.path.join(BASE_DIR, "log_data"), ["*.log", "*.csv", "*.txt"], True),
         (os.path.join(BASE_DIR, "tx_log"), ["*.log", "*.csv", "*.txt"], True),
-        (os.path.join(BASE_DIR, "LTtx", "tx", "log_data"), ["*.log", "*.csv", "*.txt"], True),
-        (os.path.join(BASE_DIR, "LTtx", "tx", "tx_log"), ["*.log", "*.csv", "*.txt"], True),
     ]
     started = time.time()
     results = [
@@ -10235,8 +10230,6 @@ class CfquantProjectUpdater(object):
         "runtime/config/cfquant_web_config.json",
         "runtime/db/cfquant_web_config.db",
         "runtime/status/cfquant_pipe_hub_status.json",
-        "LTtx/tx/Config.txt",
-        "LTtx/tx/data0.txt",
     }
     EXCLUDED_FILE_PATTERNS = (
         "*.pyc",
@@ -11692,13 +11685,75 @@ def _qmt_auto_login_request_enabled(request, row):
 def _qmt_auto_login_session_key(row):
     row = row or {}
     account_key = str(row.get("account_key") or "").strip()
-    if account_key:
-        scope = str(row.get("_qmt_session_scope") or "")
-        return account_key + ("::" + scope if scope else "")
-    account_id = str(row.get("account_id") or "").strip()
-    account_type = normalize_account_type(row.get("account_type") or "STOCK")
-    bridge_id = normalize_bridge_id(row.get("bridge_id") or DEFAULT_BRIDGE_ID)
-    return account_key_for(account_id, account_type, bridge_id) if account_id else ""
+    if not account_key:
+        account_id = str(row.get("account_id") or "").strip()
+        account_type = normalize_account_type(row.get("account_type") or "STOCK")
+        bridge_id = normalize_bridge_id(row.get("bridge_id") or DEFAULT_BRIDGE_ID)
+        account_key = account_key_for(account_id, account_type, bridge_id) if account_id else ""
+    scope = str(row.get("_qmt_session_scope") or "")
+    return account_key + ("::" + scope if scope else "") if account_key else ""
+
+
+def _qmt_auto_login_targets(row):
+    """Expand a binding once; terminal-scoped restarts must never restart its peer."""
+    row = row or {}
+    if row.get("_qmt_binding_source_row") or not is_advanced_transport_mode(row.get("mode")):
+        return [row]
+    targets, seen = [], set()
+    for role, directory in (("normal", row.get("qmt_dir") or row.get("python_dir")),
+                            ("trade", row.get("qmt_trade_dir"))):
+        if not directory:
+            continue
+        key = _qmt_component_job_key(directory)
+        if key in seen:
+            continue
+        seen.add(key)
+        target = dict(row, qmt_dir=directory, qmt_role=role, _qmt_binding_source_row=row)
+        if role == "trade":
+            target["_qmt_session_scope"] = "runtime-trade"
+        targets.append(target)
+    return targets or [row]
+
+
+def _qmt_auto_login_configured_targets(configs):
+    for row in configs.values():
+        if isinstance(row, dict):
+            yield from _qmt_auto_login_targets(row)
+
+
+def _qmt_auto_login_aggregate(targets):
+    """Preserve the primary-terminal response fields and expose both outcomes."""
+    result = dict(targets[0])
+    result["targets"] = targets
+    for field in ("configured", "login_succeeded", "effective_auto_fill_credentials"):
+        if any(field in target for target in targets):
+            result[field] = all(bool(target.get(field)) for target in targets)
+    for field in ("started", "restarted", "deferred", "dependency_error", "login_degraded"):
+        if any(field in target for target in targets):
+            result[field] = any(bool(target.get(field)) for target in targets)
+    result["message"] = "；".join(
+        "%s：%s" % ("交易端" if target.get("qmt_role") == "trade" else "普通端",
+                    target.get("message") or target.get("login_state") or "尚未启动")
+        for target in targets)
+    failed = next((target for target in targets if target.get("error")), None)
+    pending = next((target for target in targets if not target.get("login_succeeded")), None)
+    selected = failed or pending or targets[0]
+    for field in ("state", "login_state", "login_phase", "compatibility_warning"):
+        if field in selected:
+            result[field] = selected[field]
+    result["error"] = "；".join(
+        "%s：%s" % ("交易端" if target.get("qmt_role") == "trade" else "普通端", target["error"])
+        for target in targets if target.get("error"))
+    return result
+
+
+def _qmt_auto_login_binding_status(row):
+    targets = _qmt_auto_login_targets(row)
+    if len(targets) == 1:
+        return _qmt_auto_login_saved_session(targets[0])
+    return _qmt_auto_login_aggregate([
+        dict(_qmt_auto_login_saved_session(target), qmt_role=target["qmt_role"], qmt_dir=target["qmt_dir"])
+        for target in targets])
 
 
 def _qmt_auto_login_read_state_locked():
@@ -12116,7 +12171,23 @@ def start_qmt_processes_for_request(body):
         before = qmt_process_snapshot(configured)
         launch = {"started": False, "reason": "target QMT is already running"}
         if not before.get("running"):
-            launch = _qmt_auto_login_start_xtitclient(paths, use_link=False)
+            policy = management_qmt_start_policy()
+            managed = None
+            configs = WEB_CONFIG.account_configs() if WEB_CONFIG is not None else {}
+            for candidate in _qmt_auto_login_configured_targets(configs):
+                settings = normalize_qmt_auto_login_settings(candidate.get("qmt_auto_login"))
+                directory = candidate.get("qmt_dir") or candidate.get("python_dir")
+                if (directory and account_config_is_enabled(candidate) and policy is not False
+                        and (policy is True or settings["enabled"])
+                        and _qmt_component_job_key(directory) == _qmt_component_job_key(configured)):
+                    managed = candidate
+                    break
+            if managed is not None:
+                launch = qmt_auto_login_apply_for_account(managed, reason="process_start")
+                if launch.get("error"):
+                    raise RuntimeError(launch["error"])
+            else:
+                launch = _qmt_auto_login_start_xtitclient(paths, use_link=False)
             time.sleep(0.5)
         after = qmt_process_snapshot(configured)
         results.append({
@@ -12445,8 +12516,9 @@ def _qmt_component_login_preflight(paths, settings):
         return
     from cfquant.qmt_component_login import verify_environment
     from cfquant.qmt_credentials import QmtCredentialStore
-    validate_qmt_auto_login_credentials(WEB_CONFIG.path, paths["bin_dir"], dict(settings, enabled=True))
-    if not QmtCredentialStore(WEB_CONFIG.path).password(paths["bin_dir"], settings.get("login_account", "")):
+    credential_dir = paths.get("credential_dir") or paths["bin_dir"]
+    validate_qmt_auto_login_credentials(WEB_CONFIG.path, credential_dir, dict(settings, enabled=True))
+    if not QmtCredentialStore(WEB_CONFIG.path).password(credential_dir, settings.get("login_account", "")):
         raise ValueError("请在绑定中重新保存 QMT 登录密码后启用自动重启")
     verify_environment(paths["bin_dir"])
 
@@ -12668,7 +12740,7 @@ def _qmt_component_login_worker(row, paths, pid, config_path):
         try:
             return login_running_qmt(
                 paths["bin_dir"], account,
-                lambda: QmtCredentialStore(config_path).password(paths["bin_dir"], account),
+                lambda: QmtCredentialStore(config_path).password(paths.get("credential_dir") or paths["bin_dir"], account),
                 **kwargs,
             )
         except QmtLoginUnsupported as error:
@@ -12691,6 +12763,7 @@ def _qmt_component_login_worker(row, paths, pid, config_path):
             result = manage_qmt_startup(
                 paths["bin_dir"], pid, login if settings["auto_fill_credentials"] else None,
                 auto_update=settings.get("auto_update", False), should_cancel=should_cancel, on_wait=on_wait, on_pid=on_pid,
+                current_pid=lambda: pid,
                 **launch_options,
             )
         else:
@@ -12737,7 +12810,14 @@ def _qmt_component_login_worker(row, paths, pid, config_path):
                    "login_state": outcome, "login_phase": "", "login_succeeded": bool(result.get("login_succeeded")),
                    "login_attempts": result.get("attempts", []), "message": message,
                    "update_count": result.get("update_count", 0),
+                   "challenge_restarts": result.get("challenge_restarts", 0),
+                   "challenge_restart_failed": bool(result.get("challenge_restart_error")),
                    "error": "" if result.get("login_succeeded") or outcome == "client_login" else message}
+        if outcome == "challenge":
+            if result.get("challenge_restart_error"):
+                updates["message"] = updates["error"] = "验证码恢复时关闭或重新启动 QMT 失败，请检查进程权限后重试"
+            elif result.get("challenge_restarts"):
+                updates["message"] = updates["error"] = "QMT 重开一次后仍需要验证码或其他人工验证，请手动完成登录"
         updates.update(login_degraded=False, compatibility_warning="",
                        effective_auto_fill_credentials=settings["auto_fill_credentials"])
         if outcome == "manual_login_required":
@@ -12814,6 +12894,16 @@ def _qmt_auto_login_first_pid(processes, launch=None):
 
 
 def qmt_auto_login_apply_for_account(row, request=None, restart=False, reason="save", strategy_deploy=None):
+    targets = _qmt_auto_login_targets(row)
+    if len(targets) > 1:
+        return _qmt_auto_login_aggregate([
+            dict(_qmt_auto_login_apply_for_target(target, request, restart, reason, strategy_deploy),
+                 qmt_role=target["qmt_role"])
+            for target in targets])
+    return _qmt_auto_login_apply_for_target(targets[0], request, restart, reason, strategy_deploy)
+
+
+def _qmt_auto_login_apply_for_target(row, request=None, restart=False, reason="save", strategy_deploy=None):
     row = row or {}
     requested_restart = bool(restart)
     settings = normalize_qmt_auto_login_settings(request, existing=row.get("qmt_auto_login"))
@@ -12887,6 +12977,12 @@ def qmt_auto_login_apply_for_account(row, request=None, restart=False, reason="s
         with QMT_AUTO_LOGIN_LOCK:
             paths = _qmt_auto_login_paths(qmt_dir)
             paths = dict(paths, qmt_vm=normalize_qmt_vm_settings(row.get("qmt_vm"), strict=True))
+            source = row.get("_qmt_binding_source_row")
+            if source:
+                # Both terminals use this binding's account/password. Read the
+                # authoritative encrypted entry so password changes cannot leave
+                # a stale copy under the trade directory.
+                paths["credential_dir"] = source.get("qmt_dir") or source.get("python_dir")
             _proxy_env, proxy_status = _qmt_proxy_for_process(dict(paths, qmt_proxy=row.get("qmt_proxy"),
                 account_key=_qmt_auto_login_session_key(row.get("_qmt_binding_source_row") or row)))
             if qmt_vm_settings_enabled(paths["qmt_vm"]):
@@ -13020,6 +13116,9 @@ def qmt_auto_login_apply_for_account(row, request=None, restart=False, reason="s
                 "login_phase": "",
                 "login_succeeded": False,
                 "login_attempts": [],
+                "challenge_restarts": 0,
+                "challenge_restart_failed": False,
+                "last_captcha_restart": None,
                 "dependency_error": False,
                 "dependencies": None,
                 "qmt_dir": qmt_dir,
@@ -13142,7 +13241,7 @@ class QmtAutoLoginRestartScheduler:
         configs = WEB_CONFIG.account_configs()
         results = []
         with self._lock:
-            for row in configs.values():
+            for row in _qmt_auto_login_configured_targets(configs):
                 if not isinstance(row, dict) or not account_config_is_enabled(row):
                     continue
                 settings = normalize_qmt_auto_login_settings(row.get("qmt_auto_login"))
@@ -13190,7 +13289,7 @@ class QmtProcessWatchdog(QmtAutoLoginRestartScheduler):
             return []
         results, seen = [], set()
         with self._lock:
-            for row in WEB_CONFIG.account_configs().values():
+            for row in _qmt_auto_login_configured_targets(WEB_CONFIG.account_configs()):
                 if not isinstance(row, dict):
                     continue
                 settings = normalize_qmt_auto_login_settings(row.get("qmt_auto_login"))
@@ -13275,7 +13374,7 @@ def start_configured_qmt_on_web_startup():
     configs = WEB_CONFIG.account_configs() if WEB_CONFIG is not None else {}
     results = []
     seen_dirs = set()
-    for row in configs.values():
+    for row in _qmt_auto_login_configured_targets(configs):
         if not isinstance(row, dict) or not account_config_is_enabled(row):
             continue
         settings = normalize_qmt_auto_login_settings(row.get("qmt_auto_login"))
@@ -13782,66 +13881,24 @@ if ($null -eq $rows) { "[]" } else { @($rows) | ConvertTo-Json -Compress }
     return details
 
 
-def lttx_port_processes():
-    rows = netstat_port_processes(LTTX_PORT)
-    details = process_details_by_pid([row["pid"] for row in rows])
-    normalized = []
-    for row in rows:
-        try:
-            pid = int(row.get("pid") or row.get("OwningProcess") or 0)
-        except Exception:
-            pid = 0
-        if not pid:
-            continue
-        detail = details.get(pid) or {}
-        normalized.append({
-            "pid": pid,
-            "name": detail.get("name") or row.get("name") or "",
-            "command_line": detail.get("command_line") or row.get("command_line") or "",
-            "executable_path": detail.get("executable_path") or row.get("executable_path") or "",
-            "local_address": row.get("local_address") or "",
-            "local_port": row.get("local_port") or LTTX_PORT,
-            "state": row.get("state") or "Listen",
-        })
-    return normalized
 
 
-def is_lttx_managed_process(row):
-    command_line = (row.get("command_line") or "").lower()
-    executable_path = (row.get("executable_path") or "").lower()
-    haystack = command_line + " " + executable_path
-    script_names = ("lttx_server.py", "lttx_serverv2.py", "new_server.py")
-    return any(name in haystack for name in script_names)
 
 
-def lttx_status():
-    processes = lttx_port_processes()
-    port_open = tcp_port_open(LTTX_HOST, LTTX_PORT)
-    running = bool(processes) or port_open
-    managed_pids = [row["pid"] for row in processes if is_lttx_managed_process(row)]
+def tcp_status():
+    # TCP belongs to A; there is no independent broker process.
+    state = pipe_hub_info()
+    center = state.get('center') or (state.get('status') or {}).get('center') or {}
     now = time.time()
-    executor = LTTX_WEB_ROUTE._executor
-    with CLIENTS._lock:
-        rpc_clients = list(CLIENTS._clients.items())
-    return {
-        "host": LTTX_HOST,
-        "port": LTTX_PORT,
-        "running": running,
-        "managed": bool(managed_pids),
-        "can_start": not running,
-        "can_stop": bool(managed_pids),
-        "managed_pids": managed_pids,
-        "processes": processes,
-        "entry": os.path.abspath(LTTX_ENTRY),
-        "purpose": "独立中心 A 的请求、全推行情和账号事件频道",
-        "stop_policy": "Web 重启和定时重启保留 LTtx；完整退出 cfquant 时停止 LTtx",
-        "request_queue": executor.status() if executor is not None else {"queued_requests": 0, "active_keys": 0},
-        "callback_queues": {mode: client.callback_status() for mode, client in rpc_clients if hasattr(client, "callback_status")},
-        "whole_quote_queues": _whole_quote_queue_status(),
-        "application_queues": CENTER_SERVICES.rpc.status() if CENTER_SERVICES else {},
-        "checked_at": now,
-        "checked_at_text": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)),
-    }
+    return dict(host=TCP_HOST, port=TCP_PORT, transport='tcp',
+                running=bool(center.get('connected')), managed=True, can_start=False, can_stop=False,
+                managed_pids=[], processes=[], entry='',
+                purpose='A 内置 TCP 请求与频道分发', stop_policy='随 A 启停，网页重启不影响 A',
+                request_queue=center.get('requests') or {},
+                callback_queues={}, whole_quote_queues=_whole_quote_queue_status(),
+                application_queues=CENTER_SERVICES.rpc.status() if CENTER_SERVICES else {},
+                tcp=center.get('tcp') or {}, checked_at=now,
+                checked_at_text=time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now)))
 
 
 def refresh_global_tx_client():
@@ -13860,147 +13917,14 @@ def refresh_tx_client(mode=None):
         return {"ok": False, "mode": mode, "error": str(e), "reply_channel": CLIENTS.client_id}
 
 
-def start_lttx_server():
-    before = lttx_status()
-    if before["running"]:
-        return {
-            "started": False,
-            "reason": "LTtx port %s is already listening" % LTTX_PORT,
-            "status": before,
-        }
-    entry = os.path.abspath(LTTX_ENTRY)
-    cwd = os.path.abspath(LTTX_DIR)
-    if not os.path.isfile(entry):
-        raise RuntimeError("LTtx entry not found: %s" % entry)
-
-    creationflags = 0
-    if os.name == "nt":
-        creationflags |= getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-        creationflags |= getattr(subprocess, "DETACHED_PROCESS", 0)
-    popen_kwargs = {"creationflags": creationflags, "close_fds": False if os.name == "nt" else True}
-    if os.name == "nt":
-        hidden_kwargs = _hidden_subprocess_kwargs()
-        popen_kwargs.update(hidden_kwargs)
-        popen_kwargs["creationflags"] = creationflags | int(hidden_kwargs.get("creationflags") or 0)
-    env = os.environ.copy()
-    env.setdefault("PYTHONDONTWRITEBYTECODE", "1")
-    env.setdefault("CFQUANT_LOG_DIR", LOG_DIR)
-    env.setdefault("CFQUANT_LOG_RETENTION_DAYS", str(LOG_RETENTION_DAYS))
-    env.setdefault("CFQUANT_RUNTIME_DIR", RUNTIME_DIR)
-    env.setdefault("CFQUANT_LTTX_RUNTIME_DIR", RUNTIME_LTTX_DIR)
-    env.setdefault("CFQUANT_LTTX_BACKGROUND", "1")
-    stdout = open(LTTX_STDOUT_LOG, "a", encoding="utf-8", buffering=1)
-    stderr = open(LTTX_STDERR_LOG, "a", encoding="utf-8", buffering=1)
-    try:
-        process = subprocess.Popen(
-            [runtime_python_executable(), entry],
-            cwd=cwd,
-            stdin=subprocess.DEVNULL,
-            stdout=stdout,
-            stderr=stderr,
-            env=env,
-            **popen_kwargs
-        )
-    except Exception:
-        try:
-            stdout.close()
-            stderr.close()
-        except Exception:
-            pass
-        raise
-    try:
-        stdout.close()
-        stderr.close()
-    except Exception:
-        pass
-
-    time.sleep(1.0)
-    status = lttx_status()
-    client = refresh_tx_client("lttx") if status["running"] else {"ok": False, "mode": "lttx", "error": "LTtx not ready"}
-    return {
-        "started": True,
-        "pid": process.pid,
-        "status": status,
-        "client": client,
-        "stdout_log": LTTX_STDOUT_LOG,
-        "stderr_log": LTTX_STDERR_LOG,
-    }
 
 
-def ensure_lttx_started(reason="默认预启动"):
-    status = lttx_status()
-    if status.get("running"):
-        safe_print("cfquant %s，LTtx 已在运行，跳过自动启动" % reason)
-        return {
-            "started": False,
-            "reason": "LTtx port %s is already listening" % LTTX_PORT,
-            "status": status,
-        }
-    try:
-        result = start_lttx_server()
-        safe_print("cfquant %s，LTtx 自动启动结果=%s" % (reason, bool(result.get("started"))))
-        return result
-    except Exception as e:
-        safe_print("cfquant %s，LTtx 自动启动失败: %s" % (reason, e))
-        return {
-            "started": False,
-            "ok": False,
-            "error": str(e),
-            "status": status,
-        }
+def tcp_readiness(reason=''):
+    status = tcp_status()
+    return dict(started=False, ok=bool(status['running']), status=status,
+                reason='TCP 分发随独立中心 A 启动；无需启动独立消息服务')
 
 
-def stop_lttx_server(full_exit=False):
-    before = lttx_status()
-    allow_manual_stop = str(os.environ.get("CFQUANT_ALLOW_LTTX_MANUAL_STOP") or "").strip().lower() in (
-        "1",
-        "true",
-        "yes",
-        "on",
-    )
-    if not full_exit and not allow_manual_stop:
-        return {
-            "stopped": False,
-            "blocked": True,
-            "reason": "LTtx 会在 Web 重启和定时重启期间保持运行；请使用 stop_cfquant.bat 完整退出时再停止 LTtx。",
-            "status": before,
-        }
-    if not before["running"]:
-        return {
-            "stopped": False,
-            "reason": "LTtx port %s is not listening" % LTTX_PORT,
-            "status": before,
-        }
-    managed = [row for row in before["processes"] if is_lttx_managed_process(row)]
-    if not managed:
-        raise RuntimeError("port %s is occupied by an unknown process; stop was refused" % LTTX_PORT)
-
-    results = []
-    for row in managed:
-        pid = int(row["pid"])
-        completed = subprocess.run(
-            ["taskkill", "/PID", str(pid), "/T", "/F"],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=6.0,
-            **_hidden_subprocess_kwargs()
-        )
-        results.append({
-            "pid": pid,
-            "returncode": completed.returncode,
-            "stdout": (completed.stdout or "").strip(),
-            "stderr": (completed.stderr or "").strip(),
-        })
-    time.sleep(0.8)
-    CLIENTS.close("lttx")
-    return {
-        "stopped": True,
-        "results": results,
-        "status": lttx_status(),
-    }
 
 
 def account_payload(account_id, account_type="STOCK"):
@@ -14238,7 +14162,7 @@ class ChannelStatusMonitor(object):
     def latest(self, bridge_id=DEFAULT_BRIDGE_ID, mode=None):
         bridge_id = normalize_bridge_id(bridge_id)
         requested_mode = normalize_transport_mode(
-            mode or ("lttx" if bridge_has_lttx_account(bridge_id) else "ctypes")
+            mode or ("lttx" if bridge_has_tcp_account(bridge_id) else "ctypes")
         )
         cache_key = "ctypes" if is_ctypes_transport_mode(requested_mode) else "lttx"
         channels = bridge_channels(bridge_id)
@@ -14279,7 +14203,7 @@ class ChannelStatusMonitor(object):
                 for bridge_id in current_bridges():
                     snapshots = {}
                     for mode in ("ctypes", "lttx"):
-                        if mode == "lttx" and not bridge_has_lttx_account(bridge_id):
+                        if mode == "lttx" and not bridge_has_tcp_account(bridge_id):
                             continue
                         bridge_started = time.time()
                         try:
@@ -16116,7 +16040,7 @@ def save_account_pair(body):
 def ensure_account_runtime(mode):
     mode = normalize_transport_mode(mode)
     results = {"mode": mode, "ctypes": None, "lttx": None}
-    results["lttx"] = ensure_lttx_started("账号运行配置预启动")
+    results["lttx"] = tcp_readiness("账号运行配置预启动")
     try:
         results["ctypes"] = start_pipe_hub()
     except Exception as error:
@@ -16163,7 +16087,7 @@ def save_account_runtime_config(body):
         qmt_dir=qmt_dir,
         qmt_trade_dir=qmt_trade_dir,
         mode=mode,
-        data_provider=parse_bool(body.get("data_provider")),
+        data_provider=parse_bool(body.get("data_provider")) if "data_provider" in body else None,
         enabled=account_enabled,
         market_routing_enabled=market_routing_enabled,
         market_bridges=market_bridges,
@@ -16838,14 +16762,14 @@ def save_transport(body):
     mode = body.get("mode") or body.get("transport") or body.get("transport_mode")
     bridge_id = body.get("bridge_id") or DEFAULT_BRIDGE_ID
     mode = normalize_transport_mode(mode)
-    lttx = ensure_lttx_started("运行模式切换预启动")
+    lttx = tcp_readiness("运行模式切换预启动")
     if mode == "lttx":
         readiness = _advanced_mode_readiness(bridge_id)
         if not readiness["ready"]:
             missing = "、".join(readiness["missing"]) or "普通通道、交易通道"
             raise RuntimeError("高级模式需要%s都在线后才能启用，当前缺少：%s" % ("普通通道和交易通道", missing))
     info = WEB_CONFIG.set_transport_mode(mode)
-    # 高级模式也保留 PipeHub，账号级 LTtx 失败时需要无感回退到 ctypes。
+    # 高级模式也保留 PipeHub，账号级 TCP 失败时需要无感回退到 ctypes。
     hub = start_pipe_hub()
     CLIENTS.close(mode)
     CLIENTS.start(mode)
@@ -16968,8 +16892,10 @@ def management_status():
         "qmt_login_dependencies": check_login_dependencies(),
         "setup": WEB_CONFIG.setup_info(),
         "account_configs": WEB_CONFIG.account_configs(),
-        "lttx_host": LTTX_HOST,
-        "lttx_port": LTTX_PORT,
+        "socket_host": TCP_HOST,
+        "socket_port": TCP_PORT,
+        "lttx_host": TCP_HOST,  # Older management SDKs read these fields.
+        "lttx_port": TCP_PORT,
         **management_version_state(),
     }
 
@@ -17141,23 +17067,23 @@ def bridge_update_status(bridge_id=None, repo_url=None, ref=None):
     return UPDATER.status(bridge_id or DEFAULT_BRIDGE_ID, repo_url=repo_url, ref=ref)
 
 
-def lttx_server_reachable(timeout=0.35):
+def tcp_server_reachable(timeout=0.35):
     try:
-        sock = socket.create_connection((LTTX_HOST, int(LTTX_PORT)), timeout=float(timeout))
+        sock = socket.create_connection((TCP_HOST, int(TCP_PORT)), timeout=float(timeout))
         sock.close()
         return True
     except Exception:
         return False
 
 
-def read_lttx_runtime_report(bridge_id=None):
+def read_tcp_runtime_report(bridge_id=None):
     bridge_id = normalize_bridge_id(bridge_id or DEFAULT_BRIDGE_ID)
-    if not lttx_server_reachable():
+    if not tcp_server_reachable():
         return None
     tx = None
     latest = None
     try:
-        tx = txl(LTTX_HOST, LTTX_PORT, "LTtx", show=False)
+        tx = SocketTransport(TCP_HOST, TCP_PORT, get_cfquant_config()["token"], show=False)
         tx.start_tx(mode="probe")
         base_key = "cfquant.qmt.runtime.%s" % bridge_id
         for key in ("%s.normal" % base_key, "%s.trade" % base_key, base_key):
@@ -17178,7 +17104,7 @@ def read_lttx_runtime_report(bridge_id=None):
                 "event": "cfquant.runtime",
                 "bridge_id": bridge_id,
                 "data": data,
-                "meta": {"bridge_id": bridge_id, "source": "lttx_registry"},
+                "meta": {"bridge_id": bridge_id, "source": "tcp_registry"},
             })
             latest = report or latest
         return latest
@@ -17230,7 +17156,7 @@ def runtime_probe_modes(bridge_id=None):
             continue
         if mode not in modes:
             modes.append(mode)
-    if bridge_has_lttx_account(bridge_id) and "lttx" not in modes:
+    if bridge_has_tcp_account(bridge_id) and "lttx" not in modes:
         modes.append("lttx")
     if not modes:
         modes.append(default_runtime_client_mode())
@@ -17243,7 +17169,7 @@ def refresh_runtime_version_report(bridge_id=None, timeout=1.6):
     bridge_id = normalize_bridge_id(bridge_id or DEFAULT_BRIDGE_ID)
     errors = []
     read_qmt_runtime_marker_reports(bridge_id)
-    read_lttx_runtime_report(bridge_id)
+    read_tcp_runtime_report(bridge_id)
     for mode in runtime_probe_modes(bridge_id):
         if is_ctypes_transport_mode(mode):
             try:
@@ -18391,18 +18317,13 @@ def _qmt_python_runtime_binding_row(manager, account_id):
     for candidate in WEB_CONFIG.account_configs().values():
         if str(candidate.get("account_id") or "") != account_id:
             continue
-        directories = [("normal", candidate.get("qmt_dir"))]
-        if is_advanced_transport_mode(candidate.get("mode") or "ctypes"):
-            directories.append(("trade", candidate.get("qmt_trade_dir")))
-        for role, directory in directories:
+        for target in _qmt_auto_login_targets(candidate):
+            directory = target.get("qmt_dir")
             if not directory:
                 continue
             if os.path.normcase(str(qmt_root(directory))) != os.path.normcase(str(manager.qmt_dir)):
                 continue
-            if role == "normal":
-                return candidate
-            return dict(candidate, qmt_dir=str(manager.bin_dir), qmt_role=role,
-                        _qmt_binding_source_row=candidate, _qmt_session_scope="runtime-trade")
+            return target
     return None
 
 
@@ -18435,15 +18356,6 @@ def _run_qmt_python_runtime_job(job_id, body):
         def restart_qmt():
             # Existing bindings retain their managed login/recovery flow.
             if row is not None:
-                source = row.get("_qmt_binding_source_row")
-                settings = normalize_qmt_auto_login_settings(row.get("qmt_auto_login"))
-                if source and settings.get("auto_fill_credentials"):
-                    from cfquant.qmt_credentials import QmtCredentialStore
-                    store = QmtCredentialStore(WEB_CONFIG.path)
-                    account = settings.get("login_account", "")
-                    password = store.password(source.get("qmt_dir"), account)
-                    if password:
-                        store.save(str(manager.bin_dir), account, password)
                 result = _qmt_python_runtime_bootstrap_restart(
                     row, row.get("qmt_auto_login"), manager, runtime, account_id,
                     body=body, progress_callback=progress)
@@ -19252,10 +19164,6 @@ class CfquantWebHandler(BaseHTTPRequestHandler):
                 self._write_json(ok(download_financial_data(body)))
             elif parsed.path == "/api/trade/export-data":
                 self._write_json(ok(export_trade_data(body)))
-            elif parsed.path == "/api/lttx/start":
-                self._write_json(ok(start_lttx_server()))
-            elif parsed.path == "/api/lttx/stop":
-                self._write_json(ok(stop_lttx_server(full_exit=parse_bool(body.get("full_exit")))))
             elif parsed.path == "/api/bridges":
                 self._write_json(ok(save_bridge_config(body)))
             elif parsed.path == "/api/bridges/delete":
@@ -19763,8 +19671,8 @@ class CfquantWebHandler(BaseHTTPRequestHandler):
                     "events": QUOTES.latest(since=since, limit=limit, subscribe_id=subscribe_id),
                     "status": QUOTES.status(),
                 }))
-            elif parsed.path == "/api/lttx":
-                self._write_json(ok(lttx_status()))
+            elif parsed.path in ("/api/tcp", "/api/lttx"):
+                self._write_json(ok(tcp_status()))
             elif parsed.path == "/api/status":
                 account_id = str((query.get("account_id") or [""])[0] or "").strip()
                 account_type = normalize_account_type((query.get("account_type") or [configured_default_account_type()])[0])
@@ -20267,7 +20175,6 @@ def spawn_reloaded_web_server(reload_request):
     if use_restart_script:
         env["CFQUANT_RESTART_NO_PAUSE"] = "1"
         env["CFQUANT_START_NO_PAUSE"] = "1"
-        env["CFQUANT_RESTART_RESTART_LTTX"] = "1"
     creationflags = 0
     if os.name == "nt":
         creationflags |= getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)

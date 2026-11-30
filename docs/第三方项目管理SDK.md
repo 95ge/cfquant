@@ -26,7 +26,7 @@ result = runtime.initialize(
     account_id="YOUR_ACCOUNT_ID",
     account_type="STOCK",       # 信用账号使用 CREDIT
     qmt_dir=r"D:\QMT",
-    mode="ctypes",              # ctypes 通用模式；lite 极致模式；lttx 高级模式
+    mode="lite",                # 默认单 QMT；双 QMT 见高级模式部署指南
     auto_start_qmt=False,        # 调用者决定是否由 cfquant 自动启动 QMT
     deploy_strategy=True,
     strategy_autorun=True,      # 用户启动并登录 QMT 后自动运行桥接策略
@@ -41,13 +41,13 @@ try:
 except ManagementError as error:
     print(error.code, str(error))
 else:
-    # 配置当前进程的 SDK 通过 LTtx 连接独立中心 A。
+    # 配置当前进程的 SDK 通过 TCP 直连独立中心 A。
     runtime.configure_client()
     from cfquant import xtdata
     print(xtdata.get_full_tick(["000001.SZ"]))
 ```
 
-`configure_client()` 当前配置 `transport="center"`，基础行情和交易请求走 `SDK → LTtx → A → QMT`；管理 API 由 A 的业务工作进程提供，原有 HTTP 路径和认证保持兼容。Web 页面可以关闭，后台任务和管理接口继续运行。0.2.82/0.2.83 发布包中的该方法仍配置旧 Web 路由，使用这些版本时请在它之后、创建行情或交易客户端之前执行 `cfquant.configure(transport="center")`。
+`configure_client()` 当前配置 `transport="center"`，基础行情和交易请求走 `SDK → A → QMT`；管理 API 由 A 的业务工作进程提供，原有 HTTP 路径和认证保持兼容。Web 页面可以关闭，后台任务和管理接口继续运行。0.2.82/0.2.83 发布包中的该方法仍配置旧 Web 路由，使用这些版本时请在它之后、创建行情或交易客户端之前执行 `cfquant.configure(transport="center")`。
 
 QMT 的安装、登录、必要的终端组件下载和权限仍需完成。`strategy_autorun` 控制桥接策略自运行，`auto_start_qmt` 控制 QMT 进程启动，两者独立。自动启动不表示自动处理验证码或登录密码。
 
@@ -232,13 +232,13 @@ remote.status()
 
 本地托管默认监听 `127.0.0.1`，首次创建 `home/management.key`，通过请求头完成管理鉴权；不要提交或输出此文件。配置与状态位于 `home/runtime`，日志统一位于 `home/log` 的组件子目录，启动故障查看 `home/log/startup/management-service.log`，重启日志查看 `home/log/startup/cfquant_web_reload.log`。
 
-`stop()` 保留可被复用的 LTtx/PipeHub，不终止用户 QMT。独立部署多个服务时，需要分别指定 `port`、`lttx_port`、`pipe_name`，并为各服务绑定不同的 QMT 实例；仅改变 HTTP 端口不会隔离交易路由。
+`stop()` 停止 A 及其内置 TCP 端点和业务进程，不终止用户 QMT。独立部署多个服务时，需要分别指定 `port`、`socket_port`、`pipe_name`，并为各服务绑定不同的 QMT 实例；仅改变 HTTP 端口不会隔离交易路由。
 
 ```python
 runtime = RuntimeManager(
     home=r"D:\MyApp\cfquant",
     port=8877,
-    lttx_port=2149,
+    socket_port=2149,
     pipe_name=r"\\.\pipe\myapp_cfquant",
     python_executable=r"D:\MyApp\.venv\Scripts\python.exe",
 )

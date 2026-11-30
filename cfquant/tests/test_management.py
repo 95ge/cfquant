@@ -14,6 +14,14 @@ from cfquant.management import ManagementError, RuntimeManager
 from cfquant.tests.test_qmt_strategy_web import login_credentials
 
 
+def test_socket_port_supports_migration_without_ambiguous_configuration(tmp_path):
+    assert RuntimeManager(tmp_path).socket_port == 2049
+    assert RuntimeManager(tmp_path, socket_port=2149).socket_port == 2149
+    assert RuntimeManager(tmp_path, lttx_port=2249).socket_port == 2249
+    with pytest.raises(ValueError, match='conflicts'):
+        RuntimeManager(tmp_path, socket_port=2149, lttx_port=2249)
+
+
 @pytest.fixture
 def service(tmp_path, monkeypatch):
     from cfquant import runtime_services as web

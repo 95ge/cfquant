@@ -116,71 +116,21 @@ def test_update_handoff_can_launch_a_release_without_center_modules(tmp_path):
     legacy_entry = tmp_path / 'cfquant_web_server.py'
     legacy_entry.write_text('from pathlib import Path\nPath(%r).write_text("started")\n' % str(marker), encoding='utf-8')
     flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
-    broker_script = tmp_path / 'LTtx_server.py'
-    broker_script.write_text('import time\ntime.sleep(60)\n', encoding='ascii')
-    broker_process = subprocess.Popen([sys.executable, str(broker_script)],
-        env=dict(os.environ, CFQUANT_RUNTIME_DIR=str(tmp_path / 'runtime')), creationflags=flags)
     parent = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], creationflags=flags)
     helper = subprocess.Popen([sys.executable, str(copied_helper), str(legacy_entry)],
-        env=dict(os.environ, CFQUANT_RESTART_PARENT_PID=str(parent.pid),
-            CFQUANT_RESTART_LTTX_IDENTITIES=json.dumps(center_restart.owned_lttx_processes(tmp_path / 'runtime'))),
+        env=dict(os.environ, CFQUANT_RESTART_PARENT_PID=str(parent.pid)),
         creationflags=flags)
     try:
         assert not marker.exists()
-        assert broker_process.poll() is None
         parent.terminate()
         parent.wait(timeout=5)
         assert helper.wait(timeout=10) == 0
-        assert broker_process.wait(timeout=5) is not None
         assert marker.read_text() == 'started'
     finally:
-        for process in (helper, parent, broker_process):
+        for process in (helper, parent):
             if process.poll() is None:
                 process.terminate()
                 process.wait(timeout=5)
-
-
-def test_update_stops_only_owned_lttx_and_checks_pid_creation(tmp_path):
-    from cfquant.center_restart import owned_lttx_processes, stop_recorded_processes
-    import psutil
-    script = tmp_path / 'LTtx_server.py'
-    script.write_text('import subprocess, sys, time\nfrom pathlib import Path\n'
-        'child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], '
-        'creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))\n'
-        'Path(sys.argv[1]).write_text(str(child.pid))\ntime.sleep(60)\n', encoding='ascii')
-    flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
-    own_runtime, other_runtime = tmp_path / 'own', tmp_path / 'other'
-    own_runtime.mkdir()
-    other_runtime.mkdir()
-    processes = [subprocess.Popen([sys.executable, str(script), str(runtime / 'child.pid')],
-        env=dict(os.environ, CFQUANT_RUNTIME_DIR=str(runtime)), creationflags=flags)
-        for runtime in (own_runtime, other_runtime)]
-    try:
-        eventually(lambda: all((runtime / 'child.pid').is_file() for runtime in (own_runtime, other_runtime)))
-        children = [psutil.Process(int((runtime / 'child.pid').read_text())) for runtime in (own_runtime, other_runtime)]
-        identities = owned_lttx_processes(own_runtime)
-        assert [row['pid'] for row in identities] == [processes[0].pid]
-        stop_recorded_processes([dict(identities[0], created=identities[0]['created'] - 10)])
-        assert processes[0].poll() is None
-        stop_recorded_processes(identities)
-        assert processes[0].wait(timeout=5) is not None
-        children[0].wait(timeout=5)
-        assert children[1].is_running()
-        assert processes[1].poll() is None
-    finally:
-        for process in processes:
-            if process.poll() is None:
-                process.terminate()
-                process.wait(timeout=5)
-        for runtime in (own_runtime, other_runtime):
-            marker = runtime / 'child.pid'
-            if marker.is_file():
-                try:
-                    child = psutil.Process(int(marker.read_text()))
-                    child.terminate()
-                    child.wait(timeout=5)
-                except psutil.NoSuchProcess:
-                    pass
 
 
 @pytest.mark.parametrize('actual_parent, same_runtime, allowed', [(123, True, True), (456, True, False), (123, False, False)])
@@ -209,7 +159,7 @@ def test_remote_stop_plan_includes_only_verified_center_parent(tmp_path, monkeyp
 @pytest.mark.skipif(os.name != 'nt', reason='Windows center')
 @pytest.mark.parametrize('stop_mode', ['management', 'script'])
 def test_headless_center_serves_application_rpc_without_web(broker, tmp_path, stop_mode):
-    """Real A + owned worker + LTtx, empty bindings, no actual QMT or orders."""
+    """Real A with embedded TCP + owned worker, empty bindings, no actual QMT or orders."""
     from cfquant.center_client import CenterRpcClient
     root = Path(__file__).resolve().parents[2]
     state = tmp_path / 'state'
@@ -262,7 +212,7 @@ def test_headless_center_serves_application_rpc_without_web(broker, tmp_path, st
         assert result['quantity'] == 1900
         assert rpc.request('cftrader.list_algos', dict(account_id='TEST')) == []
         # The task owner is the A-owned child, never a display process.
-        with urlopen('http://127.0.0.1:%s/api/lttx' % api_port, timeout=3) as response:
+        with urlopen('http://127.0.0.1:%s/api/tcp' % api_port, timeout=3) as response:
             status = json.load(response)
         assert status['data']['application_queues']['connected']
         def api(path, body=None):

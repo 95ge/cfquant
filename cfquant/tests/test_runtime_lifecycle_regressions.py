@@ -80,7 +80,7 @@ def test_pipe_ownership_is_exclusive_even_with_another_lttx_endpoint(monkeypatch
 
 def test_sdk_close_can_cancel_account_channel_startup(monkeypatch):
     from cfquant import center_client
-    from cfquant.client import WebLttxRpcClient
+    from cfquant.client import ChannelRpcClient
     from cfquant.market_channel import ChannelSubscription
     entered, release, closed = threading.Event(), threading.Event(), threading.Event()
     errors = []
@@ -92,7 +92,7 @@ def test_sdk_close_can_cancel_account_channel_startup(monkeypatch):
             release.set()
     monkeypatch.setattr(center_client, 'ChannelSubscription',
         lambda *a, **k: ChannelSubscription(*a, **k, factory=lambda *a, **k: Tx()))
-    monkeypatch.setattr(WebLttxRpcClient, 'request', lambda *a, **k:
+    monkeypatch.setattr(ChannelRpcClient, 'request', lambda *a, **k:
         {'mode': 'ctypes', 'event_channel': 'cfquant.account.test'})
     client = center_client.CenterRpcClient()
     def subscribe():

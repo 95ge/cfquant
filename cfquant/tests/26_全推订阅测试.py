@@ -52,6 +52,10 @@ class RecordingTx:
     def __init__(self):
         self.messages = []
         self.channel_messages = []
+        self.external_demand = False
+
+    def quote_demand_active(self):
+        return self.external_demand
 
     def push(self, kind, payload, client_id):
         target = self.channel_messages if client_id in ("all_gp_hq", "cfquant.center.quotes") else self.messages
@@ -147,13 +151,19 @@ def test_context_keeps_one_native_feed_across_subscriber_lifetimes(bridge, monke
     assert bridge.quote_subscriptions == {}
 
     class IdleBatch(dict):
-        pass  # The center receives batches even without logical subscribers.
+        def items(self):
+            raise AssertionError('no consumer: the native batch must not be encoded')
 
     bridge.worker_event.clear()
     bridge.context.callbacks[100](IdleBatch({"600000.SH": {"lastPrice": 10}}))
     assert bridge.worker_event.is_set()
     assert bridge.tx.messages == []
+    assert bridge.tx.channel_messages == []
+    bridge.tx.external_demand = True
+    bridge.context.callbacks[100]({"600000.SH": {"lastPrice": 10}})
     assert bridge.tx.channel_messages[-1][1]["event"] == "all_gp_hq"
+    bridge.tx.external_demand = False
+    bridge.tx.channel_messages.clear()
 
     first = rpc(bridge, "xtdata.subscribe_whole_quote", {"code_list": ["SH"]})
     second = rpc(bridge, "xtdata.subscribe_whole_quote_latency", {"code_list": ["SH"]}, client="client-b")
@@ -189,7 +199,7 @@ def test_client_lease_expiry_keeps_qmt_callback_active(bridge, monkeypatch):
     bridge.context.callbacks[100]({"600000.SH": {"lastPrice": 11}})
     assert bridge.worker_event.is_set()
     assert bridge.tx.messages == []
-    assert bridge.tx.channel_messages[-1][1]["event"] == "all_gp_hq"
+    assert bridge.tx.channel_messages == []
 
 
 def test_unsubscribe_releases_native_id_and_ignores_late_callbacks(bridge):
@@ -406,7 +416,7 @@ def test_sdk_passes_list_and_registers_callback(monkeypatch, bridge):
     from cfquant import client
     from cfquant.protocol import pack_whole_quote_event
     transport = FakeTx()
-    monkeypatch.setattr(client, '_load_txl', lambda: lambda *a, **kw: transport)
+    monkeypatch.setattr(client, '_transport_factory', lambda: lambda *a, **kw: transport)
     monkeypatch.setattr(xtdata, 'get_client', lambda: pytest.fail('whole quote must not create RPC subscriptions'))
     received = []
     sub_id = xtdata.subscribe_whole_quote(['BJ', 'rb2610.SF'], callback=received.append)
@@ -423,7 +433,7 @@ def test_sdk_passes_list_and_registers_callback(monkeypatch, bridge):
 @pytest.mark.parametrize('plain', [True, False])
 def test_web_route_preserves_whole_quote_batches_and_encoding_marker(monkeypatch, plain):
     messages, received = [], []
-    router = web.LttxWebRouteServer()
+    router = web.ApplicationRouteServer()
     router.tx = SimpleNamespace(push=lambda kind, raw, channel: messages.append((kind, loads_message(raw), channel)))
     batch = {'000001.SZ': {'lastPrice': 10.25, 'volume': 2**63 + 17, 'bidPrice': [10, 9]},
              '600000.SH': {'lastPrice': 8.6}}
@@ -456,7 +466,7 @@ def test_web_route_preserves_whole_quote_batches_and_encoding_marker(monkeypatch
 
 def test_web_plain_quote_fallback_does_not_leave_plain_marker_on_tagged_data():
     messages = []
-    router = web.LttxWebRouteServer()
+    router = web.ApplicationRouteServer()
     router.tx = SimpleNamespace(push=lambda kind, raw, channel: messages.append(loads_message(raw)))
     router._push_event('sdk', 'quote:sdk', {'000001.SZ': {'raw': b'bytes'}}, 7, plain_quote=True)
     assert len(messages) == 1 and not messages[0]['meta'].get('quote_json_plain')

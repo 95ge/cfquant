@@ -1,5 +1,6 @@
 """Embed latency helpers without adding any file IO to standalone QMT scripts."""
 import ast
+import re
 try:
     from tools.sync_qmt_ast import parse_source
 except ImportError:
@@ -11,6 +12,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def updated_source(source):
     source = source.replace('\r\n', '\n')
+    source = source.replace('_load_txl', '_transport_factory')
+    source = re.sub(r'\btxl\b', 'SocketTransport', source)
+    source = source.replace('LTtx transport is disabled in CFQUANT_LITE',
+                            'TCP transport is disabled in CFQUANT_LITE')
     replacements = {}
     wanted = {
         'protocol.py': {'encode_response_result', 'pack_response', 'is_readonly_request', 'request_expired'},
@@ -35,7 +40,7 @@ def updated_source(source):
     methods = {n.name: ''.join(normal_lines[n.lineno-1:n.end_lineno]) + '\n'
                for n in normal_class.body if isinstance(n, ast.FunctionDef)
                and n.name in {
-                   '_drain_coalesced_request', '_send_response', '_drain_single_request',
+                   '_drain_coalesced_request', '_send_response', '_drain_single_request', '_on_whole_quote',
                    '_status_extra', '_worker_loop', '_record_callback', '_record_quote_callback',
                    '_push_quote_event', '_record_quote_callback_duration',
                    '_record_request_completed', '_telemetry_snapshot',

@@ -27,7 +27,7 @@ def send(message, account_id=None, *, title="", webhook_url=None, provider=None,
 
     webhook_url and provider must be supplied together and override the binding
     completely (including its secret). Account-based sends require cfquant Web
-    and LTtx, but do not require QMT to be online. No automatic retry is performed.
+    and A's TCP endpoint, but do not require QMT to be online. No automatic retry is performed.
     """
     timeout = validate_message(message, title, timeout)
     if webhook_url is not None or provider is not None or secret is not None:

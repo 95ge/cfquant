@@ -45,27 +45,13 @@ def _wait_response(q, timeout):
 
 
 PIPE_TRANSPORTS = ("pipe", "ctypes", "named_pipe", "named-pipe")
-WEB_LTTX_TRANSPORTS = ("web", "web_lttx", "lttx_web", "web-lttx", "lttx-web")
+LEGACY_CENTER_TRANSPORTS = ("web", "web_lttx", "lttx_web", "web-lttx", "lttx-web")
 
 
-def _load_txl():
-    errors = []
-    try:
-        from .tx import txl
-        return txl
-    except Exception as e:
-        errors.append("cfquant.tx: %s" % e)
-    try:
-        from tx import txl
-        return txl
-    except Exception as e:
-        errors.append("tx.py: %s" % e)
-    try:
-        from LTtx.tx import txl
-        return txl
-    except Exception as e:
-        errors.append("LTtx.tx: %s" % e)
-    raise CfquantError("failed to import LTtx txl; tried %s" % "; ".join(errors))
+def _transport_factory():
+    # The SDK uses only the embedded A TCP protocol.
+    from .tcp_transport import SocketTransport
+    return SocketTransport
 
 
 def _tcp_reachable(host, port, timeout=0.35):
@@ -88,12 +74,12 @@ def _normalize_registry(value):
             return {}
     if not isinstance(value, dict):
         return {}
-    if value.get("schema") != "cfquant.lttx.registry":
+    if value.get("schema") != "cfquant.tcp.registry":
         return {}
     return value
 
 
-def load_lttx_registry(cfg=None, key=None):
+def load_tcp_registry(cfg=None, key=None):
     cfg = cfg or get_config()
     host = cfg.get("host") or "127.0.0.1"
     port = int(cfg.get("port") or 2049)
@@ -101,8 +87,8 @@ def load_lttx_registry(cfg=None, key=None):
         return {}
     tx = None
     try:
-        txl = _load_txl()
-        tx = txl(host, port, cfg.get("token") or "LTtx", show=False)
+        SocketTransport = _transport_factory()
+        tx = SocketTransport(host, port, cfg.get("token") or "LTtx", show=False)
         tx.start_tx()
         value = tx.get(key or cfg.get("discovery_key") or "cfquant.runtime")
         return _normalize_registry(value)
@@ -116,9 +102,9 @@ def load_lttx_registry(cfg=None, key=None):
                 pass
 
 
-class LTtxRpcClient(object):
+class SocketRpcClient(object):
     """
-    cfquant 外部端 LTtx/TX RPC 客户端。
+    cfquant 外部端 TCP RPC 客户端。
 
     - 通过 start_tx() 向大 QMT 的固定请求频道发送 request。
     - 通过 start_txg(client_id) 订阅自己的专属回包频道。
@@ -149,17 +135,17 @@ class LTtxRpcClient(object):
             self._event_dispatcher.check_request()
             if self._started:
                 return
-            txl = self._load_txl()
-            self._tx = txl(self.host, self.port, self.token)
+            SocketTransport = self._transport_factory()
+            self._tx = SocketTransport(self.host, self.port, self.token)
             try:
                 result = self._tx.start_tx()
                 if isinstance(result, dict) and result.get("code", 0) != 0:
-                    raise CfquantError(result.get("msg") or "LTtx connection failed")
+                    raise CfquantError(result.get("msg") or "A TCP connection failed")
                 self._tx.start_txg(self.client_id)
                 if not getattr(self._tx, "run_on", True):
                     raise CfquantError("cfquant client closed during connection startup")
             except BaseException:
-                LTtxRpcClient.close(self)
+                SocketRpcClient.close(self)
                 raise
             self._started = True
             self._closed = False
@@ -185,7 +171,7 @@ class LTtxRpcClient(object):
             self._tx = None
             if tx is not None:
                 try:
-                    tx.Q.put(None)
+                    tx.Q.put_nowait(None)
                 except Exception:
                     pass
                 if tx is not starting_tx:
@@ -288,7 +274,7 @@ class LTtxRpcClient(object):
                     break
         with self._lock:
             if self._tx is expected_tx:
-                LTtxRpcClient.close(self)
+                SocketRpcClient.close(self)
 
     def _dispatch_event(self, msg):
         dispatch_callbacks(self._callbacks, msg, self._event_dispatcher.is_current_callback)
@@ -313,19 +299,19 @@ class LTtxRpcClient(object):
     def _push(self, key, payload, channel):
         tx = self._tx
         if tx is None:
-            raise CfquantError("cfquant LTtx client not started")
+            raise CfquantError("cfquant TCP client not started")
         result = tx.push(key, payload, channel)
         if isinstance(result, dict) and result.get("code", 0) != 0:
-            raise CfquantError(result.get("msg") or "LTtx push failed")
+            raise CfquantError(result.get("msg") or "TCP push failed")
         return result
 
-    def _load_txl(self):
-        return _load_txl()
+    def _transport_factory(self):
+        return _transport_factory()
 
 
-class WebLttxRpcClient(LTtxRpcClient):
+class ChannelRpcClient(SocketRpcClient):
     """
-    兼容旧 LTtx 路由的客户端，同时供中心客户端复用订阅协议。
+    支持频道订阅协议的 TCP 客户端。
 
     SDK 行情、交易和应用服务请求统一由 CenterRpcClient 发往独立中心 A。
     该类的旧频道发现仅供显式使用历史客户端的程序兼容。
@@ -342,14 +328,14 @@ class WebLttxRpcClient(LTtxRpcClient):
         registry=None,
     ):
         cfg = get_config()
-        self.registry = registry or load_lttx_registry(cfg)
+        self.registry = registry or load_tcp_registry(cfg)
         channel = (
             request_channel
             or self.registry.get("web_request_channel")
             or cfg.get("web_request_channel")
             or "cfquant.web.request"
         )
-        super(WebLttxRpcClient, self).__init__(
+        super(ChannelRpcClient, self).__init__(
             host=host,
             port=port,
             token=token,
@@ -362,14 +348,14 @@ class WebLttxRpcClient(LTtxRpcClient):
         self._subscription_init_lock = threading.Lock()
 
     def _subscription_raw_request(self, action, params, timeout=None):
-        return super(WebLttxRpcClient, self).request(action, params, timeout=timeout)
+        return super(ChannelRpcClient, self).request(action, params, timeout=timeout)
 
     def request(self, action, params=None, timeout=None, request_channel=None, response_meta=None):
         from .subscription_client import managed_request
         handled, result = managed_request(self, self._subscription_raw_request, action, params, timeout)
         if handled:
             return result
-        return super(WebLttxRpcClient, self).request(action, params, timeout, request_channel, response_meta)
+        return super(ChannelRpcClient, self).request(action, params, timeout, request_channel, response_meta)
 
     def _dispatch_event(self, msg):
         if msg.get('event') == 'cfquant.managed_subscription':
@@ -381,14 +367,14 @@ class WebLttxRpcClient(LTtxRpcClient):
         sid = (msg.get('meta') or {}).get('managed_subscription_id')
         if sid is not None and (self._subscription_session is None or str(sid) not in self._subscription_session.specs):
             return
-        super(WebLttxRpcClient, self)._dispatch_event(msg)
+        super(ChannelRpcClient, self)._dispatch_event(msg)
 
     def close(self):
         session = getattr(self, '_subscription_session', None)
         if session is not None:
             self._subscription_session = None
             session.close()
-        super(WebLttxRpcClient, self).close()
+        super(ChannelRpcClient, self).close()
 
 
 def create_rpc_client(request_channel=None, timeout=None, client_id=None, transport=None, bridge_id=None):
@@ -396,7 +382,7 @@ def create_rpc_client(request_channel=None, timeout=None, client_id=None, transp
     mode = str(transport or cfg.get("transport") or "auto").strip().lower()
     # Discovery availability must not change the SDK's destination. Legacy Web
     # settings also use A; application services are routed by CenterRpcClient.
-    if mode in ("auto", "center") + WEB_LTTX_TRANSPORTS:
+    if mode in ("auto", "center", "tcp", "socket") + LEGACY_CENTER_TRANSPORTS:
         from .center_client import CenterRpcClient
         return CenterRpcClient(timeout=timeout or cfg.get('timeout'), client_id=client_id,
                                request_channel=request_channel)
@@ -410,7 +396,7 @@ def create_rpc_client(request_channel=None, timeout=None, client_id=None, transp
             client_id=client_id,
             connect_timeout_ms=cfg.get("pipe_connect_timeout_ms"),
         )
-    return LTtxRpcClient(
+    return SocketRpcClient(
         host=cfg.get("host"),
         port=cfg.get("port"),
         token=cfg.get("token"),
@@ -431,7 +417,7 @@ def get_client():
             cfg = get_config()
             mode = str(cfg.get("transport") or "auto").strip().lower()
             _default_client = create_rpc_client(
-                request_channel=None if mode in ("auto", "center") + WEB_LTTX_TRANSPORTS else cfg.get("request_channel"),
+                request_channel=None if mode in ("auto", "center", "tcp", "socket") + LEGACY_CENTER_TRANSPORTS else cfg.get("request_channel"),
                 timeout=cfg.get("timeout"),
                 client_id=cfg.get("client_id"),
             )

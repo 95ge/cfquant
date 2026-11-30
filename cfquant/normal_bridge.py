@@ -126,10 +126,11 @@ class NormalQmtBridge(TxTradeBridge):
         self.running = True
         if not self.started_at:
             self.started_at = time.time()
-        txl = self._load_txl()
-        self.tx = txl(self.ip, self.port, self.token)
+        SocketTransport = self._transport_factory()
+        self.tx = SocketTransport(self.ip, self.port, self.token)
         self.tx.start_tx()
         self.tx.start_txg(self.request_channel)
+        self.tx.register_quote_source(self.bridge_id, self.request_channel)
         self.recv_thread = threading.Thread(target=self._recv_loop)
         self.recv_thread.daemon = True
         self.recv_thread.start()
@@ -141,7 +142,7 @@ class NormalQmtBridge(TxTradeBridge):
             for account_type, account_id in initial_order_meta_accounts:
                 self._ensure_order_meta_account_subscription(account_id, account_type)
         self._log(
-            "normal bridge started LTtx=%s:%s request_channel=%s"
+            "normal bridge connected to A TCP=%s:%s request_channel=%s"
             % (self.ip, self.port, self.request_channel)
         )
         self._publish_runtime_report("start")
@@ -259,11 +260,11 @@ class NormalQmtBridge(TxTradeBridge):
                 return False
             if channel in self.order_meta_txs:
                 return True
-            txl = self._load_txl()
+            SocketTransport = self._transport_factory()
             try:
-                meta_tx = txl(self.ip, self.port, self.token, show=False)
+                meta_tx = SocketTransport(self.ip, self.port, self.token, show=False)
             except TypeError:
-                meta_tx = txl(self.ip, self.port, self.token)
+                meta_tx = SocketTransport(self.ip, self.port, self.token)
             try:
                 meta_tx.start_txg(channel)
             except Exception:
@@ -1023,7 +1024,9 @@ class NormalQmtBridge(TxTradeBridge):
 
     def _on_whole_quote(self, data):
         self._release_worker("whole_quote")
-        # Publish one frozen native batch to the center, independent of consumers.
+        # Keep QMT's local wake-up callback alive, but freeze/encode only on demand.
+        if self.tx is None or not getattr(self.tx, 'quote_demand_active', lambda: False)():
+            return
         if self.tx is not None and isinstance(data, dict) and data:
             self._channel_quote_sequence = getattr(self, '_channel_quote_sequence', 0) + 1
             payload = dict(schema='cfquant.quote_latency.v1', quotes=data,

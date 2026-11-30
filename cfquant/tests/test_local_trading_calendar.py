@@ -154,7 +154,7 @@ def test_web_http_handler_and_lttx_route_use_same_local_calendar(web, account):
     assert route["result"] == [stamp("20260106"), stamp("20260107")]
     assert route["source"] == "pandas_market_calendars"
     assert route["mode"] == route["channel"] == "local"
-    result, meta = web.route_external_lttx_request(dict(action="xtdata.get_trading_dates", params=params))
+    result, meta = web.route_application_request(dict(action="xtdata.get_trading_dates", params=params))
     assert result == route["result"]
     assert meta["source"] == "pandas_market_calendars"
 

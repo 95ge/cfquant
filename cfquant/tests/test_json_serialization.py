@@ -13,7 +13,7 @@ import pandas as pd
 import pytest
 
 from cfquant import protocol, xtconstant
-from cfquant.client import CfquantError, CfquantTimeout, LTtxRpcClient, WebLttxRpcClient
+from cfquant.client import CfquantError, CfquantTimeout, SocketRpcClient, ChannelRpcClient
 from cfquant.pipe_client import PipeRpcClient
 from cfquant.pipe_transport import loads_pipe_message
 from cfquant.xttrader import XtQuantTrader
@@ -111,10 +111,10 @@ def test_response_missing_values_keep_existing_null_behavior():
     assert protocol.loads_message(raw)["result"] == {"price": None, "missing": None, "id": BIG_ID}
 
 
-@pytest.fixture(params=[LTtxRpcClient, WebLttxRpcClient, PipeRpcClient], ids=["lttx", "web-lttx", "pipe"])
+@pytest.fixture(params=[SocketRpcClient, ChannelRpcClient, PipeRpcClient], ids=["lttx", "web-lttx", "pipe"])
 def transport(request, monkeypatch):
     kwargs = {"client_id": "offline-json-test", "timeout": 0.01}
-    if request.param is WebLttxRpcClient:
+    if request.param is ChannelRpcClient:
         kwargs["registry"] = {"web_request_channel": "offline.web"}
     client = request.param(**kwargs)
     state = SimpleNamespace(client=client, starts=0, messages=[], error=None, respond=True, closed=0)

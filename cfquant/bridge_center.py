@@ -1,4 +1,4 @@
-"""Independent LTtx ingress/egress for PipeHub. No Web imports or HTTP calls."""
+"""A owns the TCP endpoint and routes requests, quotes and account events."""
 import hashlib
 import json
 import os
@@ -6,6 +6,7 @@ from pathlib import Path
 import queue
 import threading
 import time
+import uuid
 
 from .channels import channels_for_bridge, normalize_bridge_id
 from .config import get_config
@@ -35,7 +36,7 @@ def request_market(params):
 
 class _CenterGuard:
     """One center per endpoint in this Windows session; never run active replicas."""
-    def __init__(self, identity=None, label='LTtx endpoint'):
+    def __init__(self, identity=None, label='TCP endpoint'):
         self.handle = None
         self.identity, self.label = identity, label
 
@@ -181,7 +182,7 @@ class CenterRoutes:
 
 
 class _ReplyConnection:
-    """PipeHub-compatible endpoint; publication uses LTtx's own send queue."""
+    """PipeHub-compatible endpoint; publication uses A's TCP send queue."""
     def __init__(self, center, client):
         self.center, self.client = center, client
         self.closed = False
@@ -215,8 +216,8 @@ class _SubscriptionAdapter:
             client = self.clients.get(key)
             if client is None:
                 if route['mode'] == 'lttx':
-                    from .client import LTtxRpcClient
-                    client = LTtxRpcClient(request_channel=key[1])
+                    from .client import SocketRpcClient
+                    client = SocketRpcClient(request_channel=key[1])
                 else:
                     from .pipe_client import PipeRpcClient
                     client = PipeRpcClient(pipe_name=self.center.hub.pipe_name, request_channel=key[1])
@@ -264,6 +265,10 @@ class BridgeCenter:
         self._subscriptions = None
         self._subscription_adapter = _SubscriptionAdapter(self)
         self.guard = _CenterGuard()
+        self._demand_changed = threading.Event()
+        self._demand_epoch = uuid.uuid4().hex
+        self._demand_revision = 0
+        self._quote_source = 'default'
 
     def subscription_manager(self):
         with self.lock:
@@ -278,16 +283,24 @@ class BridgeCenter:
 
     def start(self):
         self.guard.acquire()
+        from .tcp_server import TcpServer
+        cfg = get_config()
+        try:
+            self.tx = TcpServer(os.environ.get('CFQUANT_SOCKET_BIND_HOST') or cfg['host'],
+                                cfg['port'], cfg['token'], on_message=self._on_tcp_message,
+                                on_demand=self._demand_changed.set,
+                                on_source_lost=self.quote_source_lost).start()
+        except BaseException:
+            self.guard.close()
+            raise
         self.thread = threading.Thread(target=self._run, name='cfquant-bridge-center', daemon=True)
         self.thread.start()
 
     def publish(self, key, payload, channel):
         tx = self.tx
         if tx is None:
-            raise ConnectionError('LTtx bridge center disconnected')
-        result = tx.push(key, payload, channel)
-        if isinstance(result, dict) and result.get('code', 0) < 0:
-            raise ConnectionError(result.get('msg'))
+            raise ConnectionError('A TCP endpoint disconnected')
+        tx.publish(key, payload, channel)
 
     def registry(self):
         config = self.routes.read()
@@ -295,58 +308,57 @@ class BridgeCenter:
         accounts = {key: {name: row.get(name) for name in
                     ('account_id', 'account_type', 'bridge_id', 'mode', 'enabled', 'data_provider')}
                     for key, row in config.get('account_configs', {}).items()}
-        return dict(schema='cfquant.lttx.registry', center_request_channel=CENTER_CHANNEL,
+        return dict(schema='cfquant.tcp.registry', center_request_channel=CENTER_CHANNEL,
                     center=dict(enabled=True, pid=os.getpid()), accounts=accounts,
                     whole_quote_channel='all_gp_hq', updated_at=time.time(),
                     direct_fallback_transport='ctypes')
 
     def _run(self):
-        from .client import _load_txl
-        cfg = get_config()
+        registered = 0
         while not self.stop_event.is_set():
-            tx = None
             try:
-                tx = (self.factory or _load_txl())(cfg['host'], cfg['port'], cfg['token'], show=False)
-                self.tx = tx  # close() can interrupt a connecting transport.
-                tx.start_txg(CENTER_CHANNEL + '@cfquant.center.quotes')
-                registered = 0
-                while not self.stop_event.is_set():
-                    if time.monotonic() - registered > 3:
-                        tx.put('cfquant.center', self.registry())
-                        registered = time.monotonic()
-                        self.error = ''
-                        self._reap_clients()
-                        # Service readiness and queue telemetry must refresh
-                        # even while QMT has no pipe traffic.
-                        getattr(self.hub, '_write_status', lambda: None)()
-                    try:
-                        raw = tx.Q.get(timeout=.2)
-                    except queue.Empty:
-                        continue
-                    msg = loads_message(raw)
-                    if msg and msg.get('type') == 'event' and msg.get('event') == 'all_gp_hq':
-                        data = msg.get('data') or {}
-                        self.on_publish(dict(key='event', channel='all_gp_hq',
-                            bridge_id=data.get('bridge_id'), payload=raw.split('|', 1)[-1]
-                            if not raw.startswith('cfquant:') else raw))
-                        continue
-                    if not msg or msg.get('type') != 'request':
-                        continue
-                    client = msg.get('client_id') or msg.get('reply_channel')
-                    if not client:
-                        continue
-                    def reject(error, message=msg):
-                        self._reply(message, error=error)
-                    self.enqueue(msg, reject)
+                if time.monotonic() - registered > 3:
+                    self.tx.put('cfquant.center', self.registry())
+                    self.tx.put('cfquant.runtime', self.registry())
+                    registered = time.monotonic()
+                    self._reap_clients()
+                    getattr(self.hub, '_write_status', lambda: None)()
+                self._refresh_quote_demand()
+                self.error = ''
             except Exception as error:
                 self.error = str(error)
-                self.hub._log('bridge center LTtx failed: %s' % error)
-            finally:
-                if tx is not None:
-                    tx.close()
-                self.tx = None
-                getattr(self.hub, '_write_status', lambda: None)()
-            self.stop_event.wait(1)
+                self.hub._log('A TCP maintenance failed: %s' % error)
+            self._demand_changed.wait(1)
+            self._demand_changed.clear()
+
+    def _on_tcp_message(self, meta, body):
+        channel = meta.get('channel')
+        if channel == 'cfquant.center.quotes':
+            if normalize_bridge_id(meta.get('bridge_id')) == self._quote_source:
+                self.tx._publish(dict(meta, channel='all_gp_hq'), body)
+                self.quote_batches += 1
+                self.last_quote_at = time.time()
+            return True
+        if channel != CENTER_CHANNEL:
+            return False
+        msg = loads_message(body)
+        if not msg or msg.get('type') != 'request' or not (msg.get('client_id') or msg.get('reply_channel')):
+            raise ValueError('invalid center RPC request')
+        self.enqueue(msg, lambda error: self._reply(msg, error=error))
+        return True
+
+    def _refresh_quote_demand(self):
+        source = self.routes.quote_source()
+        self._quote_source = source
+        self._demand_revision += 1
+        demand = dict(epoch=self._demand_epoch, revision=self._demand_revision,
+                      enabled=self.tx.subscriber_count('all_gp_hq') > 0, ttl=5)
+        self.tx.demand(source, demand)
+        refresh = getattr(self.hub, 'set_quote_demand', None)
+        if refresh:
+            refresh(source, demand)
+
+
 
     def _reply(self, msg, result=None, error=None):
         self.publish('response', pack_response(msg.get('id'), ok=error is None, result=result, error=error),
@@ -378,12 +390,12 @@ class BridgeCenter:
             reject(error)
 
     def _service_request(self, action, params, timeout):
-        from .client import LTtxRpcClient
+        from .client import SocketRpcClient
         lane = 'notification' if action == 'cfquant.notify.send' else 'algorithm'
         with self.lock:
             client = self.service_clients.get(lane)
             if client is None:
-                client = self.service_clients[lane] = LTtxRpcClient(request_channel=SERVICE_CHANNEL)
+                client = self.service_clients[lane] = SocketRpcClient(request_channel=SERVICE_CHANNEL)
         body = dict(params, _center_service_token=service_token())
         body.pop('_center_request_channel', None)
         return client.request(action, body, timeout=timeout)
@@ -460,14 +472,14 @@ class BridgeCenter:
                 params['subscription_renewal'] = True
             forward['params'] = params
             if route['mode'] == 'lttx':
-                from .client import LTtxRpcClient
+                from .client import SocketRpcClient
                 shared = action in ('xttrader.subscribe', 'cfquant.account_subscription_status')
                 identity = route['event_channel'] if shared else client
                 legacy_key = (identity, route['request_channel'])
                 with self.lock:
                     upstream = self.legacy_clients.get(legacy_key)
                     if upstream is None:
-                        upstream = LTtxRpcClient(client_id=identity if shared else 'center_' + identity + '_' +
+                        upstream = SocketRpcClient(client_id=identity if shared else 'center_' + identity + '_' +
                                                 hashlib.sha256(route['request_channel'].encode()).hexdigest()[:12],
                                                 request_channel=route['request_channel'])
                         if not shared:
@@ -493,8 +505,8 @@ class BridgeCenter:
                 identity = 'center-batch-' + target + '-' + hashlib.sha256(repr(key[:2]).encode()).hexdigest()[:12]
                 options = dict(request_channel=route['request_channel'], client_id=identity)
                 if route['mode'] == 'lttx':
-                    from .client import LTtxRpcClient
-                    client = LTtxRpcClient(**options)
+                    from .client import SocketRpcClient
+                    client = SocketRpcClient(**options)
                 else:
                     from .pipe_client import PipeRpcClient
                     client = PipeRpcClient(pipe_name=self.hub.pipe_name, **options)
@@ -508,12 +520,14 @@ class BridgeCenter:
             return False
         channel = envelope.get('channel')
         if channel == 'all_gp_hq':
-            if normalize_bridge_id(envelope.get('bridge_id')) != self.routes.quote_source():
+            if normalize_bridge_id(envelope.get('bridge_id')) != self._quote_source:
                 return True
             try:
                 self.publish('quote', envelope['payload'], 'all_gp_hq')
             except Exception:
                 self.publication_failures += 1
+                if self.tx is not None:
+                    self.tx.abort_channel('all_gp_hq', 'quote ingress failed; stream continuity lost')
                 raise
             self.quote_batches += 1
             self.last_quote_at = time.time()
@@ -529,15 +543,18 @@ class BridgeCenter:
             return False
         return False
 
+    def quote_source_lost(self, bridge_id):
+        if self.tx is not None and normalize_bridge_id(bridge_id) == self._quote_source:
+            self.tx.abort_channel('all_gp_hq', 'QMT quote uplink disconnected; resubscription required')
+
     def status(self):
         tx = self.tx
-        return dict(running=not self.stop_event.is_set(),
-                    connected=bool(tx and tx.tx_running and
-                                   (tx.txg_dict.get(CENTER_CHANNEL) or {}).get('txg_running')),
+        return dict(running=not self.stop_event.is_set(), connected=bool(tx and tx.running),
+                    transport='tcp', tcp=tx.status() if tx else {},
                     quote_batches=self.quote_batches, last_quote_at=self.last_quote_at,
+                    quote_consumers=tx.subscriber_count('all_gp_hq') if tx else 0,
                     publication_failures=self.publication_failures, error=self.error,
-                    send_queue=tx.tx_que.qsize() if tx else 0,
-                    requests=self.executor.status(), event_channels=len(self.event_channels),
+                    send_queue=0, requests=self.executor.status(), event_channels=len(self.event_channels),
                     trade_requests=self.trade_executor.status(), control_requests=self.control_executor.status(),
                     service_requests=self.service_queues.status(),
                     services=self.hub.services.status() if getattr(self.hub, 'services', None) else None,

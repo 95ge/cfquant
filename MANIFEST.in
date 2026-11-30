@@ -12,17 +12,14 @@ include cfquant/tools/THIRD_PARTY.md
 recursive-include cfquant/tools/upx *
 recursive-include cfquant/tests *.py *.md
 include cfquant/tests/qmt_vm_native_fixture.js
-recursive-include LTtx *.py
-include LTtx/tx/Config.txt
+prune LTtx
+exclude cfquant/tx.py
 
 recursive-include web_dashboard *.html *.css *.js *.svg *.png
 recursive-include web_dashboard/docs *.md
 recursive-include qmt_scripts *.py *.md
 recursive-include enterprise_relay *.py *.md *.service *.ps1
 
-recursive-exclude LTtx/tx/__pycache__ *
-recursive-exclude LTtx/tx/log_data *
-recursive-exclude LTtx/tx/tx_log *
 recursive-exclude runtime *
 recursive-exclude log *
 recursive-exclude docs *
@@ -57,7 +54,6 @@ exclude *.mov
 exclude *.avi
 exclude *.mkv
 exclude *.webm
-exclude LTtx/tx/data0.txt
 global-exclude __pycache__/*
 global-exclude *.py[cod]
 global-exclude *.pyo

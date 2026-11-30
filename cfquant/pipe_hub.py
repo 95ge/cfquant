@@ -192,6 +192,14 @@ class CfquantPipeHub(object):
                 raw = conn.read_frame()
                 if raw is None:
                     break
+                if role == 'qmt_quote':
+                    if not isinstance(raw, str) or not raw.startswith('cfquant:'):
+                        raise ValueError('invalid quote uplink payload')
+                    with self.qmt_lock:
+                        source = dict(self.qmt_conn_meta_by_conn.get(conn) or {})
+                    self._handle_qmt_publish(conn, dict(source, key='event', channel='all_gp_hq',
+                                                       payload=raw, event_passthrough=True))
+                    continue
                 envelope = loads_pipe_message(raw)
                 if envelope:
                     msg_type = envelope.get("type")
@@ -244,7 +252,10 @@ class CfquantPipeHub(object):
 
     def _handle_hello(self, conn, envelope, current_role):
         role = envelope.get("role") or current_role
-        if role in ("qmt", "qmt_rx", "qmt_tx"):
+        if role == 'qmt_quote':
+            with self.qmt_lock:
+                self.qmt_conn_meta_by_conn[conn] = self._qmt_conn_meta(envelope, role, [])
+        elif role in ("qmt", "qmt_rx", "qmt_tx"):
             channels = self._envelope_channels(envelope)
             old_conns = []
             with self.qmt_lock:
@@ -281,6 +292,17 @@ class CfquantPipeHub(object):
             self._log("api pipe client registered role=%s client_id=%s" % (role, client_id or "-"))
         self._write_status()
         return role
+
+    def set_quote_demand(self, bridge_id, demand):
+        with self.qmt_lock:
+            targets = [(conn, dict(meta)) for conn, meta in self.qmt_conn_meta_by_conn.items()
+                       if meta.get('role') in ('qmt', 'qmt_rx')]
+        for conn, meta in targets:
+            enabled = demand['enabled'] and meta.get('bridge_id') == bridge_id and meta.get('endpoint_name') != 'trade'
+            try:
+                self._send_delivery(conn, 'cfquant.uplink:' + json.dumps(dict(demand, enabled=enabled)))
+            except Exception as error:
+                self._log('quote demand delivery failed: %s' % error)
 
     def _envelope_channels(self, envelope):
         raw = envelope.get("request_channels")
@@ -766,6 +788,8 @@ class CfquantPipeHub(object):
                     close_qmt_conns.append(peer)
                     qmt_failed_conns.append(peer)
         qmt_failed_set = set(qmt_failed_conns)
+        if meta.get('role') == 'qmt_quote' and self.center is not None:
+            self.center.quote_source_lost(meta.get('bridge_id'))
         close_peers = []
         with self.state_lock:
             meta_by_client = self.client_conn_meta_by_conn.pop(conn, {})

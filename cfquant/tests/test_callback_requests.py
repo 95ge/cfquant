@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from cfquant.client import LTtxRpcClient, WebLttxRpcClient, CfquantTimeout, CfquantError
+from cfquant.client import SocketRpcClient, ChannelRpcClient, CfquantTimeout, CfquantError
 from cfquant.pipe_client import PipeRpcClient
 from cfquant.pipe_transport import loads_pipe_message
 from cfquant.protocol import loads_message, pack_event, pack_response, pack_whole_quote_event
@@ -55,10 +55,10 @@ def env(request, monkeypatch):
         monkeypatch.setattr('cfquant.pipe_client.connect_pipe', lambda *a, **kw: FakePipe())
         client = PipeRpcClient(timeout=0.3)
     else:
-        cls = WebLttxRpcClient if request.param == 'web' else LTtxRpcClient
+        cls = ChannelRpcClient if request.param == 'web' else SocketRpcClient
         kwargs = {'registry': {'web_request_channel': 'offline.web'}} if request.param == 'web' else {}
         client = cls(timeout=0.3, **kwargs)
-        monkeypatch.setattr(client, '_load_txl', lambda: lambda *a, **kw: FakeTx())
+        monkeypatch.setattr(client, '_transport_factory', lambda: lambda *a, **kw: FakeTx())
     account = StockAccount('TEST_ONLY')
     callback = XtQuantTraderCallback()
     trader = XtQuantTrader(callback=callback, account=account)

@@ -312,14 +312,14 @@ def test_advanced_subscription_routing_uses_normal(method):
 
 @pytest.mark.parametrize("method", ["subscribe_quote", "subscribe_l2thousand", "subscribe_l2thousand_queue"])
 def test_web_forwards_first_packet_before_subscription_response_and_cleans_up(monkeypatch, method):
-    route = web.LttxWebRouteServer()
+    route = web.ApplicationRouteServer()
     route.tx = RecordingTx()
     event = "quote:offline-unique"
     def request(msg):
         if msg["action"] != "xtdata.unsubscribe_quote":
             route._on_quote_event({"subscription_id": 1, "event": msg["params"]["callback_event"], "data": {CODE: [{"orderNo": BIG_ID}]}})
         return {"subscribe_id": 1}, {"bridge_id": "source", "channel": "normal", "mode": "lttx"}
-    monkeypatch.setattr(web, "route_external_lttx_request", request)
+    monkeypatch.setattr(web, "route_application_request", request)
     monkeypatch.setattr(web.CLIENTS, "request", lambda *args, **kwargs: True)
     route._handle_raw(pack_request("xtdata." + method, {"callback_event": event}, client_id="sdk"))
     assert [item[0] for item in route.tx.messages] == ["event", "response"]
@@ -335,11 +335,11 @@ def test_web_forwards_first_packet_before_subscription_response_and_cleans_up(mo
 
 
 def test_web_failed_subscription_removes_provisional_callback(monkeypatch):
-    route = web.LttxWebRouteServer()
+    route = web.ApplicationRouteServer()
     route.tx = RecordingTx()
     def fail(msg):
         raise RuntimeError("permission denied")
-    monkeypatch.setattr(web, "route_external_lttx_request", fail)
+    monkeypatch.setattr(web, "route_application_request", fail)
     route._handle_raw(pack_request("xtdata.subscribe_quote", {"callback_event": "quote:failed"}, client_id="sdk"))
     assert route._quote_routes == {} and route._quote_event_routes == {}
     assert route.tx.messages[-1][1]["ok"] is False
@@ -347,18 +347,18 @@ def test_web_failed_subscription_removes_provisional_callback(monkeypatch):
 
 @pytest.mark.parametrize("result", [None, False, 0, -1])
 def test_web_rejected_native_id_cannot_leak_provisional_routes(monkeypatch, result):
-    route = web.LttxWebRouteServer()
+    route = web.ApplicationRouteServer()
     route.tx = RecordingTx()
-    monkeypatch.setattr(web, "route_external_lttx_request", lambda msg: ({"subscribe_id": result}, {}))
+    monkeypatch.setattr(web, "route_application_request", lambda msg: ({"subscribe_id": result}, {}))
     route._handle_raw(pack_request("xtdata.subscribe_quote", {}, client_id="sdk"))
     assert route._quote_routes == {} and route._quote_event_routes == {}
     assert route.tx.messages[-1][1]["ok"] is False
 
 
 def test_web_unsubscribe_failure_retains_exact_source_for_retry(monkeypatch):
-    route = web.LttxWebRouteServer()
+    route = web.ApplicationRouteServer()
     route.tx = RecordingTx()
-    monkeypatch.setattr(web, "route_external_lttx_request", lambda msg: ({"subscribe_id": 12}, {"bridge_id": "source", "channel": "normal", "mode": "lite"}))
+    monkeypatch.setattr(web, "route_application_request", lambda msg: ({"subscribe_id": 12}, {"bridge_id": "source", "channel": "normal", "mode": "lite"}))
     route._handle_raw(pack_request("xtdata.subscribe_quote", {}, client_id="sdk"))
     sid = route.tx.messages[-1][1]["result"]["subscribe_id"]
     monkeypatch.setattr(web.CLIENTS, "request", lambda *args, **kwargs: False)
@@ -370,13 +370,13 @@ def test_web_unsubscribe_failure_retains_exact_source_for_retry(monkeypatch):
 
 
 def test_web_same_native_id_from_two_sources_keeps_routes_and_callbacks_isolated(monkeypatch):
-    route = web.LttxWebRouteServer()
+    route = web.ApplicationRouteServer()
     route.tx = RecordingTx()
     events = []
     def request(msg):
         events.append(msg["params"]["callback_event"])
         return {"subscribe_id": 1}, {"bridge_id": "source-%s" % len(events), "channel": "normal", "mode": "lttx"}
-    monkeypatch.setattr(web, "route_external_lttx_request", request)
+    monkeypatch.setattr(web, "route_application_request", request)
     released = []
     monkeypatch.setattr(web.CLIENTS, "request", lambda *args, **kwargs: released.append((args, kwargs)) or True)
     ids = []

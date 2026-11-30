@@ -72,3 +72,25 @@ def test_update_prompt_download_install_and_restart_are_native_actions():
 def test_unknown_dialog_is_left_for_manual_attention():
     dialog = Dialog(10, 1, "更新程序", {6: "是", 7: "否"}, ["安装完毕"])
     assert dialog_action(dialog) == "unknown"
+
+
+def test_update_watcher_follows_captcha_restart_before_next_login_poll(monkeypatch):
+    from types import SimpleNamespace
+    from cfquant import qmt_update as update
+    current = [101]
+    scans = []
+    def processes(directory, pid):
+        def scan():
+            scans.append(pid)
+            return {}, []
+        return SimpleNamespace(pid=pid, scan=scan)
+    monkeypatch.setattr(update, "UpdateProcesses", processes)
+    def login(pid, before_poll):
+        assert pid == 101
+        current[0] = 202
+        before_poll()
+        assert scans[-1] == 202
+        return {"outcome": "logged_in", "login_succeeded": True, "challenge_restarts": 1}
+    result = update.manage_qmt_startup("fixture", 101, login, current_pid=lambda: current[0])
+    assert result["pid"] == 202 and result["login_succeeded"]
+    assert result["challenge_restarts"] == 1 and scans == [101, 202, 202]

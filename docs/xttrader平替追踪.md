@@ -26,7 +26,7 @@
 
 | 接口 | 当前实现 |
 | --- | --- |
-| `start` / `stop` / `connect` / `run_forever` | 管理 LTtx RPC 客户端生命周期，并注册交易回调事件。 |
+| `start` / `stop` / `connect` / `run_forever` | 管理 TCP RPC 客户端生命周期，并注册交易回调事件。 |
 | `register_callback` | 注册回调对象，并把 QMT 桥接事件映射到 `XtQuantTraderCallback`。 |
 | `XtQuantTraderCallback` | 已补齐原版 14 个公开回调方法；股票、下单、撤单、银行划转、CTP 内转和 SMT async 兼容入口会触发对应回调。 |
 | `subscribe` / `unsubscribe` | 订阅或取消账号级交易回调转发。 |

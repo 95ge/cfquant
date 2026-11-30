@@ -1,4 +1,4 @@
-const FRONTEND_VERSION = 'web_20261125_03';
+const FRONTEND_VERSION = 'web_20261130_01';
 
 const state = {
   accountId: '',
@@ -356,7 +356,7 @@ function transportModeDetailLabel(mode) {
   const value = normalizeTransportMode(mode);
   if (value === 'lite_advanced') return 'ctypes 行情回调 / 独立交易双端';
   if (value === 'lite') return '纯 ctypes 自包含版';
-  if (value === 'lttx') return 'LTtx 普通/极速双桥';
+  if (value === 'lttx') return 'TCP 普通/极速双桥';
   return 'ctypes 通用版';
 }
 
@@ -1069,7 +1069,7 @@ function renderTestConfigSummary(model, selected) {
     `<span>行情源：${esc(providerText)}</span>`,
   ];
   if (runtime.host && testSourceHasOption(selected && selected.source || '', '--host')) {
-    chips.push(`<code>LTtx=${esc(runtime.host)}:${esc(runtime.port)}</code>`);
+    chips.push(`<code>TCP=${esc(runtime.host)}:${esc(runtime.port)}</code>`);
   }
   if (runtime.tradeMarketRoutes) {
     chips.push(`<span>独立市场：${esc(runtime.tradeMarketRoutes)}</span>`);
@@ -2150,10 +2150,10 @@ const API_ENDPOINTS = [
   {
     id: 'lttx',
     group: 'system',
-    title: 'LTtx 状态',
+    title: 'A TCP 状态',
     method: 'GET',
-    path: '/api/lttx',
-    desc: '查看 LTtx 服务是否运行。',
+    path: '/api/tcp',
+    desc: '查看 A 内置 TCP 端点是否运行。',
     fields: [],
   },
   {
@@ -2518,8 +2518,8 @@ const API_RETURN_DOCS = {
     ['latency_ms', '请求耗时'],
   ],
   lttx: [
-    ['running', 'LTtx 是否运行'],
-    ['port', 'LTtx 端口'],
+    ['running', 'A TCP 是否运行'],
+    ['port', 'A TCP 端口'],
     ['managed_pids', '可管理进程 PID'],
   ],
 };
@@ -5688,7 +5688,7 @@ function renderTransport(info) {
   if (startLttxBtn) startLttxBtn.disabled = startLttxBtn.dataset.runtimeDisabled === 'true';
   if (stopLttxBtn) stopLttxBtn.disabled = stopLttxBtn.dataset.runtimeDisabled === 'true';
   const lttxLabel = $('lttxStatusLabel');
-  if (lttxLabel) lttxLabel.textContent = 'LTtx（库通信）';
+  if (lttxLabel) lttxLabel.textContent = 'A TCP（库通信）';
   syncTransportChannelControls();
   refreshTestsIfVisible();
 }
@@ -7449,7 +7449,7 @@ async function uploadProjectZipUpdateFromUi() {
     log('未选择完整版本 zip 文件，无法更新');
     return;
   }
-  const confirmed = await showUpdateConfirm('确认使用该 zip 更新完整版本？更新前会先创建完整回退点，更新期间网页新委托会暂时锁定；系统会先关闭已绑定且正在运行的 QMT，并在非交易时段操作。完成后会重启 Web 和 LTtx。', '确认完整版本更新', '上传并更新');
+  const confirmed = await showUpdateConfirm('确认使用该 zip 更新完整版本？更新前会先创建完整回退点，更新期间网页新委托会暂时锁定；系统会先关闭已绑定且正在运行的 QMT，并在非交易时段操作。完成后会重启中心 A 及业务进程。', '确认完整版本更新', '上传并更新');
   if (!confirmed) return;
   if (!await ensureUpdateQmtStopped()) return;
   const formData = new FormData();
@@ -7511,7 +7511,7 @@ async function rollbackProjectUpdateFromUi() {
   const selectedWarning = selected && selected.complete === false
     ? '\n该备份为旧格式，可能只能恢复备份清单中的文件。'
     : '';
-  const confirmed = await showUpdateConfirm(`确认回滚完整版本到 ${selectedVersion}${selectedTime}？回滚前会先备份当前版本，回滚期间网页新委托会暂时锁定，完成后会重启 Web 和 LTtx。${selectedWarning}`, '确认版本回滚', '开始回滚');
+  const confirmed = await showUpdateConfirm(`确认回滚完整版本到 ${selectedVersion}${selectedTime}？回滚前会先备份当前版本，回滚期间网页新委托会暂时锁定，完成后会重启中心 A 及业务进程。${selectedWarning}`, '确认版本回滚', '开始回滚');
   if (!confirmed) return;
   if (!await ensureUpdateQmtStopped()) return;
   openQmtUpdateProgress(
@@ -10908,7 +10908,9 @@ function openBindingDialog(options = {}) {
     qmtDir: config && config.qmt_dir ? config.qmt_dir : (options.qmtDir || ''),
     qmtTradeDir: config && config.qmt_trade_dir ? config.qmt_trade_dir : (options.qmtTradeDir || ''),
     mode: config && config.mode ? config.mode : (options.mode || DEFAULT_BINDING_MODE),
-    dataProvider: config ? !!config.data_provider : !!options.dataProvider,
+    dataProvider: config ? !!config.data_provider : (options.dataProvider !== undefined
+      ? !!options.dataProvider
+      : configBool(options.enabled, true) && !Object.values(state.accountConfigs || {}).some(row => row && row.account_id)),
     enabled: config ? accountConfigEnabled(config) : configBool(options.enabled, true),
     marketRoutingEnabled: config ? isMarketRoutingEnabled(config) : !!options.marketRoutingEnabled,
     marketBridges: config ? normalizeMarketRoutes(config) : (options.marketBridges || {}),
@@ -12555,68 +12557,26 @@ function renderBridgeSelect(bridges) {
 function renderLttxStatus(data) {
   state.lttxStatus = data || null;
   const running = !!(data && data.running);
-  const managed = !!(data && data.managed);
-  const active = shouldUseLttxStatus();
-  const processes = data && Array.isArray(data.processes) ? data.processes : [];
-  const processText = processes.map((item) => `${item.pid || ''} ${item.name || ''}`.trim()).filter(Boolean).join(', ');
-  const addressText = data ? `${data.host}:${data.port}` : '--';
-  const pidText = processes.map((item) => item.pid).filter(Boolean).join(', ')
-    || ((data && data.managed_pids || []).join(', '))
-    || (running ? '端口已监听' : '--');
-  const roleText = active ? '高级双桥 / 库入口' : '库入口 / 自动发现';
-  const policyText = '重启保留';
-  const detail = data ? [
-    `状态：${running ? '运行中' : '未运行'}`,
-    `地址：${addressText}`,
-    `PID：${pidText}`,
-    `本系统进程：${managed ? '是' : '未确认'}`,
-    `用途：cfquant Python 库自动发现与 Web 统一路由入口`,
-    `策略：Web 重启和定时重启保留 LTtx，完整退出时停止`,
-    processText ? `进程：${processText}` : '',
-  ] : ['LTtx 状态未知', '用途：cfquant Python 库自动发现与 Web 统一路由入口'];
-  setStatus('lttxStatus', running, detail);
-
-  const addressNode = $('lttxAddress');
-  const pidNode = $('lttxPid');
-  const libraryNode = $('lttxLibraryStatus');
-  const policyNode = $('lttxRestartPolicy');
-  if (addressNode) addressNode.textContent = addressText;
-  if (pidNode) pidNode.textContent = pidText;
-  if (libraryNode) libraryNode.textContent = running ? (managed ? roleText : '端口已监听') : '不可用';
-  if (policyNode) policyNode.textContent = running ? policyText : '启动补齐';
-
-  const startBtn = $('lttxStartBtn');
-  const stopBtn = $('lttxStopBtn');
-  if (startBtn) {
-    startBtn.dataset.runtimeDisabled = (data && !data.can_start) ? 'true' : 'false';
-    startBtn.disabled = startBtn.dataset.runtimeDisabled === 'true';
+  const address = data ? `${data.host}:${data.port}` : '--';
+  setStatus('lttxStatus', running, [`A TCP：${running ? '运行中' : '未连接'}`, `地址：${address}`, '随中心 A 启停']);
+  const fields = { lttxAddress: address, lttxPid: running ? '中心 A 内置' : '--',
+    lttxLibraryStatus: running ? 'TCP 直连' : '不可用', lttxRestartPolicy: '随 A 启停' };
+  for (const [id, value] of Object.entries(fields)) {
+    if ($(id)) $(id).textContent = value;
   }
-  if (stopBtn) {
-    stopBtn.dataset.runtimeDisabled = 'true';
-    stopBtn.title = 'LTtx 在 Web 重启和定时重启时保持运行，完整退出 cfquant 时停止。';
-    stopBtn.disabled = stopBtn.dataset.runtimeDisabled === 'true';
+  for (const id of ['lttxStartBtn', 'lttxStopBtn']) {
+    if ($(id)) { $(id).disabled = true; $(id).dataset.runtimeDisabled = 'true'; }
   }
-
   const runtime = $('lttxRuntime');
-  if (!runtime) {
-    refreshTestsIfVisible();
-    return;
-  }
-  if (running && managed) {
-    runtime.textContent = `LTtx 运行中，cfquant Python 库可通过 ${addressText} 发现 Web 统一路由。Web 重启和定时重启会保留 LTtx。`;
-  } else if (running) {
-    runtime.textContent = `${addressText} 已监听，但无法确认是本系统启动的 LTtx；cfquant Python 库会尝试通过该端口发现 Web 统一路由。`;
-  } else if (!data) {
-    runtime.textContent = 'LTtx 状态未知';
-  } else {
-    runtime.textContent = `LTtx 未运行，cfquant Python 库自动发现不可用；可通过网页或 cfquant\\start_cfquant.bat 启动。`;
-  }
+  if (runtime) runtime.textContent = running
+    ? `SDK 通过 ${address} 直连中心 A；行情、交易和算法服务不依赖网页。`
+    : '中心 A 的 TCP 入口未连接，请检查中心服务状态与端口配置。';
   refreshTestsIfVisible();
 }
 
 async function refreshLttxStatus(options = {}) {
   try {
-    const data = await api('/api/lttx');
+    const data = await api('/api/tcp');
     renderLttxStatus(data);
     return data;
   } catch (error) {
@@ -12874,46 +12834,7 @@ async function refreshStatus() {
   }
 }
 
-async function startLttx() {
-  const startBtn = $('lttxStartBtn');
-  const stopBtn = $('lttxStopBtn');
-  const runtime = $('lttxRuntime');
-  const originalText = startBtn ? startBtn.textContent : '';
-  if (startBtn) startBtn.disabled = true;
-  if (stopBtn) stopBtn.disabled = true;
-  if (startBtn) startBtn.textContent = '启动中...';
-  if (runtime) runtime.textContent = '正在启动 LTtx，请稍候...';
-  setStatus('lttxStatus', false, 'LTtx 正在启动');
-  try {
-    const data = await api('/api/lttx/start', { method: 'POST', body: '{}' });
-    renderLttxStatus(data.status);
-    if (runtime) {
-      const status = data.status || {};
-      const addressText = status.host && status.port ? `${status.host}:${status.port}` : '';
-      runtime.textContent = data.started
-        ? `LTtx 已启动${addressText ? `，监听 ${addressText}` : ''}。`
-        : (data.reason || 'LTtx 已在运行。');
-    }
-    log(data.started ? 'LTtx 已启动' : 'LTtx 已在运行', data);
-    await refreshStatus();
-  } catch (error) {
-    if (runtime) runtime.textContent = `LTtx 启动失败：${error.message}`;
-    setStatus('lttxStatus', false, `LTtx 启动失败：${error.message}`);
-    log('LTtx 启动失败', { error: error.message });
-    await refreshLttxStatus({ log: false, keepRuntimeMessage: `LTtx 启动失败：${error.message}` });
-  } finally {
-    if (startBtn) {
-      startBtn.textContent = originalText || '启动 LTtx';
-      startBtn.disabled = startBtn.dataset.runtimeDisabled === 'true';
-    }
-    if (stopBtn) stopBtn.disabled = stopBtn.dataset.runtimeDisabled === 'true';
-  }
-}
 
-async function stopLttx() {
-  await refreshLttxStatus({ log: false });
-  log('LTtx 会随 cfquant 完整退出停止，Web 重启和定时重启不会停止 LTtx');
-}
 
 function selectedAccount() {
   const info = selectedAccountInfo();
@@ -16436,8 +16357,6 @@ async function boot() {
   });
   $('switchAccountBtn').addEventListener('click', switchAccountFromToolbar);
   $('statusBtn').addEventListener('click', refreshStatus);
-  $('lttxStartBtn').addEventListener('click', startLttx);
-  $('lttxStopBtn').addEventListener('click', stopLttx);
   $('openAccessSettingsBtn').addEventListener('click', () => setView('settings'));
   const openOnboardingGlobalBtn = $('openOnboardingGlobalBtn');
   if (openOnboardingGlobalBtn) {

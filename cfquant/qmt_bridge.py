@@ -28,11 +28,11 @@ from .xttype import _is_zero_time_value, filter_cancelable_orders
 
 class CfquantQmtBridge(object):
     """
-    大 QMT 内置端 LTtx/TX 桥接器。
+    大 QMT 内置端 TCP 桥接器。
 
     - 大 QMT 固定订阅 request_channel。
     - 外部 cfquant 请求里携带 client_id。
-    - 响应和回调事件统一推送到 client_id 对应的 LTtx 频道。
+    - 响应和回调事件统一推送到 A 上 client_id 对应的 TCP 频道。
     """
 
     def __init__(
@@ -83,7 +83,7 @@ class CfquantQmtBridge(object):
         self.connect_thread.daemon = True
         self.connect_thread.start()
         self._log(
-            "cfquant QMT TX桥接已启动，LTtx=%s:%s request_channel=%s"
+            "cfquant QMT TCP桥接已启动，TCP=%s:%s request_channel=%s"
             % (self.ip, self.port, self.request_channel)
         )
         self._log("cfquant QMT桥接文件日志:%s" % self.log_file)
@@ -108,7 +108,7 @@ class CfquantQmtBridge(object):
         self.tx = None
         if tx is not None:
             try:
-                tx.Q.put(None)
+                tx.Q.put_nowait(None)
             except Exception:
                 pass
             try:
@@ -119,7 +119,7 @@ class CfquantQmtBridge(object):
 
     def poll(self, max_messages=20):
         # poll runs on QMT's API thread. Start the publisher without waiting
-        # for an external subscription RPC, including legacy LTtx mode.
+        # for an external subscription RPC, including the TCP bridge mode.
         if self.context is not None and self.tx is not None and time.monotonic() >= self._quote_retry_at:
             self._quote_retry_at = time.monotonic() + 5
             try:
@@ -142,10 +142,11 @@ class CfquantQmtBridge(object):
         while self.running:
             tx = None
             try:
-                txl = self._load_txl()
-                tx = txl(self.ip, self.port, self.token)
+                SocketTransport = self._transport_factory()
+                tx = SocketTransport(self.ip, self.port, self.token)
                 tx.start_tx()
                 tx.start_txg(self.request_channel)
+                tx.register_quote_source(self.bridge_id, self.request_channel)
                 self.tx = tx
                 self._log("cfquant QMT桥接已订阅请求频道:%s" % self.request_channel)
                 self._recv_loop(tx)
@@ -1820,18 +1821,9 @@ class CfquantQmtBridge(object):
             return mapping.get(int(value), value) if value.isdigit() else value
         return mapping.get(account_type, "STOCK")
 
-    def _load_txl(self):
-        package_error = None
-        try:
-            from .tx import txl
-            return txl
-        except Exception as e:
-            package_error = e
-        try:
-            from tx import txl
-            return txl
-        except Exception as path_error:
-            raise RuntimeError("无法导入 LTtx txl，请确认 cfquant 包完整或 tx.py 在 QMT Python 路径中: %s; fallback: %s" % (package_error, path_error))
+    def _transport_factory(self):
+        from .tcp_transport import SocketTransport
+        return SocketTransport
 
     def _log(self, msg):
         msg = versioned_message(translate_log(msg))

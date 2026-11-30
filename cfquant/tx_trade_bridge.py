@@ -274,12 +274,12 @@ class TxTradeBridge(object):
         self.running = True
         if not self.started_at:
             self.started_at = time.time()
-        txl = self._load_txl()
-        self.tx = txl(self.ip, self.port, self.token)
+        SocketTransport = self._transport_factory()
+        self.tx = SocketTransport(self.ip, self.port, self.token)
         self.tx.start_tx()
         self.tx.start_txg(self.request_channel)
         self._log(
-            "tx trade bridge started LTtx=%s:%s request_channel=%s"
+            "tx trade bridge started TCP=%s:%s request_channel=%s"
             % (self.ip, self.port, self.request_channel)
         )
         self._publish_runtime_report("start")
@@ -4219,21 +4219,9 @@ class TxTradeBridge(object):
                     return func
         return None
 
-    def _load_txl(self):
-        package_error = None
-        try:
-            from .tx import txl
-            return txl
-        except Exception as e:
-            package_error = e
-        try:
-            from tx import txl
-            return txl
-        except Exception as path_error:
-            raise RuntimeError(
-                "failed to import txl from cfquant.tx or tx.py: %s; fallback: %s"
-                % (package_error, path_error)
-            )
+    def _transport_factory(self):
+        from .tcp_transport import SocketTransport
+        return SocketTransport
 
     def _default_log_file(self):
         if not getattr(self, "file_io_enabled", True):

@@ -8,6 +8,7 @@ The web auto-start service also uses login_running_qmt after starting a process.
 from .diagnostic_context import VersionedErrorMixin
 import argparse
 import getpass
+import inspect
 import json
 from pathlib import Path
 import sys
@@ -431,7 +432,7 @@ class QtLoginBackend:
                             continue
                         raise
                     kind = state.get("notice")
-                    if not state["login_enabled"]:
+                    if not state["login_enabled"] and kind != "challenge":
                         continue
                 else:
                     kind = self.api.notice(str(hwnd))["result"].get("kind")
@@ -592,12 +593,23 @@ def login_running_qmt(directory, login_account="", password_provider=lambda: "",
         if challenge_count >= max(0, int(challenge_retries or 0)) or should_cancel():
             return result
         challenge_count += 1
+        result["challenge_restarts"] = challenge_count
         on_wait("captcha_restart")
         try:
-            restart = on_challenge(current_pid, challenge_count)
-        except TypeError:
-            # Permit small integrations that expose a no-argument callback.
-            restart = on_challenge()
+            args = (current_pid, challenge_count)
+            try:
+                signature = inspect.signature(on_challenge)
+            except (TypeError, ValueError):
+                signature = None
+            if signature is not None:
+                try:
+                    signature.bind(*args)
+                except TypeError:
+                    # Check compatibility before calling: a TypeError inside a
+                    # restart callback must never cause a second invocation.
+                    signature.bind()
+                    args = ()
+            restart = on_challenge(*args)
         except Exception as error:
             result["challenge_restart_error"] = str(error)
             return result

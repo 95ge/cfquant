@@ -1,6 +1,6 @@
 # Deployment And Routing
 
-This reference summarizes the public docs for the single supported deployment mode, binding accounts, routing external Python calls, and migrating MiniQMT strategies.
+This reference summarizes the public docs for the current deployment modes, binding accounts, routing external Python calls, and migrating MiniQMT strategies.
 
 ## Project Positioning
 
@@ -18,9 +18,9 @@ The main chain no longer falls back to importing MiniQMT `xtquant.xtdata` to fil
 
 | Mode | QMT entry script | Current behavior |
 | --- | --- | --- |
-| Lite/extreme mode | `qmt_scripts/CFQUANT_LITE.py` | The only supported mode. After binding, the Web Console installs the QMT runtime, starts QMT, and deploys the self-contained entry script. |
+| Lite/extreme mode | `qmt_scripts/CFQUANT_LITE.py` | Default single-QMT deployment. A installs the runtime, starts QMT, and deploys the self-contained entry after account binding. |
 
-Users do not choose between general and advanced modes. Complete the Web binding and wait for the extreme-mode channels to become online.
+Advanced mode uses two separate QMT installation directories for the same account: one owns quotes and outward callbacks, the other trading requests. Its transport can be named pipe (`lite_advanced`) or TCP (legacy binding value `lttx`). General mode is retired. See [runtime architecture](../../../../docs/architecture.md).
 
 ## First-Time Setup Flow
 
@@ -51,7 +51,7 @@ Multi-account guidance:
 - Configure each real account in Web "binding" first.
 - For multiple ordinary, credit, futures, futures-option, or stock-option accounts in one QMT, requests are routed by `bridge_id:account_type:account_id`.
 - For multiple QMT terminals or brokers, assign different `bridge_id` values and load the matching entry script configuration in each QMT.
-- External strategies should pass the real `StockAccount` and let Web auto routing choose the internal channel.
+- External strategies should pass the real `StockAccount` and let A resolve the saved binding and internal channel.
 
 ## Runtime Dependencies
 
@@ -59,9 +59,10 @@ Extreme mode requires the managed PipeHub and QMT loaded with the self-contained
 
 External discovery:
 
-- The local Web service defaults to keeping LTtx available for runtime registration.
-- External `transport=auto` reads runtime registration and routes through Web when available.
-- Directly probing the Web HTTP port is not recommended for external programs because users may change the port; LTtx registration is described as more stable.
+- `auto`, `center`, `tcp`, and `socket` connect directly to A. No LTtx daemon or standalone `tx.py` is required.
+- A routes SDK traffic without switching destinations based on Web discovery. HTTP display is optional; the managed application worker remains active.
+- Configure `CFQUANT_SOCKET_HOST`, `CFQUANT_SOCKET_PORT`, and `CFQUANT_SOCKET_TOKEN`. Legacy names are migration aliases, not an old-protocol fallback.
+- Quote queries, bulk data, trading replies, and subscriptions use separate connections. A maintains QMT quote demand for all SDK/Web/algorithm consumers.
 
 ## Migration Strategy From MiniQMT
 

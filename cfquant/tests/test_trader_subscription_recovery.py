@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from cfquant.client import CfquantError, LTtxRpcClient, WebLttxRpcClient
+from cfquant.client import CfquantError, SocketRpcClient, ChannelRpcClient
 from cfquant.pipe_client import PipeRpcClient
 from cfquant.pipe_transport import loads_pipe_message
 from cfquant.protocol import loads_message, pack_event, pack_response
@@ -125,10 +125,10 @@ def env(request, monkeypatch):
             client = PipeRpcClient(client_id=client_id, timeout=.2)
             monkeypatch.setattr("cfquant.pipe_client.connect_pipe", publisher.connection)
         else:
-            cls = WebLttxRpcClient if request.param == "web" else LTtxRpcClient
+            cls = ChannelRpcClient if request.param == "web" else SocketRpcClient
             kwargs = {"registry": {"web_request_channel": "test.web"}} if request.param == "web" else {}
             client = cls(client_id=client_id, timeout=.2, **kwargs)
-            monkeypatch.setattr(client, "_load_txl", lambda: publisher.connection)
+            monkeypatch.setattr(client, "_transport_factory", lambda: publisher.connection)
         clients.append(client)
         return client
 
@@ -292,12 +292,12 @@ def test_stop_cancels_pending_subscription_response(env):
     assert all(client._closed for client in env.clients)
 
 
-@pytest.mark.parametrize("cls", [LTtxRpcClient, WebLttxRpcClient])
+@pytest.mark.parametrize("cls", [SocketRpcClient, ChannelRpcClient])
 def test_stop_interrupts_recovery_connection_handshake(monkeypatch, cls):
     publisher = Publisher()
-    kwargs = {"registry": {"web_request_channel": "test.web"}} if cls is WebLttxRpcClient else {}
+    kwargs = {"registry": {"web_request_channel": "test.web"}} if cls is ChannelRpcClient else {}
     client = cls(timeout=.2, **kwargs)
-    monkeypatch.setattr(client, "_load_txl", lambda: publisher.connection)
+    monkeypatch.setattr(client, "_transport_factory", lambda: publisher.connection)
     monkeypatch.setattr("cfquant.xttrader._new_trade_client", lambda **kw: client)
     account = StockAccount("TEST_ONLY", "STOCK", bridge_id="test")
     trader = XtQuantTrader(account=account)
@@ -317,7 +317,7 @@ def test_stop_interrupts_recovery_connection_handshake(monkeypatch, cls):
 
     try:
         assert trader.connect() == 0
-        monkeypatch.setattr(client, "_load_txl", lambda: lambda *a, **kw: ConnectingTx())
+        monkeypatch.setattr(client, "_transport_factory", lambda: lambda *a, **kw: ConnectingTx())
         publisher.disconnect()
         assert entered.wait(2)
         worker = trader._subscription_thread

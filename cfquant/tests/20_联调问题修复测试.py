@@ -75,7 +75,7 @@ def test_shared_qmt_context_registers_auto_trade_callback_once():
 
 
 def test_web_lttx_route_dedupes_same_trader_event_payload():
-    route = web.LttxWebRouteServer()
+    route = web.ApplicationRouteServer()
     client_id = "external_trade_client"
     account_id = "8885060548"
     account_type = "STOCK"
@@ -777,7 +777,7 @@ def test_normal_bridge_dedupes_identical_asset_callbacks_per_client():
 
 
 def test_web_lttx_route_accepts_trade_callback_event():
-    route = web.LttxWebRouteServer()
+    route = web.ApplicationRouteServer()
     client_id = "external_trade_client"
     account_id = "8885060548"
     account_type = "STOCK"

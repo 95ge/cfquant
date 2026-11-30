@@ -252,7 +252,7 @@ def test_web_main_reuses_existing_cfquant_port(monkeypatch, tmp_path):
     server, thread = _start_probe_server({"ok": True, "data": {"status": "ok"}})
     calls = []
     monkeypatch.setattr(web, "static_assets_available", lambda: True)
-    monkeypatch.setattr(web, "ensure_lttx_started", lambda reason: calls.append(reason))
+    monkeypatch.setattr(web, "tcp_readiness", lambda reason: calls.append(reason))
     try:
         assert main(["--host", "127.0.0.1", "--port", str(server.server_address[1])]) == 0
         assert calls == []
@@ -268,7 +268,7 @@ def test_web_main_rejects_non_cfquant_port_owner(monkeypatch):
     server, thread = _start_probe_server({"ok": True, "data": {"status": "other"}})
     calls = []
     monkeypatch.setattr(web, "static_assets_available", lambda: True)
-    monkeypatch.setattr(web, "ensure_lttx_started", lambda reason: calls.append(reason))
+    monkeypatch.setattr(web, "tcp_readiness", lambda reason: calls.append(reason))
     try:
         with pytest.raises(RuntimeError, match="already occupied by another process"):
             main(["--host", "127.0.0.1", "--port", str(server.server_address[1])])

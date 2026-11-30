@@ -84,7 +84,7 @@ class RuntimeServices:
     def ready(self):
         if not self.rpc.connected():
             return False
-        # The worker can finish booting before its parent subscribes to LTtx.
+        # The worker can finish booting before its parent registers its TCP channels.
         # Never advertise readiness using the previous parent's status file.
         path = Path(os.environ.get('CFQUANT_PIPE_HUB_STATUS_FILE') or
                     runtime_root() / 'status/cfquant_pipe_hub_status.json')
@@ -102,7 +102,7 @@ class RuntimeServices:
     def start(self):
         r = self.runtime
         r.report_startup_dependencies()
-        r.ensure_lttx_started('独立中心 A 启动')
+        # The parent A process owns its TCP endpoint before spawning this worker.
         self.prepare_qmt()
         r.TRADING_MONITOR.restore()
         r.MONITOR_NOTIFICATIONS.restore()
@@ -110,7 +110,7 @@ class RuntimeServices:
         for mode in r.configured_runtime_modes():
             r.CLIENTS.start(mode)
         # Kept as an old SDK compatibility channel, owned by A's worker.
-        self._start(r.LTTX_WEB_ROUTE)
+        self._start(r.APPLICATION_ROUTE)
         for component in (r.STATUS_MONITOR, r.MONITOR_NOTIFICATIONS):
             self._start(component)
         r.QMT_STRATEGIES.reconcile(r.WEB_CONFIG.account_configs())
@@ -224,7 +224,6 @@ def worker_main(runtime, argv=None):
                 path = runtime_root() / 'status/center-services-restart.json'
                 write_runtime_json(path, dict(parent_pid=parent_pid, restart_center=True,
                     preserve_qmt=reason == 'management',
-                    restart_lttx=reason != 'management',
                     apply_qmt_start_policy=bool(request.get('apply_qmt_start_policy')),
                     CFQUANT_WEB_HOST=request.get('host') or r.WEB_BOUND_HOST,
                     CFQUANT_WEB_PORT=request.get('port') or r.WEB_BOUND_PORT,

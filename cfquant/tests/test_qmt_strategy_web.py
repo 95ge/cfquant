@@ -51,6 +51,9 @@ def test_initialize_web_setup_can_skip_optional_admin_registration(web_config, m
 @pytest.mark.parametrize('alias', ['bin.x64', 'python', ''])
 def test_web_startup_starts_saved_qmt_bindings_once(web_config, monkeypatch, tmp_path, alias):
     web, config = web_config
+    # This case exercises the saved policy, independently of a launcher's
+    # global auto-start override. The login action below is fully mocked.
+    monkeypatch.setenv("CFQUANT_QMT_AUTO_START", "saved")
     qmt_dir = tmp_path / "qmt" / "bin.x64"
     config._data["account_configs"] = {
         "one": {
@@ -231,6 +234,47 @@ def test_binding_preserves_explicitly_disabled_qmt_auto_login(web_config, tmp_pa
     assert row["qmt_auto_login"] == {"enabled": False, "restart_times": [], "auto_fill_credentials": True, "auto_update": True, "login_environment": "live"}
 
 
+@pytest.mark.parametrize("account_type", ["STOCK", "CREDIT"])
+def test_first_binding_defaults_to_persisted_data_provider(web_config, tmp_path, account_type):
+    web, config = web_config
+    settings = {"qmt_auto_login": {"enabled": False}, "qmt_dir": str(tmp_path)}
+    first = config.save_account_config("0000000001", account_type=account_type, **settings)
+    assert first["data_provider"] is True
+    reloaded = web.WebRuntimeConfig(config.path, config.settings_db_path)
+    setup = reloaded.setup_info()
+    assert setup["data_provider_account_key"] == first["account_key"]
+    assert setup["data_provider_account_id"] == "0000000001"
+    assert setup["data_provider_account_type"] == account_type
+    assert reloaded.account_configs()[first["account_key"]]["data_provider"] is True
+
+    second = reloaded.save_account_config("0000000002", **settings)
+    assert second["data_provider"] is False
+    updated = reloaded.save_account_config("0000000001", account_type=account_type,
+                                          display_name="Updated", **settings)
+    assert updated["data_provider"] is True
+    assert reloaded.data_provider_account_key() == first["account_key"]
+
+    reloaded.save_account_config("0000000002", data_provider=True, **settings)
+    updated = reloaded.save_account_config("0000000001", account_type=account_type, **settings)
+    assert updated["data_provider"] is False
+    assert reloaded.data_provider_account_key() == second["account_key"]
+
+
+@pytest.mark.parametrize("overrides", [{"data_provider": False}, {"enabled": False},
+                                       {"enabled": False, "data_provider": True}])
+def test_binding_data_provider_default_respects_opt_out_and_disabled(web_config, tmp_path, overrides):
+    web, config = web_config
+    settings = {"qmt_auto_login": {"enabled": False}, "qmt_dir": str(tmp_path)}
+    first = config.save_account_config("0000000001", **settings, **overrides)
+    assert first["data_provider"] is False
+    reloaded = web.WebRuntimeConfig(config.path, config.settings_db_path)
+    updated = reloaded.save_account_config("0000000001", enabled=first["enabled"], **settings)
+    assert updated["data_provider"] is False
+    second = reloaded.save_account_config("0000000002", **settings)
+    assert second["data_provider"] is False
+    assert reloaded.data_provider_account_key() == ""
+
+
 def test_same_qmt_same_fund_has_one_mode_across_path_aliases_and_bindings(web_config, tmp_path):
     web, config = web_config
     first = config.save_account_config("1000000001", qmt_auto_login={"enabled": False}, bridge_id="first", qmt_dir=str(tmp_path), data_provider=True, mode="ctypes")
@@ -319,7 +363,9 @@ def test_market_routes_can_be_disabled_without_resending_route_details(web_confi
     assert disabled["qmt_strategy"]["enabled"] is True
 
 
-def test_save_and_delete_call_deployment_manager(web_config, monkeypatch):
+@pytest.mark.parametrize("provider_options, expected_provider", [({}, True), ({"data_provider": True}, True),
+                                                               ({"data_provider": False}, False)])
+def test_save_and_delete_call_deployment_manager(web_config, monkeypatch, provider_options, expected_provider):
     web, config = web_config
     calls = []
     class Manager:
@@ -339,7 +385,9 @@ def test_save_and_delete_call_deployment_manager(web_config, monkeypatch):
     monkeypatch.setattr(web.STATUS_MONITOR, "wake", lambda: None)
     monkeypatch.setattr(web.CALLBACKS, "refresh_channels", lambda channels: None)
     data = web.save_account_runtime_config({"qmt_auto_login": {"enabled": False}, "account_id": "1000000001", "qmt_dir": "D:/FAKE-QMT",
-                                           "qmt_strategy": {"enabled": True, "live": False, "autorun": True}})
+                                           "qmt_strategy": {"enabled": True, "live": False, "autorun": True}, **provider_options})
+    assert data["account"]["data_provider"] is expected_provider
+    assert data["setup"]["data_provider_account_key"] == (data["account"]["account_key"] if expected_provider else "")
     assert data["qmt_strategy_deploy"]["targets"][0]["state"] == "waiting_exit"
     assert calls[1][0] == "configure"
     assert calls[1][1]["autorun"] is True

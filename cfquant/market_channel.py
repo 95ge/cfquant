@@ -1,4 +1,4 @@
-"""LTtx whole-market consumers. Memory only, one ordered worker per subscription."""
+"""TCP whole-market consumers. Memory only, one ordered worker per subscription."""
 import atexit
 from numbers import Integral
 import queue
@@ -15,14 +15,18 @@ WHOLE_QUOTE_CHANNEL = 'all_gp_hq'
 
 
 class MemoryChannelQueue(queue.Queue):
-    """The LTtx receive queue itself, with constant-time in-memory accounting."""
-    def __init__(self):
-        super().__init__()
+    """The TCP receive queue itself, with constant-time in-memory accounting."""
+    def __init__(self, max_bytes=128 * 1024 * 1024, max_age=10):
+        super().__init__(maxsize=4096)
+        self.max_bytes, self.max_age = max_bytes, max_age
         self.bytes = self.received = self.discarded = 0
         self.last_queue_ms = 0.0
 
     def _put(self, value):
         size = sys.getsizeof(value)
+        if self.bytes + size > self.max_bytes or (self.queue and
+                time.monotonic() - self.queue[0][1] > self.max_age):
+            raise BufferError('channel receive backlog exceeded byte/age budget')
         self.queue.append((value, time.monotonic(), size))
         self.bytes += size
         self.received += 1
@@ -51,7 +55,7 @@ class ChannelSubscription:
     """Dedicated transport and worker: slow callbacks never occupy a trading queue."""
     def __init__(self, callback, codes=(), channel=WHOLE_QUOTE_CHANNEL, factory=None,
                  config=None, event=False, diagnostic=False):
-        from .client import _load_txl
+        from .client import _transport_factory
         cfg = config or get_config()
         self.callback, self.codes, self.channel = callback, quote_scope(codes), channel
         self.event = event
@@ -61,7 +65,7 @@ class ChannelSubscription:
         self.last_received = self.last_callback_ms = 0
         self.error = ''
         self._last_warning = 0
-        self.tx = (factory or _load_txl())(cfg['host'], cfg['port'], cfg['token'], show=False)
+        self.tx = (factory or _transport_factory())(cfg['host'], cfg['port'], cfg['token'], show=False)
         self.tx.Q = MemoryChannelQueue()
         self.thread = None
         self._start_lock = threading.Lock()
@@ -94,6 +98,10 @@ class ChannelSubscription:
             except queue.Empty:
                 continue
             if raw is None or self.closed.is_set():
+                if not self.closed.is_set():
+                    self.error = getattr(self.tx, 'last_error', '') or 'channel connection closed; resubscription required'
+                    self.failures += 1
+                    self.closed.set()
                 break
             try:
                 message = loads_message(raw)
@@ -126,7 +134,7 @@ class ChannelSubscription:
                 self.last_callback_ms = (time.monotonic() - started) * 1000
                 if self.tx.Q.qsize() >= 1000 and time.monotonic() - self._last_warning > 5:
                     self._last_warning = time.monotonic()
-                    get_logger(__name__).warning('LTtx consumer backlog channel=%s queued=%s',
+                    get_logger(__name__).warning('TCP consumer backlog channel=%s queued=%s',
                                                  self.channel, self.tx.Q.qsize())
             except Exception as error:
                 self.failures += 1

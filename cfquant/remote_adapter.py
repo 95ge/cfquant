@@ -38,7 +38,7 @@ def resources(web):
         for market in (row.get("market_bridges") or {}).values():
             if isinstance(market, dict) and market.get("qmt_dir"):
                 paths.append(directory_key(market["qmt_dir"]))
-    return {"qmt_dirs": sorted(set(paths)), "lttx_port": web.LTTX_PORT,
+    return {"qmt_dirs": sorted(set(paths)), "lttx_port": web.TCP_PORT,
             "pipe": str(os.environ.get("CFQUANT_PIPE_NAME") or web.DEFAULT_PIPE_NAME)}
 
 
@@ -86,7 +86,7 @@ def launch_settings(web):
     launch_env.update(CFQUANT_BASE_DIR=web.BASE_DIR, CFQUANT_STATE_DIR=web.STATE_DIR,
                       CFQUANT_RUNTIME_DIR=web.RUNTIME_DIR, CFQUANT_WEB_CONFIG_FILE=web.WEB_CONFIG.path,
                       CFQUANT_WEB_SETTINGS_DB_FILE=web.WEB_CONFIG.settings_db_path,
-                      CFQUANT_LTTX_PORT=str(web.LTTX_PORT))
+                      CFQUANT_SOCKET_PORT=str(web.TCP_PORT))
     return {"args": [web.runtime_python_executable(), str(Path(web.BASE_DIR) / 'cfquant_web_server.py'),
                      "--host", web.WEB_BOUND_HOST or "127.0.0.1", "--port", str(web.WEB_BOUND_PORT or web.WEB_CONFIG.web_port())],
             "env": launch_env, "cwd": web.BASE_DIR, "port": web.WEB_BOUND_PORT or web.WEB_CONFIG.web_port(),
@@ -198,7 +198,7 @@ def service_plan(web, boot_id):
             identities.append(identity)
         except psutil.Error:
             raise RemoteError("resource_conflict", "无法核对中心父进程身份") from None
-    entries = {norm(web.PIPE_HUB_ENTRY), norm(web.LTTX_ENTRY)}
+    entries = {norm(web.PIPE_HUB_ENTRY)}
     for p in psutil.process_iter(["pid", "cmdline"]):
         try:
             args = p.info.get("cmdline") or []

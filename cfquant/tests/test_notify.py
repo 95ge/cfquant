@@ -156,7 +156,7 @@ def test_exact_account_resolution_and_override(config, delivery):
         web.send_user_notification({"account_id": "TEST", "message": "hello"})
     with pytest.raises(ValueError, match="未找到"):
         web.send_user_notification({"account_id": "WRONG", "account_key": first["account_key"], "message": "hello"})
-    result, meta = web.route_external_lttx_request({"action": "cfquant.notify.send", "params": {
+    result, meta = web.route_application_request({"action": "cfquant.notify.send", "params": {
         "account_id": "TEST", "account_type": "CREDIT", "message": "hello"}})
     assert result["provider"] == "wecom" and meta["route"] == "notification"
     delivery.calls.clear()
@@ -173,7 +173,7 @@ def test_sdk_account_mode_uses_service_router_and_never_fetches_secrets(config, 
     created, requests = [], []
     def request(action, params, timeout):
         requests.append((action, params, timeout))
-        return web.route_external_lttx_request({"action": action, "params": params})[0]
+        return web.route_application_request({"action": action, "params": params})[0]
     fake = SimpleNamespace(request=request, close=lambda: None)
     monkeypatch.setattr(client, "create_rpc_client", lambda **kw: created.append(kw) or fake)
     monkeypatch.setattr(notify, "_client", None)

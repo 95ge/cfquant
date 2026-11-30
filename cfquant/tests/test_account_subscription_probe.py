@@ -104,7 +104,7 @@ def test_web_probe_bypasses_same_client_query_and_needs_both_registrations(monke
     from cfquant import runtime_services as web
     monkeypatch.setattr(web, "WEB_CONFIG", None)
     monkeypatch.setattr(web, "resolve_bridge_id", lambda **kw: "test")
-    route = web.LttxWebRouteServer()
+    route = web.ApplicationRouteServer()
     entered, release, probe_done, write_done = [threading.Event() for _ in range(4)]
     replies, calls = {}, []
     remote_subscribed = [True]
@@ -122,7 +122,7 @@ def test_web_probe_bypasses_same_client_query_and_needs_both_registrations(monke
             entered.set()
             assert release.wait(3)
         return ({"subscribed": remote_subscribed[0]} if msg["action"] == PROBE else 0), {}
-    monkeypatch.setattr(web, "route_external_lttx_request", dispatch)
+    monkeypatch.setattr(web, "route_application_request", dispatch)
     def send(identity, action, client="test-client"):
         route._enqueue_raw(pack_request(action, PARAMS, client_id=client, request_id=identity, timeout=2), route.tx)
     subscription = {"client_id": "test-client", "params": PARAMS}
@@ -209,12 +209,12 @@ def test_new_web_preserves_old_qmt_unsupported_action_for_sdk(monkeypatch):
         raise CfquantError("unsupported action: " + PROBE)
     monkeypatch.setattr(web, "CLIENTS", SimpleNamespace(request=request))
     with pytest.raises(CfquantError, match="^unsupported action: "):
-        web.route_external_lttx_request({"action": PROBE, "params": PARAMS})
+        web.route_application_request({"action": PROBE, "params": PARAMS})
 
 
 def test_failed_web_subscribe_cannot_create_a_healthy_probe(monkeypatch):
     from cfquant import runtime_services as web
-    route = web.LttxWebRouteServer()
+    route = web.ApplicationRouteServer()
     for result in (False, -1):
         route._remember_external_subscription("xttrader.subscribe", {"client_id": "test", "params": PARAMS}, result)
         assert not route._account_subscribers

@@ -61,7 +61,7 @@ result = qmt.download_and_switch(
 QMT → 原子替换 `bin.x64/python312`（旧目录留在备份目录）→ 修改账号
 `Config.xml` 的 `libs_path` 和 `m_nPythonVersion` → 启动 QMT。账号已有
 cfquant 自动登录配置时，Web 服务会优先使用自动登录/策略恢复回调。
-首次绑定且启用了 cfquant 内置策略时，Web 服务会执行一次初始化引导：
+首次绑定且启用了 cfquant 内置策略时，A 的业务工作进程会执行一次初始化引导：
 先启动 QMT 并等待自动登录生成真实的 `Config.xml`/模型账号 Key，随后正常
 关闭 QMT，应用运行时配置并完成策略部署，再第二次启动 QMT。未启用自动
 填写登录时会保留首次启动窗口，用户完成登录后再次启动即可继续部署。

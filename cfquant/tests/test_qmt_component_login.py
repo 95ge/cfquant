@@ -39,6 +39,62 @@ def no_password():
     pytest.fail("The password provider must not be called")
 
 
+@pytest.mark.parametrize("enabled", [False, True])
+@pytest.mark.parametrize("modal", [False, True])
+def test_captcha_after_submission_is_detected_even_with_disabled_login(monkeypatch, enabled, modal):
+    from types import SimpleNamespace
+    import cfquant.qmt_component_login as component
+    clock = [0.0]
+    monkeypatch.setattr(component, "time", SimpleNamespace(
+        monotonic=lambda: clock[0], sleep=lambda seconds: clock.__setitem__(0, clock[0] + seconds)))
+    backend = object.__new__(component.QtLoginBackend)
+    backend.timeout, backend.hwnd, backend.identity = 1, 10, "fixture"
+    backend.should_cancel = lambda: False
+    backend.session = SimpleNamespace(is_detached=False)
+    backend.windows = lambda: [10, 11] if modal else [10]
+    backend.gui = SimpleNamespace(GetWindowText=lambda hwnd: "fixture-login")
+    backend.state = lambda: {"notice": None if modal else "challenge", "login_enabled": enabled}
+    backend.api = SimpleNamespace(notice=lambda hwnd: {"result": {"kind": "challenge"}})
+    assert backend.wait_outcome() == "challenge"
+    assert backend.failure_hwnd == (11 if modal else 10)
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+@pytest.mark.parametrize("failure", [RuntimeError, TypeError])
+def test_captcha_restart_closes_old_backend_and_stops_on_failure_or_cancellation(monkeypatch, tmp_path, cancel, failure):
+    import cfquant.qmt_component_login as component
+    events = []
+    terminal = Terminal(notice="challenge")
+    terminal.pid = 101
+    terminal.close = lambda: events.append("close")
+    monkeypatch.setattr(component, "IsolatedLoginBackend", lambda *a, **k: terminal)
+    def restart(pid, attempt):
+        events.append("restart")
+        assert pid == 101 and attempt == 1
+        raise failure("fixture stop failure")
+    result = component.login_running_qmt(
+        tmp_path, expected_pid=101, on_challenge=restart,
+        should_cancel=lambda: cancel and "close" in events)
+    assert result["outcome"] == "challenge"
+    assert events == (["close"] if cancel else ["close", "restart"])
+    assert bool(result.get("challenge_restart_error")) is (not cancel)
+    assert result["challenge_restarts"] == (0 if cancel else 1)
+
+
+def test_captcha_restart_keeps_no_argument_callback_compatibility(monkeypatch, tmp_path):
+    import cfquant.qmt_component_login as component
+    terminal = Terminal(notice="challenge")
+    terminal.close = lambda: None
+    monkeypatch.setattr(component, "IsolatedLoginBackend", lambda *a, **k: terminal)
+    events = []
+    def restart():
+        events.append("restart")
+        return 202
+    result = component.login_running_qmt(tmp_path, on_challenge=restart)
+    assert events == ["restart"] and result["challenge_restarts"] == 1
+    assert result["outcome"] == "challenge"
+
+
 def test_remembered_password_is_replaced_before_submission():
     terminal = Terminal()
     result = auto_login(terminal, lambda: "synthetic-fixture")

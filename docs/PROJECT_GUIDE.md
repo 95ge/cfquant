@@ -8,19 +8,22 @@ MiniQMT 策略的主要业务逻辑可以继续保留。CFQuant 兼容 `xtdata`�
 
 ## 运行组成
 
-- **Web 控制台**：默认监听 `127.0.0.1:8765`，用于初始化、账户绑定、状态检查、脚本管理和诊断。
+详细流程见[运行架构与数据流](architecture.md)，连接参数见 [TCP 接入与运维](bridge_center.md)。
+
+- **独立中心 A**：收发进程内置 TCP、PipeHub 和账号分发；A 管理的业务工作进程运行算法、条件单、后台维护与管理 API。
+- **Web 控制台**：通过默认 `127.0.0.1:8765` 管理 API 提供绑定、状态和操作界面；关闭浏览器不停止后台任务。
 - **QMT 入口脚本**：位于 `qmt_scripts/`，由 QMT 内部 Python 解释器运行。
 - **MiniQMT 兼容 SDK**：`cfquant.xtdata`、`cfquant.xttrader`、`cfquant.xttype`、`cfquant.xtconstant` 等模块，供原有策略或 agent 调用。
 - **大 QMT 原生扩展**：`cfquant.QmtInnerApi` 用于需要直接访问大 QMT 内置接口的高级场景；它不是 MiniQMT 兼容层的必需入口。
-- **PipeHub/传输层**：在 Web、外部 Python 和 QMT 之间转发请求、回调和行情事件。
+- **接入链路**：外部 SDK 通过原生 TCP 直连 A；默认 QMT 通过命名管道接入 A，行情大包使用专用上行连接。
 
 ## 首次部署
 
 1. 在 Windows 下载并安装 QMT，无需预先登录。
 2. 安装 Python 3.8--3.12；已有 MiniQMT 策略项目可在目标环境执行 `python -m pip install --upgrade cfquant`。
 3. 源码部署运行 `start_cfquant.bat`，或在已安装包的环境中执行 `cfquant run`。
-4. 打开 `http://127.0.0.1:8765/`，完成大 QMT 目录、账户和账户类型绑定；当前固定使用极致模式。
-5. 保存绑定后，前端自动启动 QMT、安装所需 Python 运行环境并部署自包含桥接入口。
+4. 打开 `http://127.0.0.1:8765/`，完成大 QMT 目录、账户和账户类型绑定；默认使用单 QMT 极致模式；双 QMT 分工可选择高级模式。
+5. 保存绑定后，A 后台自动准备 Python 运行环境、启动 QMT 并部署对应桥接入口。
 6. 在“接口测试”中验证行情、资金、持仓和委托，然后接入策略。
 
 ## 配置原则

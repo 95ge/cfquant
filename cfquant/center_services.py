@@ -1,4 +1,4 @@
-"""A-owned application worker lifecycle and isolated LTtx request queues."""
+"""A-owned application worker lifecycle and isolated TCP request queues."""
 import json
 import os
 from pathlib import Path
@@ -32,7 +32,7 @@ def configure_center_paths():
     # The worker runs from the package directory, not necessarily the caller's
     # cwd. Resolve explicit paths before spawning it or handing off a restart.
     for key in ('CFQUANT_STATE_DIR', 'CFQUANT_WEB_CONFIG_FILE', 'CFQUANT_WEB_SETTINGS_DB_FILE',
-                'CFQUANT_LOG_DIR', 'CFQUANT_FRIDA_TEMP_DIR', 'CFQUANT_LTTX_RUNTIME_DIR',
+                'CFQUANT_LOG_DIR', 'CFQUANT_FRIDA_TEMP_DIR',
                 'CFQUANT_MANAGEMENT_TOKEN_FILE', 'CFQUANT_PIPE_HUB_STATUS_FILE'):
         if os.environ.get(key):
             os.environ[key] = str(Path(os.path.expandvars(os.environ[key])).expanduser().resolve())
@@ -41,9 +41,9 @@ def configure_center_paths():
 def configure_center_transport():
     """Apply CLI environment changes after the package's eager SDK imports."""
     from .config import configure
-    configure(host=os.environ.get('CFQUANT_LTTX_HOST') or os.environ.get('CFQUANT_SOCKET_HOST'),
-              port=os.environ.get('CFQUANT_LTTX_PORT') or os.environ.get('CFQUANT_SOCKET_PORT'),
-              token=os.environ.get('CFQUANT_LTTX_TOKEN') or os.environ.get('CFQUANT_SOCKET_TOKEN'),
+    configure(host=os.environ.get('CFQUANT_SOCKET_HOST') or os.environ.get('CFQUANT_LTTX_HOST'),
+              port=os.environ.get('CFQUANT_SOCKET_PORT') or os.environ.get('CFQUANT_LTTX_PORT'),
+              token=os.environ.get('CFQUANT_SOCKET_TOKEN') or os.environ.get('CFQUANT_LTTX_TOKEN'),
               pipe_name=os.environ.get('CFQUANT_PIPE_NAME'))
 
 
@@ -140,13 +140,13 @@ class RuntimeRpcServer:
         self.thread.start()
 
     def _run(self):
-        from .client import _load_txl
+        from .client import _transport_factory
         from .config import get_config
         cfg = get_config()
         while not self.stop.is_set():
             tx = None
             try:
-                tx = (self.factory or _load_txl())(cfg['host'], cfg['port'], cfg['token'], show=False)
+                tx = (self.factory or _transport_factory())(cfg['host'], cfg['port'], cfg['token'], show=False)
                 self.tx = tx
                 tx.start_txg(SERVICE_CHANNEL)
                 self.ready.set()
@@ -229,8 +229,6 @@ class ServiceSupervisor:
         # Keep the bootstrap from the running version: an update/rollback can
         # remove its source module before the old parent has stopped.
         self.restart_source = Path(__file__).with_name('center_restart.py').read_text(encoding='utf-8')
-        from .center_restart import owned_lttx_processes
-        self.owned_lttx_processes = owned_lttx_processes
 
     def start(self):
         service_token(create=True)
@@ -302,9 +300,6 @@ class ServiceSupervisor:
                             restart_env['CFQUANT_REMOTE_PRESERVE_QMT'] = '1'
                         if request.get('apply_qmt_start_policy'):
                             restart_env['CFQUANT_CENTER_APPLY_QMT_START_POLICY'] = '1'
-                        if request.get('restart_lttx'):
-                            restart_env['CFQUANT_RESTART_LTTX_IDENTITIES'] = json.dumps(
-                                self.owned_lttx_processes(runtime_root()))
                         restart_env['CFQUANT_RESTART_PARENT_PID'] = str(os.getpid())
                         for key in ('CFQUANT_WEB_HOST', 'CFQUANT_WEB_PORT', 'CFQUANT_QMT_AUTO_START'):
                             if key in request:

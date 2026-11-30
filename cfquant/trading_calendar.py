@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Market dates from the same calendar dependency used by LTtx, outside QMT."""
+"""Market dates from the project calendar dependency, outside QMT."""
 import datetime
 import sys
 from functools import lru_cache

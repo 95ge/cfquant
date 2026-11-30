@@ -1,6 +1,6 @@
 ﻿# CFQuant QMT 部署教程
 
-CFQuant 当前统一使用极致模式。用户只需下载并安装 QMT，无需预先登录；启动 CFQuant Web 控制台后，在前端完成账户绑定，系统会自动安装 QMT Python 运行环境、启动 QMT 并部署自包含桥接入口。
+CFQuant 单 QMT 默认使用极致模式，双 QMT 分工可使用高级模式。用户只需下载并安装 QMT，无需预先登录；启动 CFQuant Web 控制台后，在前端完成账户绑定，系统会自动安装 QMT Python 运行环境、启动 QMT 并部署自包含桥接入口。
 
 ## 1. 准备环境
 

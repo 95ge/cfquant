@@ -76,12 +76,12 @@ def environment(monkeypatch, tmp_path):
     hub = MemoryHub()
     monkeypatch.setattr(pipe_client, "connect_pipe", hub.connect)
     monkeypatch.setattr(web, "CLIENTS", web.GlobalTxClient())
-    monkeypatch.setattr(web, "lttx_server_reachable", lambda: False)
+    monkeypatch.setattr(web, "tcp_server_reachable", lambda: False)
     monkeypatch.setattr(web, "safe_print", lambda *args: None)
     monkeypatch.setattr(web, "RUNTIME_VERSIONS", SimpleNamespace(update_from_event=lambda event: None))
     monkeypatch.setattr(web, "ACCOUNT_CACHE", SimpleNamespace(update_from_event=lambda event: None))
     forwarded = []
-    monkeypatch.setattr(web, "LTTX_WEB_ROUTE", SimpleNamespace(_on_client_event=forwarded.append))
+    monkeypatch.setattr(web, "APPLICATION_ROUTE", SimpleNamespace(_on_client_event=forwarded.append))
     monkeypatch.setattr(web, "WS_CALLBACKS", SimpleNamespace(broadcast=lambda event: None))
     stores = []
 
@@ -239,8 +239,8 @@ def test_lttx_delayed_start_and_stopped_receiver_recover(environment, monkeypatc
         transports.append(tx)
         return tx
 
-    monkeypatch.setattr(web, "lttx_server_reachable", available.is_set)
-    monkeypatch.setattr(web, "txl", make_tx)
+    monkeypatch.setattr(web, "tcp_server_reachable", available.is_set)
+    monkeypatch.setattr(web, "SocketTransport", make_tx)
     store = environment.make_store(["saved.callback"])
     store.start()
     wait_until(lambda: "saved.callback" in environment.hub.receivers)
@@ -275,8 +275,8 @@ def test_lttx_connecting_does_not_block_pipe_recovery_or_shutdown(environment, m
             self.cancelled.set()
 
     tx = ConnectingTx()
-    monkeypatch.setattr(environment.web, "lttx_server_reachable", lambda: True)
-    monkeypatch.setattr(environment.web, "txl", lambda *a, **kw: tx)
+    monkeypatch.setattr(environment.web, "tcp_server_reachable", lambda: True)
+    monkeypatch.setattr(environment.web, "SocketTransport", lambda *a, **kw: tx)
     store = environment.make_store(["saved.callback"])
     environment.hub.available = False
     store.start()

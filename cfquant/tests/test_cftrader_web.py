@@ -74,7 +74,7 @@ def test_external_sdk_batch_is_forwarded_once_and_executed_inside_qmt(routing, m
     outer = []
     def sdk_request(action, params):
         outer.append((action, params))
-        return web.route_external_lttx_request(dict(action=action, params=params))[0]
+        return web.route_application_request(dict(action=action, params=params))[0]
     monkeypatch.setattr(trader, '_trade_request', sdk_request)
     bridge._send_trader_event = lambda *args: None
     try:
@@ -105,7 +105,7 @@ def test_external_sdk_cancel_batch_is_forwarded_once_and_executed_inside_qmt(rou
     outer = []
     def sdk_request(action, params):
         outer.append((action, params))
-        return web.route_external_lttx_request(dict(action=action, params=params))[0]
+        return web.route_application_request(dict(action=action, params=params))[0]
     monkeypatch.setattr(trader, '_trade_request', sdk_request)
     try:
         api = CfQuantTrader(trader)
@@ -130,7 +130,7 @@ def test_qmt_timeout_does_not_fall_back_or_replay(routing, asynchronous):
         raise CfquantTimeout('lost QMT batch response')
     clients.request = timeout
     action = 'cftrader.order_stock_batch' + ('_async' if asynchronous else '')
-    result, meta = web.route_external_lttx_request(dict(action=action, params=payload(asynchronous)))
+    result, meta = web.route_application_request(dict(action=action, params=payload(asynchronous)))
     assert len(calls) == 1
     assert calls[0][1]['mode'] == 'lttx'
     assert result['unknown'] == 2
@@ -188,7 +188,7 @@ def test_independent_market_batches_preserve_input_order_and_seqs(routing, monke
     monkeypatch.setattr(web, 'account_market_route_config', lambda **kwargs: ({'market_routing_enabled': True}, routes))
     action = 'cftrader.order_stock_batch' + ('_async' if asynchronous else '')
     params = payload(asynchronous, ('600000.SH', '600001.SH', '000001.SZ', '000002.SZ', '600002.SH'))
-    result, meta = web.route_external_lttx_request(dict(action=action, params=params))
+    result, meta = web.route_application_request(dict(action=action, params=params))
     assert [call[0] for call in calls] == ['qmt_sh', 'qmt_sz', 'qmt_sh']
     assert [len(call[3]['orders']) for call in calls] == [2, 2, 1]
     assert [row['index'] for row in result['results']] == list(range(5))
@@ -202,7 +202,7 @@ def test_invalid_market_route_is_rejected_before_any_batch(routing, monkeypatch)
     clients, calls = routing
     monkeypatch.setattr(web, 'account_market_route_config', lambda **kwargs: ({}, {'SH': dict(bridge_id='qmt_sh')}))
     with pytest.raises(ValueError, match='No enabled QMT market route'):
-        web.route_external_lttx_request(dict(action='cftrader.order_stock_batch', params=payload()))
+        web.route_application_request(dict(action='cftrader.order_stock_batch', params=payload()))
     assert calls == []
 
 
@@ -219,7 +219,7 @@ def test_independent_market_cancel_batches_preserve_input_order_and_seqs(routing
         dict(order_id='1004', market='SZ'),
         dict(order_id='1005', stock_code='600001.SH'),
     ])
-    result, meta = web.route_external_lttx_request(dict(action=action, params=params))
+    result, meta = web.route_application_request(dict(action=action, params=params))
     assert [call[0] for call in calls] == ['qmt_sh', 'qmt_sz', 'qmt_sh']
     assert [len(call[3]['cancels']) for call in calls] == [2, 2, 1]
     assert [row['index'] for row in result['results']] == list(range(5))
@@ -234,7 +234,7 @@ def test_independent_market_cancel_requires_market_hint(routing, monkeypatch):
     clients, calls = routing
     monkeypatch.setattr(web, 'account_market_route_config', lambda **kwargs: ({}, {'SH': dict(bridge_id='qmt_sh')}))
     with pytest.raises(ValueError, match='include market or stock_code'):
-        web.route_external_lttx_request(dict(action='cftrader.cancel_order_stock_batch',
+        web.route_application_request(dict(action='cftrader.cancel_order_stock_batch',
                                              params=cancel_payload(cancels=['1001'])))
     assert calls == []
 
@@ -256,6 +256,6 @@ def test_market_batch_stop_preserves_completed_and_unsubmitted_segments(routing,
     clients.request = request
     params = payload(codes=('600000.SH', '000001.SZ', '600001.SH'))
     params['stop_on_error'] = True
-    result, _ = web.route_external_lttx_request(dict(action='cftrader.order_stock_batch', params=params))
+    result, _ = web.route_application_request(dict(action='cftrader.order_stock_batch', params=params))
     assert len(calls) == 2
     assert [row['status'] for row in result['results']] == ['submitted', outcome, 'skipped']

@@ -123,9 +123,9 @@ def test_http_routes_authentication_plan_workflow_and_rpc(env, monkeypatch):
         assert post("plan/query", dict(account=ACCOUNT, plan_id=cid))[0] == 400
         assert post("plan/cancel", control)[1]["data"]["cancel_requested"]
         assert post("plan/unknown", control)[0] == 400
-        result, meta = web.route_external_lttx_request(dict(action="cftrader.calculate_position", params=sizing))
+        result, meta = web.route_application_request(dict(action="cftrader.calculate_position", params=sizing))
         assert result["quantity"] == 1900 and meta["route"] == "algorithm_service"
-        result, _ = web.route_external_lttx_request(dict(action="cftrader.query_order_plan", params=control))
+        result, _ = web.route_application_request(dict(action="cftrader.query_order_plan", params=control))
         assert result["algo_id"] == pid
         assert env.broker.sent == []  # Engine scheduler is intentionally not started in this test.
     finally:

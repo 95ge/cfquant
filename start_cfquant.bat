@@ -88,7 +88,7 @@ echo Starting cfquant web dashboard on port %WEB_PORT%...
 echo Logs:
 echo   %WEB_STDOUT%
 echo   %WEB_STDERR%
-echo The web server will start LTtx first, then start PipeHub when the saved mode needs it.
+echo Center A owns TCP distribution, QMT pipes and application workers; the web display is optional.
 call :log "starting web dashboard port=%WEB_PORT%"
 
 call :is_port_open %WEB_PORT%

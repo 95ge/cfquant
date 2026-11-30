@@ -1,164 +1,81 @@
-# 独立桥接中心与 LTtx 频道接入
+# A 的 TCP 接入与运维
 
-本文适用于已同步升级桥接中心、QMT 脚本和 Python SDK 的源码部署。旧发布包需先升级，不能只更新其中一个进程。
+核对日期：2026-11-30。本文维护连接配置、升级顺序、队列与故障语义；组件职责和完整数据流见[运行架构](architecture.md)。
 
-## 数据路径
+A 直接承接 SDK 请求、行情分发和账户事件。LTtx 已从运行链路与安装包移除；升级时必须同时更新 A、QMT 桥接和 Python SDK，旧 LTtx 客户端不能连接新协议端口。
 
-```text
-大 QMT 内部全推 → ctypes / 命名管道 → 独立桥接中心 A
-                                            ↓ txl.push
-                                   LTtx：all_gp_hq
-                                    ├─ SDK 行情订阅
-                                    ├─ 原生 tx.py 客户端
-                                    └─ A 的展示订阅 → 浏览器
+```mermaid
+flowchart LR
+  Q[QMT] -->|独立行情管道| A[A 内置 TCP 分发]
+  Q <-->|交易与查询管道| A
+  A <-->|独立 TCP 连接| S[Python SDK]
+  A <-->|内部 TCP| W[A 管理的业务工作进程]
+  W --> G[算法与条件任务]
+  W <-->|HTTP / WebSocket| B[浏览器]
+  A -->|订阅需求与续租| Q
 ```
 
-A 负责核心收发与后台业务。收发进程承载 PipeHub、QMT 路由和 LTtx 分发，独立业务工作进程负责算法/条件任务、账号配置、QMT 自动登录与恢复、监控通知、更新和清理。A 管理该工作进程的启动、退出和异常恢复。Web 只提供可选展示，页面操作调用 A 的 API；SDK 不经过 Web。当前源码支持此结构，0.2.83 发布包尚不包含这次职责迁移。
+A 的业务进程负责算法/条件任务、账号配置、QMT 自动登录与恢复、监控通知、更新及清理。收发进程管理其启动、退出和异常恢复；网页是可选展示入口。关闭浏览器不停止后台任务，停止 A 会结束业务进程，不主动退出 QMT。
 
-QMT 保留一份内部全推订阅。每个收到的原生批次交给 A，再由 A 使用 `txl.push('quote', payload, 'all_gp_hq')` 发布。增加 SDK 或浏览器消费者只增加 LTtx 订阅，不再发起新的全推订阅 RPC。没有消费者时也走同一发布入口。
+## 依赖、启动与升级
 
-默认内部范围为 SH、SZ、BJ。客户端的证券列表用于本地筛选，不会扩大源端范围；其他市场需要源端已提供相应行情。多个 QMT 在线时，公共频道只接受配置的数据提供者。可用 `CFQUANT_QUOTE_BRIDGE_ID` 在 A 上显式指定来源桥接 ID。
+新传输使用 Python 标准库 `socket`、`asyncio` 和 `threading`，没有增加运行时依赖，不会在连接时自动执行 pip 安装。不再提供 `cfquant.tx`、独立 `tx.py` 或 `cfquant[zmq]`。
 
-## SDK 使用
+SDK 使用 `CenterRpcClient` / `SocketRpcClient` 和 `tcp_transport.py` 直连 A，不导入或回退到 LTtx。旧 `LTtxRpcClient`、`WebLttxRpcClient` 类名已移除；常规 `xtdata`、`xttrader` 调用无需改成新的 API。
 
-原有 API 保持不变：
+```powershell
+python -m pip install -r requirements.txt
+python -m pip install --editable . --no-deps
+cfquant center --socket-host 127.0.0.1 --socket-port 2049 --no-web
+```
+
+`--no-web` 关闭页面展示，业务与管理 API 继续运行。旧的 `cfquant serve`、`cfquant_web_server.py` 和批处理入口继续启动 A，无需另外部署分发服务。
+
+环境变量以 `CFQUANT_SOCKET_HOST`、`CFQUANT_SOCKET_PORT`、`CFQUANT_SOCKET_TOKEN` 为准，未设置时兼容对应的 `CFQUANT_LTTX_*`。旧 `--lttx-host/--lttx-port` 是新参数的别名。默认 token 仍为字符串 `LTtx`，仅用于配置兼容；自定义 token 必须在 A、SDK 和 TCP 模式 QMT 中一致。
+
+管理 SDK 使用 `RuntimeManager(socket_port=2049)`。旧 `lttx_port` 参数及历史账户绑定中的 `mode="lttx"` 只作为配置迁移入口，实际均使用新 TCP 实现。旧配置名称和默认 token 不代表安装包包含 LTtx。
+
+远程部署可用 `CFQUANT_SOCKET_BIND_HOST` 指定 A 的监听地址，SDK 的 host 必须是可连接的服务地址。TCP token 认证不提供链路加密，应在受信任网络或已有的加密隧道内使用。多个实例须分别配置 TCP 端点、命名管道和状态目录。
+
+升级顺序：
+
+1. 在维护窗口停止旧 A 和旧 LTtx，确认原 TCP 端口已释放。
+2. 更新源码或安装包及依赖，重新部署所用 QMT 策略入口；极致模式须同步更新主、SH、SZ 自包含脚本。
+3. 启动 A，重载 QMT 桥接并重启 SDK 策略进程。刷新网页不会替换旧运行时。
+4. 核对只读查询、账户回调及行情订阅，验证零消费者时停止外送、算法任务取得订阅后恢复外送、最后退订后停止。
+
+## 请求与分发
 
 ```python
 from cfquant import configure, xtdata
 
-configure(host='127.0.0.1', port=2049, token='LTtx', transport='center')
-
-def on_quote(quotes):
-    # quotes 仍是 {证券代码: 行情字典}，不混入诊断元数据。
-    process_quotes(quotes)
-
-subscription_id = xtdata.subscribe_whole_quote(['SH', 'SZ'], callback=on_quote)
-try:
-    xtdata.run()
-finally:
-    xtdata.unsubscribe_quote(subscription_id)
+configure(host='127.0.0.1', port=2049, transport='tcp')
+tick = xtdata.get_full_tick(['000001.SZ'])
+subscription_id = xtdata.subscribe_whole_quote(['SH', 'SZ'], callback=print)
+# 在业务结束时取消订阅：
+xtdata.unsubscribe_quote(subscription_id)
 ```
 
-示例中的 `process_quotes` 替换为业务处理函数。当前源码中，`transport='auto'` 与 `'center'` 均固定使用 A 的 `cfquant.center.request`。旧的 `web` / `web_lttx` 等配置也兼容映射到 A。A 不可用时请求报错或超时，不会改道 Web 或直连 PipeHub；启动顺序和登记过期不会改变已有 SDK 客户端的入口。0.2.82/0.2.83 发布包仍保留旧回退逻辑，使用这些版本时请在创建客户端前显式配置 `transport='center'`。
+`auto`、`center`、`tcp`、`socket` 都进入 A 的 `cfquant.center.request`，旧 `web` / `web_lttx` 配置也映射到 A。`get_full_tick` 仍查询 QMT，不要求先订阅全推，不替换为未经验证的缓存。
 
-全推订阅本身始终直接连接 LTtx 的 `all_gp_hq`，不经过 RPC 客户端的通用回调分发器。每个订阅拥有独立连接、LTtx 接收内存队列和处理线程。多个订阅并行，同一个订阅按接收顺序串行执行回调，避免批次乱序。取消一个订阅只关闭它自己的接收端；`configure()`、`close_client()` 和程序退出也会释放本进程的行情订阅。
+交易回包、普通行情查询、大型历史查询/下载以及全推订阅使用独立 SDK 连接。QMT 命名管道增加独立的 `qmt_quote` 上行连接，大包不再排在交易回包之前。核心查询、交易、控制探测及业务任务使用独立执行队列，交易按账户保持必要顺序；原生 QMT API 仍遵守其线程约束，拆分网络不能保证所有原生调用都能并行。
 
-## 直接使用 tx.py
+`XtQuantTrader.subscribe(account)` 订阅 A 的账户事件频道。频道由桥接 ID、账号及账号类型生成，同账户多个 SDK 共用一份上游注册；一个 SDK 退订不会注销其他接收者的注册。事件只编码一次再分发，频道内保持顺序。频道标识用于路由，不代替账户访问权限。
 
-复制独立 `tx.py` 的程序可用 `from tx import txl`；安装 SDK 的程序可用下面的导入：
+## 全推需求、断线与积压
 
-```python
-import json
-from cfquant.tx import txl
+QMT 保留一份内部全推订阅用于本地工作唤醒。只有存在 SDK、网页或 A 中算法/条件任务等消费者时，才复制、编码并上送批次。增加接收者不会增加原生全推订阅。A 按配置的数据提供者分发 `all_gp_hq`，`CFQUANT_QUOTE_BRIDGE_ID` 可显式指定来源；接收者的证券列表仅用于本地筛选。
 
-tx = txl('127.0.0.1', 2049, 'LTtx', show=False)
-try:
-    tx.start_txg('all_gp_hq')
-    while True:
-        key, raw = tx.Q.get().split('|', 1)
-        if key != 'quote' or not raw.startswith('cfquant:'):
-            continue
-        event = json.loads(raw[len('cfquant:'):])
-        batch = event['data']
-        quotes = batch['quotes']
-        print(batch['sequence'], len(quotes))
-finally:
-    tx.close()
-```
+A 周期续租，失联后租约过期停止外送，重连后重新下发需求。每个原始批次独立、有序地转发，不用最后一包覆盖包含不同股票的批次。分发端只解析路由元数据，不重复解码行情正文。
 
-外层是 CFQuant 事件协议，事件名为 `all_gp_hq`。批次使用 `schema='cfquant.quote_latency.v1'`，包含 `quotes`、`bridge_id`、`generation`、`sequence`、`qmt_callback_at_ms` 和 `qmt_push_at_ms`。`sequence` 在同一次桥接运行内递增；程序重启后结合 `generation` 区分。普通 QMT 行情直接编码为 JSON；如果业务使用协议扩展值，应使用 `cfquant.protocol.decode_value` 或标准 SDK 解码。
+TCP 支持跨多次收发的变长帧，正文上限为 128 MiB，元数据上限 16 KiB。发送、接收及跨线程入口都有字节预算，每个连接最多排队 4096 帧；默认 TCP 积压年龄预算为 10 秒。QMT 管道沿用 `CFQUANT_PIPE_SEND_TIMEOUT`。超限会关闭受影响连接并记录错误，不提供无限积压或磁盘行情缓存。成功入队不代表所有接收者已处理。
 
-`push` 返回成功表示提交到 LTtx 发送队列，不能当作所有订阅者处理成功的确认。
+连接丢失不会自动重放下单或撤单。账户回调沿用 SDK 订阅恢复流程；全推消费者应观察状态、错误及批次序号，断线后重新订阅并核对业务状态。断线期间不补发行情或交易事件，已执行但回包丢失的交易须查询核对。
 
-## 请求与交易事件
+## 状态与运维
 
-- SDK 请求通过 `cfquant.center.request` 进入 A，由 A 根据资金账号、账号类型、桥接 ID 和市场配置路由到 QMT；响应进入请求方的专属频道。
-- `XtQuantTrader.subscribe(account)` 自动订阅对应账号事件频道，并通过 A 维护共享的原生账号注册。同账号多个 SDK 使用同一上游注册身份；一个 SDK 取消订阅不会退掉其他消费者的注册。
-- 账号事件频道为 `cfquant.account.<身份摘要>`，身份由桥接 ID、资金账号和账号类型组成。委托、成交、错误、账户状态在同一有序流中以 `event` 区分，SDK 保持原有回调 API。
-- Web 的默认交易事件监听也通过 LTtx；A 同时转发桥接实例的 callback 频道，供管理界面接收账户状态和运行事件。
-- 多市场批量请求由 A 按已配置的市场桥接拆分。结果不确定的下单或撤单不会自动重发。
+`GET /api/pipe-hub` 的 `status.center` 包含 TCP 连接与频道订阅数、`quote_consumers`、执行器及业务服务状态。`GET /api/tcp` 返回 A 的 TCP 状态；旧 `/api/lttx` 暂保留为只读状态兼容入口，返回 `transport='tcp'`。旧 `/api/lttx/start`、`/api/lttx/stop` 已删除，不再独立启停消息服务。QMT 发送遥测分别列出普通发送队列与 `quotes` 队列。
 
-账号事件频道名用于路由，不代替 LTtx 接入权限。断线期间没有持久事件重放，恢复后应通过查询核对委托与成交。算法交易、条件单管理和通知同样通过 SDK 的 A 入口，由 A 调用独立业务工作进程。内部业务频道有额外认证，直接订阅频道不授予管理权限。
+业务日志位于 `log/center/services.log`。配置、任务恢复及订阅意图仍持久保存。行情分发不写磁盘；Web 历史展示是独立的有界内存缓存，`CFQUANT_WEB_QUOTE_HISTORY_BYTES` 默认 64 MiB，历史淘汰不表示实时流丢包。HTTP 并发上限由 `CFQUANT_HTTP_WORKERS` 控制，默认 64；慢 HTTP 连接不占用 TCP 请求执行器。
 
-## 独立启动与展示开关
-
-```powershell
-# A + 可选网页展示；旧的 cfquant serve/start_cfquant.bat 入口保持兼容。
-cfquant center
-
-# 不提供页面，核心服务、LTtx 接入和管理 API 继续运行。
-cfquant center --no-web
-```
-
-`cfquant_web_server.py` 保留为兼容启动入口，实际启动 A。业务实现位于 `cfquant/runtime_services.py`，生命周期由 A 管理；`cfquant/web_view.py` 负责静态页面响应。无页面模式不要求安装或加载页面资源。管理 API 保留原有认证、账号权限和端口配置。
-
-页面监听配置重载只替换 HTTP 监听器，不停止算法任务、QMT 守护或清理任务。管理接口的服务重启和项目更新后的重启都会重新加载 A 及其业务工作进程，确保收发进程也使用新代码。日常管理重启保留 QMT 和 LTtx；完整项目更新会重启能核实归属到当前运行目录的 LTtx，QMT 按更新流程完成部署和恢复。停止中心服务不会主动退出 QMT。工作进程异常恢复会保留 QMT 进程，任务恢复沿用原有委托核对机制，不自动重放下单/撤单请求。
-
-启动参数中的 LTtx 地址、端口、QMT 命名管道和运行目录会同步给 A 与业务进程；相对路径在切换工作目录前转为绝对路径。多个实例须分别使用不同的 LTtx 端点和 QMT 命名管道，单独改 LTtx 端口不会解除命名管道冲突。启动被拒绝的实例不会覆盖正常实例的状态文件。
-
-页面监听地址修改成功后，业务进程的异常恢复继续使用新地址。记录绑定到 A 的 PID 和创建时间，下一次完整启动不会误用旧进程记录。A 退出时业务进程会结束；若业务进程仍阻塞在启动或关闭阶段，父进程监测最多等待约 5 秒后强制退出它，QMT 不因此被关闭。
-
-业务就绪状态同时检查 A 和业务进程各自的 LTtx 连接与频道状态。SDK 账号频道建立期间允许关闭操作取消连接；并发订阅同一账号复用频道消费线程。
-
-## 并发与积压观察
-
-核心查询、交易、控制探测以及业务任务各用独立的有界执行队列。交易与任务按账号维护必要的顺序；不同账号可以并行。默认核心查询 8 个工作线程、交易 8 个、控制探测 2 个；算法服务 6 个、通知 4 个，业务工作进程内也分开处理算法和通知。队列满时立即报错，排队超时的请求在执行前拒绝，防止调用方超时后又执行尚未开始的写操作。已开始执行的交易不会因客户端超时而自动撤销。
-
-HTTP 使用独立连接处理上限，默认 64，可通过 `CFQUANT_HTTP_WORKERS` 调整。慢页面连接不会占用 A 的 LTtx 请求执行器。全推仍沿用独立的 LTtx 内存消费队列；这些队列的内存边界见下节，不应与有界 RPC 队列混淆。
-
-- `GET /api/pipe-hub` 的中心状态包含 `requests`、`trade_requests`、`control_requests`、`service_requests` 和业务工作进程 `services` 状态。
-- `GET /api/lttx` 的 `application_queues` 包含工作进程连接状态，以及算法、通知和控制队列。
-- 执行器指标包括排队数、执行中数量、最旧等待时间、最长执行中耗时、最近排队/执行耗时、完成数与拒绝数。
-- A 的业务日志位于 `log/center/services.log`，按日期或大小滚动，并由 A 的维护任务按保留规则清理。
-
-账号配置与算法任务恢复状态仍需持久保存；全推行情分发不因此改为落盘缓冲。
-
-## 内存、历史展示与监控
-
-新的全推接收和分发链路不创建回调缓冲临时文件。Web 的行情历史展示缓存也改为纯内存，按批次数和字节上限淘汰最旧记录；淘汰历史记录不会取消实时频道发布。`CFQUANT_WEB_QUOTE_HISTORY_BYTES` 控制展示缓存容量，默认 64 MiB。超过该容量的单个展示记录不会留存。
-
-SDK 队列沿用 LTtx 的内存排队方式，不合并原始批次，也不通过扩大磁盘缓存掩盖消费不足。当前行情队列没有硬性内存上限：长期消费不足仍会增长内存，需要根据监控调整消费者吞吐或拆分独立订阅。纯内存不等于无限容量，也不提供持久历史回放。关闭订阅会清空其未执行队列；已经进入用户函数的回调无法强制中止。
-
-Web 的 `GET /api/lttx` 增加 `whole_quote_queues`，包括：
-
-| 字段 | 含义 |
-| --- | --- |
-| `queued_callbacks` | 当前队列内待处理消息数，不含正在执行的回调 |
-| `estimated_memory_bytes` | 排队原始消息对象的估算字节数，不是进程总内存 |
-| `oldest_age_ms` | 队列中最旧消息已等待的时间 |
-| `last_queue_ms` | 最近取出的消息在队列中的等待时间 |
-| `last_callback_ms` | 最近一次成功回调执行时间 |
-| `received_messages` / `processed` | 接收队列入队数量 / 成功执行回调数量 |
-| `failures` / `error` | 消费异常次数 / 最近异常 |
-| `spooled_bytes` | 此频道队列固定为 0 |
-
-PipeHub 状态中的 `center` 提供 LTtx 连接状态、已提交全推批次数、最近全推时间、发送队列数量、发布失败次数和请求队列状态。Web 历史状态提供 `evicted_batches`，其 `disk_bytes`、`disk_live_bytes` 固定为 0。
-
-日志、配置、订阅意图数据库与行情缓冲是不同用途。本次没有移除通用 RPC 对其他事件的兼容缓冲；旧 SDK、显式直连旧桥接入口也不自动获得新全推路径，需要同步升级。
-
-## 启动与升级
-
-原有启动脚本现在启动 A，由 A 的业务工作进程按需启动 LTtx。关闭浏览器不会停止后台任务；停止 A 则停止其业务工作进程，保留 QMT。需要自行管理 LTtx 时，可以先启动 LTtx，再在保存配置的运行目录启动 A：
-
-```powershell
-python -m LTtx.tx.LTtx_server
-```
-
-在另一个终端启动 A：
-
-```powershell
-cfquant-pipe-hub --home D:\cfquant-data
-```
-
-A 默认读取 `runtime/config/cfquant_web_config.json`，`--home` 会选择对应状态目录；自定义路径可用 `CFQUANT_WEB_CONFIG_FILE` 指定。LTtx 与 A、SDK 必须使用一致的 `CFQUANT_LTTX_HOST`、`CFQUANT_LTTX_PORT`、`CFQUANT_LTTX_TOKEN`。也可用 `python -m cfquant_pipe_hub` 启动 A。
-
-一次升级需要同步完成：
-
-1. 保存账号和数据提供者配置，在维护窗口更新源代码/安装包。
-2. 更新 QMT 托管策略包或自包含脚本，包含主 `CFQUANT_LITE.py` 及使用中的 SH/SZ 入口；重载对应桥接运行时。
-3. 重启 A 加载新频道发布代码，再重启 Web 和使用 SDK 的 Python 程序。仅重启 Web 不会替换仍在运行的旧 A。
-4. 用不启动 Web 的 SDK 或 tx.py 订阅验证行情，再核对 `center.quote_batches`、本地队列年龄和交易查询/回调。
-
-同一 LTtx 请求频道只部署一个活动 A。程序在同一 Windows 会话、同一配置端点下拒绝重复 A；这不是跨机器或跨会话的分布式锁，部署时仍需保持单实例。
-
-离线回归使用独立端口的真实 LTtx 和模拟 QMT 命名管道，覆盖多消费者、纯 tx.py 接入、行情/交易隔离和共享账号事件。实际 QMT 全天吞吐、断线恢复及不同券商运行时仍需在目标环境进行持续验收。
+端到端延迟仍受 QMT 原生调用、Python 编码/GIL、系统调度和网络影响。离线模拟验证不能代替券商终端在开盘负载下的持续验收。

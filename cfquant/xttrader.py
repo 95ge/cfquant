@@ -586,7 +586,7 @@ class XtQuantTrader(object):
         return request("xttrader.subscribe", {"account": dict(payload), "subscription_renewal": True})
 
     def _recover_subscriptions(self, stop):
-        # QMT/Web can restart without disconnecting the user's Hub/LTtx socket.
+        # QMT/Web can restart without disconnecting the user's Hub/TCP socket.
         # Check both callback registrations, not just a transport ping.
         # This never retries orders/cancels or replays historical events.
         while not stop.wait(self._subscription_interval):
@@ -664,7 +664,7 @@ class XtQuantTrader(object):
         if worker is None or worker is threading.current_thread():
             return
         self._subscription_stop.set()
-        # LTtx can be retrying its connection handshake. Interrupt that work
+        # TCP can be waiting for its connection handshake. Interrupt that work
         # before waiting, without taking the lock held by the renewal RPC.
         while worker.is_alive():
             client = self._subscription_client
@@ -1323,7 +1323,12 @@ class XtQuantTrader(object):
             return client
 
     def _trade_request(self, action, params=None, timeout=None):
-        params = params or {}
+        params = dict(params or {})
+        # No-argument queries still belong to this trader's bound account.
+        # A otherwise selects its global default after receiving the request.
+        if self.account is not None and not any(params.get(key) for key in (
+                "account", "account_id", "account_key", "bridge_id")):
+            params["account"] = _account_payload(self.account)
         bridge_id = _bridge_id_from_params(params) or self.bridge_id
         self._register_trader_events(bridge_id)
         return self._get_client(bridge_id).request(action, params, timeout=timeout)

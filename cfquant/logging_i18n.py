@@ -130,8 +130,8 @@ _TRANSLATIONS = [
     (r"^tx trade bridge context ready$", "交易桥 ContextInfo 已就绪"),
     (r"^tx trade bridge stopped$", "交易桥已停止"),
     (
-        r"^tx trade bridge started LTtx=(?P<endpoint>[^ ]+) request_channel=(?P<channel>.+)$",
-        "交易桥已启动 LTtx={endpoint} 请求通道={channel}",
+        r"^tx trade bridge started (?:LTtx|TCP)=(?P<endpoint>[^ ]+) request_channel=(?P<channel>.+)$",
+        "交易桥已启动 TCP={endpoint} 请求通道={channel}",
     ),
     (
         r"^tx trade response_ready action=(?P<action>[^ ]+) id=(?P<id>.+)$",
@@ -182,8 +182,8 @@ _TRANSLATIONS = [
         "账号回调已取消订阅 账号={account} 客户端={client_id}",
     ),
     (
-        r"^normal bridge started LTtx=(?P<endpoint>[^ ]+) request_channel=(?P<channel>.+)$",
-        "普通桥已启动 LTtx={endpoint} 请求通道={channel}",
+        r"^normal bridge started (?:LTtx|TCP)=(?P<endpoint>[^ ]+) request_channel=(?P<channel>.+)$",
+        "普通桥已启动 TCP={endpoint} 请求通道={channel}",
     ),
     (r"^normal bridge worker is released by quote/timer/handlebar callbacks$", "普通桥 worker 由行情/定时器/handlebar 回调唤醒"),
     (r"^normal bridge context ready$", "普通桥 ContextInfo 已就绪"),

@@ -293,7 +293,7 @@ def client_connection_info(trader):
             "pipe_name": getattr(client, "pipe_name", ""),
             "connect_timeout_ms": getattr(client, "connect_timeout_ms", ""),
         })
-    elif class_name == "WebLttxRpcClient":
+    elif class_name == "ChannelRpcClient":
         info.update({
             "transport_name": "Web LTtx route",
             "lttx_host": getattr(client, "host", ""),

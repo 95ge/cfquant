@@ -1,4 +1,4 @@
-"""Center contracts and actual LTtx fan-out, without Web or a trading terminal."""
+"""Center contracts and actual TCP fan-out, without Web or a trading terminal."""
 import json
 import os
 from pathlib import Path
@@ -45,7 +45,7 @@ def test_whole_quote_numpy_id_unsubscribes_locally(monkeypatch, numeric_type):
 def test_sdk_single_quote_initializes_center_store_and_unsubscribes(tmp_path, monkeypatch, subscribe):
     from cfquant import xtdata
     from cfquant.center_client import CenterRpcClient
-    from cfquant.client import CfquantError, LTtxRpcClient
+    from cfquant.client import CfquantError, SocketRpcClient
     from cfquant.tests.test_subscription_persistence import Adapter
 
     runtime = tmp_path / '中文 runtime'
@@ -69,7 +69,7 @@ def test_sdk_single_quote_initializes_center_store_and_unsubscribes(tmp_path, mo
             raise CfquantError(reply['error']['message'])
         return reply['result']
 
-    monkeypatch.setattr(LTtxRpcClient, 'request', request)
+    monkeypatch.setattr(SocketRpcClient, 'request', request)
     client = CenterRpcClient(registry={'center_request_channel': 'test-center'}, timeout=3)
     monkeypatch.setattr(xtdata, 'get_client', lambda: client)
     try:
@@ -135,14 +135,14 @@ def test_account_control_uses_native_callback_owner(tmp_path, mode, action):
 
 def test_sdk_probe_uses_callback_owner_with_older_center(monkeypatch):
     from cfquant.center_client import CenterRpcClient
-    from cfquant.client import WebLttxRpcClient
+    from cfquant.client import ChannelRpcClient
     calls = []
     def request(self, action, params=None, **kwargs):
         calls.append((action, params))
         if action == 'cfquant.center.route':
             return dict(mode='lite', request_channel='cfquant.b.trade.request', event_channel='account-test')
         return dict(subscribed=params['_center_request_channel'] == 'normal')
-    monkeypatch.setattr(WebLttxRpcClient, 'request', request)
+    monkeypatch.setattr(ChannelRpcClient, 'request', request)
     client = CenterRpcClient(request_channel='cfquant.b.trade.request')
     try:
         assert client.request('cfquant.account_subscription_status', {'account_id': 'TEST'}) == {'subscribed': True}
@@ -188,8 +188,8 @@ def test_web_default_callback_listener_uses_only_lttx(monkeypatch):
     from cfquant import runtime_services as web
     from cfquant.tests.test_callback_recovery import MemoryTx
     tx = MemoryTx()
-    monkeypatch.setattr(web, 'lttx_server_reachable', lambda: True)
-    monkeypatch.setattr(web, 'txl', lambda *a, **kw: tx)
+    monkeypatch.setattr(web, 'tcp_server_reachable', lambda: True)
+    monkeypatch.setattr(web, 'SocketTransport', lambda *a, **kw: tx)
     store = web.CallbackEventStore(['cfquant.test.callback.event'], retry_interval=.02)
     monkeypatch.setattr(store, '_start_pipe_clients', lambda *a: pytest.fail('Web connected directly to QMT pipe'))
     rows = []
@@ -277,7 +277,7 @@ def test_sdk_routes_to_center_without_registry_or_web_fallback(monkeypatch, tran
     from cfquant.center_client import CenterRpcClient
     # Missing, stale or concurrently changing registries must not change the
     # SDK's request destination while services are starting/reconnecting.
-    monkeypatch.setattr(client, 'load_lttx_registry', lambda *a, **kw: pytest.fail('SDK consulted a legacy registry'))
+    monkeypatch.setattr(client, 'load_tcp_registry', lambda *a, **kw: pytest.fail('SDK consulted a legacy registry'))
     rpc = client.create_rpc_client(transport=transport)
     assert isinstance(rpc, CenterRpcClient)
     assert rpc.request_channel == 'cfquant.center.request'
@@ -287,13 +287,13 @@ def test_sdk_routes_to_center_without_registry_or_web_fallback(monkeypatch, tran
 def test_pipe_transport_remains_explicit_diagnostic_option(monkeypatch):
     from cfquant import client
     from cfquant.pipe_client import PipeRpcClient
-    monkeypatch.setattr(client, 'load_lttx_registry', lambda *a, **kw: pytest.fail('unexpected discovery'))
+    monkeypatch.setattr(client, 'load_tcp_registry', lambda *a, **kw: pytest.fail('unexpected discovery'))
     rpc = client.create_rpc_client(transport='ctypes')
     assert isinstance(rpc, PipeRpcClient)
     rpc.close()
 
 
-def test_legacy_qmt_starts_quote_publisher_without_external_subscription():
+def test_qmt_keeps_local_callback_but_publishes_only_on_demand():
     from cfquant.qmt_bridge import CfquantQmtBridge
     native, sent = [], []
     def subscribe(codes, callback):
@@ -302,10 +302,14 @@ def test_legacy_qmt_starts_quote_publisher_without_external_subscription():
     bridge = CfquantQmtBridge(SimpleNamespace(subscribe_whole_quote=subscribe), show=False)
     bridge.bridge_id = 'legacy-source'
     bridge._log = lambda *args: None
-    bridge.tx = SimpleNamespace(push=lambda *args: sent.append(args))
+    demand = [False]
+    bridge.tx = SimpleNamespace(push=lambda *args: sent.append(args), quote_demand_active=lambda: demand[0])
     try:
         bridge.poll()
         assert len(native) == 1
+        native[0][1]({'000001.SZ': {'lastPrice': 1}})
+        assert sent == []
+        demand[0] = True
         native[0][1]({'000001.SZ': {'lastPrice': 1}})
         assert sent[0][2] == 'cfquant.center.quotes'
         assert loads_message(sent[0][1])['data']['bridge_id'] == 'legacy-source'
@@ -317,7 +321,7 @@ def test_legacy_qmt_starts_quote_publisher_without_external_subscription():
 
 @pytest.fixture
 def broker(tmp_path, monkeypatch):
-    # A real isolated LTtx broker, never the user's service or accounts.
+    # Reserve an isolated endpoint configuration. A itself owns the listener.
     with socket.socket() as probe:
         probe.bind(('127.0.0.1', 0))
         port = probe.getsockname()[1]
@@ -325,23 +329,7 @@ def broker(tmp_path, monkeypatch):
     monkeypatch.setitem(_config, 'port', port)
     monkeypatch.setitem(_config, 'host', '127.0.0.1')
     monkeypatch.setitem(_config, 'token', 'LTtx')
-    monkeypatch.setenv('CFQUANT_TX_LOG_DIR', str(tmp_path / 'logs'))
-    env = dict(os.environ, CFQUANT_LTTX_PORT=str(port), CFQUANT_LTTX_BACKGROUND='1',
-               CFQUANT_HOME=str(tmp_path), CFQUANT_LTTX_RUNTIME_DIR=str(tmp_path / 'runtime'))
-    entry = Path(__file__).resolve().parents[2] / 'LTtx/tx/LTtx_server.py'
-    process = subprocess.Popen([sys.executable, '-B', str(entry)], env=env, cwd=tmp_path,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                               creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-    def ready():
-        with socket.socket() as sock:
-            sock.settimeout(.1)
-            return sock.connect_ex(('127.0.0.1', port)) == 0
-    try:
-        eventually(ready, 15)
-        yield port
-    finally:
-        process.terminate()
-        process.wait(timeout=5)
+    yield port
 
 
 @pytest.mark.skipif(os.name != 'nt', reason='Windows named pipes')
@@ -349,7 +337,7 @@ def test_real_pipe_center_lttx_fanout_requests_and_trade(broker, tmp_path, monke
     from cfquant.pipe_hub import CfquantPipeHub
     from cfquant.pipe_transport import PipeTxClient
     from cfquant.center_client import CenterRpcClient
-    from cfquant.client import _load_txl
+    from cfquant.client import _transport_factory
     monkeypatch.setenv('CFQUANT_RUNTIME_DIR', str(tmp_path))
     pipe = r'\\.\pipe\cfquant-center-test-' + uuid.uuid4().hex
     hub = CfquantPipeHub(pipe_name=pipe, show=False)
@@ -365,13 +353,13 @@ def test_real_pipe_center_lttx_fanout_requests_and_trade(broker, tmp_path, monke
     client2 = create_rpc_client(transport='web_lttx', client_id='fixture-two')
     assert type(client1) is type(client2) is CenterRpcClient
     quotes1, quotes2, events1, events2, registrations = [], [], [], [], set()
-    raw_tx = _load_txl()('127.0.0.1', broker, 'LTtx', show=False)
+    raw_tx = _transport_factory()('127.0.0.1', broker, 'LTtx', show=False)
     sub1 = sub2 = None
     try:
         qmt.start()
         eventually(lambda: hub.center is not None and hub.center.tx is not None)
-        # Probe through LTtx; no Web module/process participates.
-        eventually(lambda: bool(hub.center.tx.txg))
+        # Probe through TCP; no Web module/process participates.
+        eventually(lambda: bool(hub.center.tx.running))
         assert hub.center.status()['connected']
         def respond():
             while not stop.is_set():
@@ -395,6 +383,7 @@ def test_real_pipe_center_lttx_fanout_requests_and_trade(broker, tmp_path, monke
         sub2 = ChannelSubscription(quotes2.append).start()
         assert sub1.status()['connected'] and sub2.status()['connected']
         raw_tx.start_txg('all_gp_hq')
+        eventually(qmt.quote_demand_active)
         for n in range(10):
             qmt.push('event', batch(n), 'all_gp_hq')
         channel = next(iter(registrations))

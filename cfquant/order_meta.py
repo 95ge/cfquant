@@ -4,7 +4,7 @@
 The advanced trading path may place orders from a low-latency QMT while order
 callbacks arrive in a normal bridge QMT. Some QMT callback objects omit
 strategy_name/order_remark for orders placed by a different QMT process. This
-module keeps the custom userOrderId metadata in memory and LTtx only; it does
+module keeps the custom userOrderId metadata in memory and A metadata only; it does
 not use local files.
 """
 
