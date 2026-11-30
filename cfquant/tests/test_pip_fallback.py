@@ -18,6 +18,13 @@ def clean_indexes(monkeypatch):
         monkeypatch.delenv(name, raising=False)
 
 
+@pytest.fixture(autouse=True)
+def compatible_pip_for_source_tests(monkeypatch, request):
+    if not request.node.name.startswith('test_real_'):
+        monkeypatch.setattr(install, '_probe_pip_version', lambda *a, **kw:
+                            {'ok': True, 'compatible': True, 'version': '25.0.1'})
+
+
 def test_network_failure_switches_once_and_stops_on_success(monkeypatch, tmp_path):
     calls = []
     def run(command, **kwargs):
@@ -45,7 +52,8 @@ def test_timeout_switches_source_and_retains_diagnostics(monkeypatch, tmp_path):
     assert 'connection stalled' in result['output']
 
 
-@pytest.mark.parametrize('message', ['ERROR: Failed building wheel for broken', 'PermissionError: access denied'])
+@pytest.mark.parametrize('message', ['ERROR: Failed building wheel for broken', 'PermissionError: access denied',
+                                   "UnicodeDecodeError: 'gbk' codec can't decode byte 0x95"])
 def test_local_errors_do_not_retry_other_indexes(monkeypatch, tmp_path, message):
     calls = []
     def run(command, **kwargs):

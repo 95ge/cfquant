@@ -9,6 +9,13 @@ from cfquant import _editable_install
 from cfquant import cli
 
 
+@pytest.fixture(autouse=True)
+def compatible_pip_for_launcher_unit_tests(monkeypatch):
+    # Toolchain repair has dedicated subprocess/integration coverage.
+    monkeypatch.setattr(_editable_install, "_probe_pip_version", lambda *a, **kw:
+                        {"ok": True, "compatible": True, "version": "25.0.1"})
+
+
 def test_pip_environment_preserves_parent_settings(monkeypatch):
     monkeypatch.setenv("PYTHONUTF8", "1")
     monkeypatch.setenv("PYTHONPATH", "inherited-source")

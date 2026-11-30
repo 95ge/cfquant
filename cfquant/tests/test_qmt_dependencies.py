@@ -47,6 +47,8 @@ FRIDA_VERSION = '17.16.4'
 @pytest.mark.parametrize("pip_exit", [0, 1])
 def test_launcher_repairs_frida_when_project_version_already_matches(monkeypatch, tmp_path, pip_exit):
     from cfquant import _editable_install as installer
+    monkeypatch.setattr(installer, "_probe_pip_version", lambda *a, **kw:
+                        {"ok": True, "compatible": True, "version": "25.0.1"})
     (tmp_path / "pyproject.toml").write_text('[project]\nversion="0.2.59"', encoding="utf-8")
     monkeypatch.setattr(installer, "installed_package_version", lambda *a: "0.2.59")
     monkeypatch.setattr(installer, "report_startup_dependencies", lambda *a: {

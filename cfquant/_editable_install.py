@@ -27,6 +27,9 @@ else:
 
 PACKAGE_NAME = "cfquant"
 TOMLI_REQUIREMENT = "tomli>=1.1.0"
+MIN_PIP_VERSION = (21, 3)
+# pip 25.1 dropped Python 3.8. Only repair old installers; leave newer ones alone.
+PIP_BOOTSTRAP_REQUIREMENT = "pip>=21.3,<25.1"
 
 
 def _hidden_subprocess_kwargs():
@@ -268,7 +271,7 @@ def _run_pip_attempt(
         }
 
 
-def _run_pip_command(command, project_root, timeout=180.0, output_limit=6000, subprocess_kwargs=None):
+def _run_pip_with_sources(command, project_root, timeout=180.0, output_limit=6000, subprocess_kwargs=None):
     """Retry index/network failures sequentially, preserving build errors and exit status."""
     commands = _pip_install_commands(command)
     attempts, outputs = [], []
@@ -285,6 +288,91 @@ def _run_pip_command(command, project_root, timeout=180.0, output_limit=6000, su
             break
     result["attempts"] = attempts
     result["output"] = _output_tail("\n\n".join(outputs), output_limit)
+    return result
+
+
+def _probe_pip_version(python_exe, timeout=30.0, subprocess_kwargs=None):
+    result = _run_pip_attempt(
+        [python_exe, "-c", "import pip; print(pip.__version__)"],
+        neutral_check_cwd(), timeout=min(float(timeout), 30.0),
+        subprocess_kwargs=subprocess_kwargs,
+    )
+    value = (result.get("output") or "").strip()
+    match = re.fullmatch(r"(\d+)\.(\d+)(?:\.[0-9A-Za-z.+-]+)?", value)
+    result["version"] = value if result["ok"] and match else ""
+    result["compatible"] = bool(result["version"] and
+                                tuple(map(int, match.groups())) >= MIN_PIP_VERSION)
+    return result
+
+
+def _pip_bootstrap_args(command):
+    upgrade = [command[0], "-m", "pip", "install", "--disable-pip-version-check",
+               "--no-input", "--upgrade", PIP_BOOTSTRAP_REQUIREMENT]
+    # Keep the caller's source/offline policy, but never inherit --target, -r,
+    # --editable or a package destination when repairing the active installer.
+    valued = {"--index-url", "-i", "--extra-index-url", "--find-links", "-f",
+              "--trusted-host", "--proxy", "--cert", "--client-cert", "--timeout", "--retries"}
+    flags = {"--no-index", "--no-cache-dir", "--isolated"}
+    position = 4
+    while position < len(command):
+        argument = command[position]
+        if argument in valued and position + 1 < len(command):
+            upgrade.extend(command[position:position + 2])
+            position += 2
+            continue
+        if argument in flags or argument.split("=", 1)[0] in valued:
+            upgrade.append(argument)
+        position += 1
+    return upgrade
+
+
+def _ensure_compatible_pip(command, project_root, timeout=180.0, output_limit=6000,
+                           subprocess_kwargs=None):
+    probe = _probe_pip_version(command[0], timeout, subprocess_kwargs)
+    message = "pip version=%s python=%s" % (probe["version"] or "unavailable", command[0])
+    if probe["compatible"]:
+        return dict(probe, output=message, attempts=[])
+
+    outputs, attempts = [message], []
+    if probe["version"]:
+        print("[INFO] %s; upgrading pip before installing project packages." % message, flush=True)
+        upgrade = _run_pip_with_sources(
+            _pip_bootstrap_args(command), project_root, timeout, output_limit, subprocess_kwargs)
+        outputs.append(upgrade["output"])
+        attempts = upgrade["attempts"]
+        if upgrade["ok"]:
+            probe = _probe_pip_version(command[0], timeout, subprocess_kwargs)
+            outputs.append("pip version after upgrade=%s" % (probe["version"] or "unavailable"))
+            if probe["compatible"]:
+                return dict(probe, output=_output_tail("\n".join(outputs), output_limit),
+                            attempts=attempts)
+        else:
+            probe = upgrade
+    else:
+        outputs.append(probe["output"])
+    # list2cmdline only quotes spaces; the version range contains CMD redirects.
+    repair = subprocess.list2cmdline([command[0], "-m", "pip", "install", "--upgrade"])
+    repair += ' "%s"' % PIP_BOOTSTRAP_REQUIREMENT
+    error = ("Compatible pip is required before installing packages. "
+             "Repair this Python environment, then retry: %s" % repair)
+    outputs.append("[ERROR] " + error)
+    return {"ok": False, "returncode": probe.get("returncode") or 1,
+            "timed_out": bool(probe.get("timed_out")), "error": error,
+            "output": _output_tail("\n".join(outputs), output_limit),
+            "attempts": attempts, "pip_bootstrap_failed": True}
+
+
+def _run_pip_command(command, project_root, timeout=180.0, output_limit=6000, subprocess_kwargs=None):
+    command = list(command)
+    bootstrap = None
+    if command[1:4] == ["-m", "pip", "install"]:
+        bootstrap = _ensure_compatible_pip(command, project_root, timeout, output_limit, subprocess_kwargs)
+        if not bootstrap["ok"]:
+            return bootstrap
+    result = _run_pip_with_sources(command, project_root, timeout, output_limit, subprocess_kwargs)
+    if bootstrap:
+        result["pip_bootstrap"] = bootstrap
+        result["output"] = _output_tail(bootstrap["output"] + "\n" + result["output"], output_limit)
     return result
 
 
@@ -437,6 +525,11 @@ def run_editable_install(
     )
     result["requirements_install"] = requirements
     result["requirements_attempted"] = bool(requirements.get("attempted"))
+    if requirements.get("pip_bootstrap_failed"):
+        result.update({"ok": False, "returncode": requirements["returncode"],
+                       "timed_out": requirements["timed_out"], "output": requirements["output"],
+                       "message": requirements["error"], "pip_bootstrap_failed": True})
+        return result
     requirements_warning = _requirements_warning_message(requirements)
     if requirements_warning:
         result.update({
@@ -456,6 +549,11 @@ def run_editable_install(
         execution = _run_pip_command(command, project_root, timeout=timeout,
                                      output_limit=output_limit, subprocess_kwargs=subprocess_kwargs)
         result["pip_attempts"] = execution["attempts"]
+        if execution.get("pip_bootstrap_failed"):
+            result.update({"ok": False, "returncode": execution["returncode"],
+                           "timed_out": execution["timed_out"], "output": execution["output"],
+                           "message": execution["error"], "pip_bootstrap_failed": True})
+            return result
         if execution["timed_out"]:
             raise subprocess.TimeoutExpired(command, timeout, output=execution["output"])
         if execution["returncode"] is None:
@@ -547,6 +645,8 @@ def python_environment(clear_pythonpath=False):
 def pip_environment():
     env = python_environment(clear_pythonpath=True)
     # Legacy Windows egg-link files use the system encoding, not UTF-8.
+    # _run_pip_command first upgrades old pip; supported pip reads wheel RECORD
+    # as UTF-8 explicitly, independent of this legacy path setting.
     if sys.platform == "win32":
         env["PYTHONUTF8"] = "0"
     env["PYTHONIOENCODING"] = "utf-8"
@@ -562,8 +662,10 @@ def run(args, cwd, quiet=False, clear_pythonpath=False):
         result = _run_pip_command(args, cwd)
         if not quiet and result["output"]:
             print(result["output"], flush=True)
-        return subprocess.CompletedProcess(args, result["returncode"] if result["returncode"] is not None else 1,
-                                           result["output"])
+        completed = subprocess.CompletedProcess(
+            args, result["returncode"] if result["returncode"] is not None else 1, result["output"])
+        completed.pip_bootstrap_failed = result.get("pip_bootstrap_failed", False)
+        return completed
     stdout = subprocess.DEVNULL if quiet else None
     stderr = subprocess.DEVNULL if quiet else None
     return subprocess.run(
@@ -674,9 +776,11 @@ def ensure_cfquant_installed(project_root, python_exe=None):
         return 0
 
     command = editable_install_args(project_root, python_exe)
-    print("%s or its runtime dependencies are missing; installing the current project source." % PACKAGE_NAME)
+    print("Installed %s version differs from the project; installing the current project source." % PACKAGE_NAME)
     print("Running: %s" % subprocess.list2cmdline(command))
     completed = run(command, project_root)
+    if getattr(completed, "pip_bootstrap_failed", False):
+        return completed.returncode
     if completed.returncode != 0:
         print(
             "[WARN] editable source install failed with exit code %s; trying regular source install."
