@@ -14,8 +14,6 @@ def updated_source(source):
     source = source.replace('\r\n', '\n')
     source = source.replace('_load_txl', '_transport_factory')
     source = re.sub(r'\btxl\b', 'SocketTransport', source)
-    source = source.replace('LTtx transport is disabled in CFQUANT_LITE',
-                            'TCP transport is disabled in CFQUANT_LITE')
     replacements = {}
     wanted = {
         'protocol.py': {'encode_response_result', 'pack_response', 'is_readonly_request', 'request_expired'},

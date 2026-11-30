@@ -202,7 +202,7 @@ def test_print_script_reports_and_cleans_up_on_keyboard_interrupt(monkeypatch, c
     assert '"行情到QMT_本批全部": {"count": 2, "min_ms": 10.0' in output
 
 
-def test_web_lttx_forwards_diagnostic_envelope_and_unsubscribes(monkeypatch):
+def test_center_forwards_diagnostic_envelope_and_unsubscribes(monkeypatch):
     messages = []
     router = web.ApplicationRouteServer()
     router.tx = SimpleNamespace(push=lambda kind, payload, channel: messages.append((kind, loads_message(payload), channel)))

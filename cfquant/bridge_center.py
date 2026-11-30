@@ -89,9 +89,10 @@ class CenterRoutes:
             info = self.path.stat()
             stamp = (info.st_mtime_ns, info.st_size)
             if stamp != self._stamp:
-                with self.path.open(encoding='utf-8') as stream:
-                    self._config = json.load(stream)
-                self._stamp = stamp
+                from .transport_config import load_transport_config
+                self._config = load_transport_config(self.path)
+                info = self.path.stat()
+                self._stamp = (info.st_mtime_ns, info.st_size)
             return self._config
 
     def resolve(self, action, params):
@@ -131,7 +132,7 @@ class CenterRoutes:
             raise ValueError('no enabled account matches request')
         row = matches[0] if matches else {}
         mode = params.get('_center_transport_mode') or row.get('mode', 'ctypes')
-        if mode not in ('ctypes', 'lite', 'lite_advanced', 'lttx'):
+        if mode not in ('ctypes', 'lite', 'lite_advanced', 'socket'):
             raise ValueError('unknown bridge transport mode')
         bridge = normalize_bridge_id(bridge or row.get('bridge_id'))
         aid = aid or str(row.get('account_id') or config.get('default_account_id') or '')
@@ -215,7 +216,7 @@ class _SubscriptionAdapter:
         with self.lock:
             client = self.clients.get(key)
             if client is None:
-                if route['mode'] == 'lttx':
+                if route['mode'] == 'socket':
                     from .client import SocketRpcClient
                     client = SocketRpcClient(request_channel=key[1])
                 else:
@@ -471,7 +472,7 @@ class BridgeCenter:
                 forward['client_id'] = forward['reply_channel'] = route['event_channel']
                 params['subscription_renewal'] = True
             forward['params'] = params
-            if route['mode'] == 'lttx':
+            if route['mode'] == 'socket':
                 from .client import SocketRpcClient
                 shared = action in ('xttrader.subscribe', 'cfquant.account_subscription_status')
                 identity = route['event_channel'] if shared else client
@@ -504,7 +505,7 @@ class BridgeCenter:
             if client is None:
                 identity = 'center-batch-' + target + '-' + hashlib.sha256(repr(key[:2]).encode()).hexdigest()[:12]
                 options = dict(request_channel=route['request_channel'], client_id=identity)
-                if route['mode'] == 'lttx':
+                if route['mode'] == 'socket':
                     from .client import SocketRpcClient
                     client = SocketRpcClient(**options)
                 else:

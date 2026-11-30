@@ -57,7 +57,7 @@ def test_sdk_single_quote_initializes_center_store_and_unsubscribes(tmp_path, mo
     monkeypatch.setattr(center, 'publish', lambda key, raw, channel: replies.append(loads_message(raw)))
     wire_lock = threading.Lock()
 
-    # Replace only LTtx transport IO. SDK negotiation, center dispatch, SQLite,
+    # Replace only TCP transport IO. SDK negotiation, center dispatch, SQLite,
     # lease reconciliation and native cancellation all use their real code.
     def request(client, action, params=None, **kwargs):
         actions.append((action, dict(params or {})))
@@ -184,7 +184,7 @@ def test_center_batches_route_in_order_and_do_not_retry_unknown_writes(asynchron
     assert len(calls) == 1 and result['unknown'] == 1 and result['skipped'] == 2
 
 
-def test_web_default_callback_listener_uses_only_lttx(monkeypatch):
+def test_web_default_callback_listener_uses_only_tcp(monkeypatch):
     from cfquant import runtime_services as web
     from cfquant.tests.test_callback_recovery import MemoryTx
     tx = MemoryTx()
@@ -199,7 +199,7 @@ def test_web_default_callback_listener_uses_only_lttx(monkeypatch):
         eventually(lambda: tx.channels is not None)
         tx.Q.put(pack_event('trader:on_stock_asset', {'account_id': 'TEST'}))
         eventually(lambda: len(rows) == 1)
-        assert store._pipe_clients == {} and store._mode == 'lttx'
+        assert store._pipe_clients == {} and store._mode == 'socket'
     finally:
         store.close()
 
@@ -271,7 +271,7 @@ def test_center_source_filter_and_account_recovery(tmp_path):
         center.close()
 
 
-@pytest.mark.parametrize('transport', ['auto', 'center', 'web', 'web_lttx', 'lttx_web', 'web-lttx', 'lttx-web'])
+@pytest.mark.parametrize('transport', ['auto', 'center', 'tcp', 'socket'])
 def test_sdk_routes_to_center_without_registry_or_web_fallback(monkeypatch, transport):
     from cfquant import client
     from cfquant.center_client import CenterRpcClient
@@ -328,12 +328,12 @@ def broker(tmp_path, monkeypatch):
     from cfquant.config import _config
     monkeypatch.setitem(_config, 'port', port)
     monkeypatch.setitem(_config, 'host', '127.0.0.1')
-    monkeypatch.setitem(_config, 'token', 'LTtx')
+    monkeypatch.setitem(_config, 'token', 'cfquant')
     yield port
 
 
 @pytest.mark.skipif(os.name != 'nt', reason='Windows named pipes')
-def test_real_pipe_center_lttx_fanout_requests_and_trade(broker, tmp_path, monkeypatch):
+def test_real_pipe_center_tcp_fanout_requests_and_trade(broker, tmp_path, monkeypatch):
     from cfquant.pipe_hub import CfquantPipeHub
     from cfquant.pipe_transport import PipeTxClient
     from cfquant.center_client import CenterRpcClient
@@ -350,10 +350,10 @@ def test_real_pipe_center_lttx_fanout_requests_and_trade(broker, tmp_path, monke
     # SDKs may start before A publishes a registry, and must use this same
     # center connection once it is ready. No Web process is started here.
     client1 = create_rpc_client(transport='auto', client_id='fixture-one')
-    client2 = create_rpc_client(transport='web_lttx', client_id='fixture-two')
+    client2 = create_rpc_client(transport='center', client_id='fixture-two')
     assert type(client1) is type(client2) is CenterRpcClient
     quotes1, quotes2, events1, events2, registrations = [], [], [], [], set()
-    raw_tx = _transport_factory()('127.0.0.1', broker, 'LTtx', show=False)
+    raw_tx = _transport_factory()('127.0.0.1', broker, 'cfquant', show=False)
     sub1 = sub2 = None
     try:
         qmt.start()

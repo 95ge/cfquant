@@ -198,7 +198,7 @@ def build_parser():
     parser.add_argument("--markets", type=parse_markets, default=parse_markets("SH,SZ,BJ"),
                         help="Comma-separated markets or symbols (default: SH,SZ,BJ).")
     parser.add_argument("--transport", default=os.environ.get("CFQUANT_TRANSPORT", "auto"),
-                        help="cfquant transport, such as auto, pipe, ctypes or lttx.")
+                        help="cfquant transport: auto, center, tcp, socket, direct_tcp or ctypes.")
     parser.add_argument("--bridge-id", default=os.environ.get("CFQUANT_BRIDGE_ID", "default"))
     parser.add_argument("--timeout", type=float, default=15.0)
     parser.add_argument("--print-interval", type=float, default=10.0,

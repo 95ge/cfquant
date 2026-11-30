@@ -879,7 +879,7 @@ def test_normal_bridge_does_not_fill_manual_cancel_callback_when_bound_context_i
     assert "cfquant_order_meta_hit" not in data
 
 
-def test_pipe_normal_bridge_order_meta_is_disabled_and_does_not_open_lttx():
+def test_pipe_normal_bridge_order_meta_is_disabled_and_does_not_open_tcp():
     bridge = PipeNormalQmtBridge(
         DummyContext(),
         show=False,
@@ -890,7 +890,7 @@ def test_pipe_normal_bridge_order_meta_is_disabled_and_does_not_open_lttx():
     )
     bridge.running = True
     bridge.tx = RecordingTx()
-    bridge._transport_factory = lambda: (_ for _ in ()).throw(AssertionError("pipe bridge must not load LTtx"))
+    bridge._transport_factory = lambda: (_ for _ in ()).throw(AssertionError("pipe bridge must not load TCP"))
 
     assert bridge.order_meta_enabled is False
     assert bridge._ensure_order_meta_account_subscription("A123", "STOCK") is False

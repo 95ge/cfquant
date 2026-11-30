@@ -34,7 +34,7 @@
 - 上海 QMT 运行：`CFQUANT_CTYPE_ALL_LOWLAT_SH.py`
 - 深圳 QMT 运行：`CFQUANT_CTYPE_ALL_LOWLAT_SZ.py`
 
-### 高级模式 LTtx 交易端
+### 高级模式 TCP 交易端
 
 - 上海 QMT 交易端运行：`CFQUANT_TRADE_LOWLAT_SH.py`
 - 深圳 QMT 交易端运行：`CFQUANT_TRADE_LOWLAT_SZ.py`

@@ -195,19 +195,19 @@ def test_channel_change_closes_old_listeners_and_shutdown_stops_retry(environmen
     wait_until(lambda: "old.callback" in hub.receivers)
     old = hub.receivers["old.callback"]
     old_retry = store._retry_thread
-    old_lttx = store._thread
+    old_tcp = store._thread
     store.refresh_channels(["new.callback"])
     wait_until(lambda: "new.callback" in hub.receivers)
     assert old.closed
-    assert not old_retry.is_alive() and not old_lttx.is_alive()
+    assert not old_retry.is_alive() and not old_tcp.is_alive()
     assert web.CLIENTS._callbacks["__event__"] == [store._on_client_event]
     hub.emit("old.callback", -1)
     hub.emit("new.callback", 1)
     wait_until(lambda: len(store.latest()) == 1)
     assert store.latest()[0]["data"]["available"] == 1
-    retry, lttx = store._retry_thread, store._thread
+    retry, tcp = store._retry_thread, store._thread
     store.close()
-    assert not retry.is_alive() and not lttx.is_alive()
+    assert not retry.is_alive() and not tcp.is_alive()
     assert all(conn.closed for conn in hub.connections)
     assert not web.CLIENTS._callbacks["__event__"]
 
@@ -229,7 +229,7 @@ class MemoryTx:
         self.Q.put(None)
 
 
-def test_lttx_delayed_start_and_stopped_receiver_recover(environment, monkeypatch):
+def test_tcp_delayed_start_and_stopped_receiver_recover(environment, monkeypatch):
     web = environment.web
     available = threading.Event()
     transports = []
@@ -259,7 +259,7 @@ def test_lttx_delayed_start_and_stopped_receiver_recover(environment, monkeypatc
     assert all(not tx.run_on for tx in transports)
 
 
-def test_lttx_connecting_does_not_block_pipe_recovery_or_shutdown(environment, monkeypatch):
+def test_tcp_connecting_does_not_block_pipe_recovery_or_shutdown(environment, monkeypatch):
     class ConnectingTx(MemoryTx):
         def __init__(self):
             super().__init__()

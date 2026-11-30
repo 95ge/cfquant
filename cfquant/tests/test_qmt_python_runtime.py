@@ -152,7 +152,7 @@ def runtime_fixture(tmp_path, version="2.1.33.0", configured="py36", installed=(
     return QmtPythonRuntime(root, account_id="TEST_ONLY")
 
 
-@pytest.mark.parametrize("mode", ["lite_advanced", "lttx"])
+@pytest.mark.parametrize("mode", ["lite_advanced", "socket"])
 @pytest.mark.parametrize("auto_fill", [False, True])
 def test_trade_runtime_job_switches_and_restarts_only_trade_qmt(tmp_path, monkeypatch, mode, auto_fill):
     from types import SimpleNamespace

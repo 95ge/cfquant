@@ -116,7 +116,8 @@ class Config:
         try:
             encrypted = read_json(self.path)["protected"]
             raw = _unprotect(base64.b64decode(encrypted), str(self.path).encode("utf-8"))
-            return json.loads(raw.decode("utf-8"))
+            from .transport_config import migrate_transport_config
+            return migrate_transport_config(json.loads(raw.decode("utf-8")))
         except Exception:
             raise RemoteError("credential_unavailable", "无法解密远程接入配置，请使用保存配置的 Windows 用户") from None
 

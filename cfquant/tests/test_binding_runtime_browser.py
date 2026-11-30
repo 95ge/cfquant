@@ -13,6 +13,13 @@ def open_bindings(page, frontend_url):
     return requests, errors
 
 
+def binding_page(page, name):
+    button = page.locator('#bindingNavigation [data-binding-page="%s"]' % name)
+    if not button.is_visible():
+        page.locator('#bindingNavigation summary').click()
+    button.click()
+
+
 def test_binding_runtime_default_save_edit_and_isolation(page, frontend_url):
     requests, errors = open_bindings(page, frontend_url)
     page.locator('#openBindingDialogBtn').click()
@@ -20,12 +27,16 @@ def test_binding_runtime_default_save_edit_and_isolation(page, frontend_url):
     expect(page.locator('#bindingQmtLogEnabled')).to_have_value('off')
     page.locator('#bindingAccountId').fill('TEST_ONLY')
     expect(page.locator('#bindingMode')).to_have_value('lite')
-    assert page.locator('#bindingMode option:not([hidden])').evaluate_all('rows => rows.map(row => row.value)') == ['lite']
+    assert page.locator('#bindingMode option:not([hidden])').evaluate_all('rows => rows.map(row => row.value)') == ['lite', 'lite_advanced']
     page.locator('#bindingMode').press('End')
+    expect(page.locator('#bindingMode')).to_have_value('lite_advanced')
+    page.locator('#bindingMode').press('Home')
     expect(page.locator('#bindingMode')).to_have_value('lite')
     # No installation or launch even in the mocked request payload.
     page.evaluate("fillQmtStrategySettings('binding', {enabled: false})")
+    binding_page(page, 'login')
     page.locator('#bindingQmtAutoLogin').uncheck()
+    binding_page(page, 'runtime')
     page.locator('#bindingQmtTimerInterval').fill('5')
     page.locator('#bindingQmtLogEnabled').select_option('on')
     saved = []
@@ -51,6 +62,7 @@ def test_binding_runtime_default_save_edit_and_isolation(page, frontend_url):
     }""")
     expect(page.locator('#bindingQmtTimerInterval')).to_have_value('5')
     expect(page.locator('#bindingQmtLogEnabled')).to_have_value('on')
+    binding_page(page, 'runtime')
     page.locator('#bindingQmtLogEnabled').select_option('off')
     page.locator('#bindingForm [type="submit"]').click()
     expect(page.locator('#bindingDialogOverlay')).not_to_be_visible()
@@ -62,6 +74,7 @@ def test_binding_runtime_default_save_edit_and_isolation(page, frontend_url):
     expect(page.locator('#bindingQmtTimerInterval')).to_have_value('1')
     expect(page.locator('#bindingQmtLogEnabled')).to_have_value('off')
     expect(page.locator('#bindingMode')).to_have_value('lite')
+    binding_page(page, 'runtime')
     page.locator('#bindingRuntimeSettings').scroll_into_view_if_needed()
     folder = Path(__file__).resolve().parents[2] / 'runtime/screenshots'
     folder.mkdir(parents=True, exist_ok=True)
@@ -86,15 +99,22 @@ def test_binding_runtime_legacy_inheritance_validation_and_modes(page, frontend_
     expect(page.locator('#bindingQmtTimerInterval')).to_have_value('1')
     expect(page.locator('#bindingQmtLogEnabled')).to_have_value('inherit')
     expect(page.locator('#bindingMode')).to_have_value('ctypes')
+    binding_page(page, 'runtime')
     for value in ('0', '1001', '2.5', ''):
         page.locator('#bindingQmtTimerInterval').fill(value)
         assert page.locator('#bindingQmtTimerInterval').evaluate('el => !el.checkValidity()')
         assert page.evaluate("readBindingRuntimeSettings(document.querySelector('#bindingForm'))") is None
     page.locator('#bindingQmtTimerInterval').fill('10')
-    page.locator('#bindingMode').select_option('lttx')
+    binding_page(page, 'account')
+    page.locator('#bindingMode').select_option('lite_advanced')
+    page.locator('#bindingAdvancedTransport').select_option('socket')
+    expect(page.locator('#bindingMode')).to_have_value('socket')
+    binding_page(page, 'runtime')
     expect(page.locator('#bindingRuntimeSettings')).not_to_be_visible()
     expect(page.locator('#bindingQmtTimerInterval')).to_be_disabled()
+    binding_page(page, 'account')
     page.locator('#bindingMode').select_option('lite')
+    binding_page(page, 'runtime')
     expect(page.locator('#bindingRuntimeSettings')).to_be_visible()
     expect(page.locator('#bindingQmtTimerInterval')).to_have_value('10')
     assert errors == []
@@ -105,9 +125,13 @@ def test_binding_runtime_reports_backend_that_does_not_save_settings(page, front
     page.locator('#openBindingDialogBtn').click()
     page.locator('#bindingAccountId').fill('TEST_ONLY')
     page.evaluate("fillQmtStrategySettings('binding', {enabled: false})")
+    binding_page(page, 'login')
     page.locator('#bindingQmtAutoLogin').uncheck()
-    page.route('**/api/account-config', lambda route: route.fulfill(json={
-        'ok': True, 'data': {'account': {'account_id': 'TEST_ONLY', 'bridge_id': 'test'}}}))
+    def save_without_runtime(route):
+        row = dict(route.request.post_data_json, bridge_id='test')
+        row.pop('qmt_runtime', None)
+        route.fulfill(json={'ok': True, 'data': {'account': row}})
+    page.route('**/api/account-config', save_without_runtime)
     page.locator('#bindingForm [type="submit"]').click()
     expect(page.locator('#bindingSaveStatus')).to_contain_text('重启 Web 后端')
     expect(page.locator('#bindingDialogOverlay')).to_be_visible()

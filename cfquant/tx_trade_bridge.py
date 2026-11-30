@@ -215,7 +215,7 @@ class TxTradeBridge(object):
         context,
         ip="127.0.0.1",
         port=2049,
-        token="LTtx",
+        token="cfquant",
         request_channel="cfquant.request",
         bridge_id="default",
         account_id="",
@@ -466,7 +466,7 @@ class TxTradeBridge(object):
         if not channels and isinstance(config.get("channels"), dict):
             channels = config.get("channels")
         channel_key = "normal" if "normal" in str(self.request_channel or "").lower() else "trade"
-        transport = "pipe" if getattr(self, "pipe_name", "") else "lttx"
+        transport = "pipe" if getattr(self, "pipe_name", "") else "socket"
         entry_file = ""
         try:
             entry_file = str(globals_dict.get("__file__") or "")
@@ -510,7 +510,7 @@ class TxTradeBridge(object):
             data = self._runtime_info()
             data.update({
                 "reason": reason,
-                "transport": "pipe" if getattr(self, "pipe_name", "") else "lttx",
+                "transport": "pipe" if getattr(self, "pipe_name", "") else "socket",
                 "channel_key": channel_key,
             })
             try:
@@ -4264,7 +4264,7 @@ def start_tx_trade_bridge(
     context,
     ip="127.0.0.1",
     port=2049,
-    token="LTtx",
+    token="cfquant",
     request_channel="cfquant.request",
     bridge_id="default",
     account_id="",

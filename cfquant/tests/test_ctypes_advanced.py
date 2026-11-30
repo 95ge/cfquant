@@ -68,7 +68,7 @@ def test_split_config_roundtrip_and_two_identity_files(web_config, tmp_path, mon
     with pytest.raises(ValueError, match="独立市场"):
         config.save_account_config(**dict(kwargs, market_routing_enabled=True))
     # Legacy socket configurations keep their existing transport and entry files.
-    socket = config.save_account_config(**dict(kwargs, mode="lttx"))
+    socket = config.save_account_config(**dict(kwargs, mode="socket"))
     assert web.qmt_entry_script_name_for_target(socket["mode"], "trade") == "CFQUANT_TRADE_LOWLAT.py"
 
 

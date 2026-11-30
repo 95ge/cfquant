@@ -38,7 +38,7 @@ class NormalQmtBridge(TxTradeBridge):
         context,
         ip="127.0.0.1",
         port=2049,
-        token="LTtx",
+        token="cfquant",
         request_channel="cfquant.request",
         callback_event_channel="cfquant.callback.event",
         bridge_id="default",
@@ -446,7 +446,7 @@ class NormalQmtBridge(TxTradeBridge):
             data = self._runtime_info()
             data.update({
                 "reason": reason,
-                "transport": "lttx" if self.port else "pipe",
+                "transport": "socket" if self.port else "pipe",
                 "channel_key": "normal",
                 "callback_event_channel": self.callback_event_channel,
             })
@@ -1781,7 +1781,7 @@ def start_normal_bridge(
     context,
     ip="127.0.0.1",
     port=2049,
-    token="LTtx",
+    token="cfquant",
     request_channel="cfquant.request",
     callback_event_channel="cfquant.callback.event",
     bridge_id="default",

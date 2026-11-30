@@ -39,8 +39,8 @@ def cancel_payload(asynchronous=False, cancels=None):
 def routing(monkeypatch):
     monkeypatch.setattr(web, 'WEB_CONFIG', None)
     monkeypatch.setattr(web, 'resolve_bridge_id', lambda **kwargs: kwargs.get('bridge_id') or 'test_bridge')
-    monkeypatch.setattr(web, 'resolve_account_mode', lambda *args, **kwargs: 'lttx')
-    monkeypatch.setattr(web, 'default_runtime_client_mode', lambda: 'lttx')
+    monkeypatch.setattr(web, 'resolve_account_mode', lambda *args, **kwargs: 'socket')
+    monkeypatch.setattr(web, 'default_runtime_client_mode', lambda: 'socket')
     monkeypatch.setattr(web, 'account_market_route_config', lambda **kwargs: ({}, {}))
     calls = []
     def request(bridge_id, channel, action, params, **kwargs):
@@ -84,7 +84,7 @@ def test_external_sdk_batch_is_forwarded_once_and_executed_inside_qmt(routing, m
         assert len(outer) == len(calls) == 1
         assert calls[0][0:2] == ('test_bridge', 'trade')
         assert len(calls[0][3]['orders']) == len(native) == 2
-        assert calls[0][4]['mode'] == 'lttx'
+        assert calls[0][4]['mode'] == 'socket'
     finally:
         bridge.close()
         trader.stop()
@@ -116,7 +116,7 @@ def test_external_sdk_cancel_batch_is_forwarded_once_and_executed_inside_qmt(rou
         assert len(outer) == len(calls) == 1
         assert calls[0][0:2] == ('test_bridge', 'trade')
         assert len(calls[0][3]['cancels']) == len(native) == 2
-        assert calls[0][4]['mode'] == 'lttx'
+        assert calls[0][4]['mode'] == 'socket'
     finally:
         bridge.close()
         trader.stop()
@@ -132,7 +132,7 @@ def test_qmt_timeout_does_not_fall_back_or_replay(routing, asynchronous):
     action = 'cftrader.order_stock_batch' + ('_async' if asynchronous else '')
     result, meta = web.route_application_request(dict(action=action, params=payload(asynchronous)))
     assert len(calls) == 1
-    assert calls[0][1]['mode'] == 'lttx'
+    assert calls[0][1]['mode'] == 'socket'
     assert result['unknown'] == 2
     assert result['skipped'] == 0
     assert all('lost QMT batch response' in row['error'] for row in result['results'])

@@ -61,7 +61,7 @@ window.CFQUANT_QMT_INNER_API = {
         {
           "name": "transport",
           "default": "None",
-          "help": "默认 auto 与 center 均通过 LTtx 连接独立中心 A；旧的 web_lttx 等别名映射到 A。ctypes、lttx 仅供显式直连。"
+          "help": "auto、center、tcp 和 socket 均通过原生 TCP 连接中心 A；direct_tcp 直达指定频道，ctypes 显式连接命名管道。"
         },
         {
           "name": "request_channel",
@@ -86,7 +86,7 @@ window.CFQUANT_QMT_INNER_API = {
       ],
       "usage": "from cfquant import QmtInnerApi；独立于 XtQuantTrader 使用。",
       "note": "面向外部数据查询、研究和实盘交易。已登记 80 个原生方法及 8 个回调；核心查询、行情订阅和定时器已通过华泰模拟终端实测，未对全部方法实测。",
-      "resultHelp": "默认通过 LTtx 连接独立中心 A。account_id / account_type 可选；填写后按账号绑定路由，省略 account_id 时使用当前设置的行情源。交易函数仍按原生要求传入账号。",
+      "resultHelp": "默认通过 TCP 连接独立中心 A。account_id / account_type 可选；填写后按账号绑定路由，省略 account_id 时使用当前设置的行情源。交易函数仍按原生要求传入账号。",
       "resultRows": [
         [
           "capabilities()",
@@ -4164,7 +4164,7 @@ window.CFQUANT_QMT_INNER_API = {
       "parameters": [],
       "usage": "from cfquant import QmtInnerApi；独立于 XtQuantTrader 使用。",
       "note": "面向外部数据查询、研究和实盘交易。已登记 80 个原生方法及 8 个回调；核心查询、行情订阅和定时器已通过华泰模拟终端实测，未对全部方法实测。",
-      "resultHelp": "默认通过 LTtx 连接独立中心 A。account_id / account_type 可选；填写后按账号绑定路由，省略 account_id 时使用当前设置的行情源。交易函数仍按原生要求传入账号。",
+      "resultHelp": "默认通过 TCP 连接独立中心 A。account_id / account_type 可选；填写后按账号绑定路由，省略 account_id 时使用当前设置的行情源。交易函数仍按原生要求传入账号。",
       "resultRows": [
         [
           "capabilities()",
@@ -4202,7 +4202,7 @@ window.CFQUANT_QMT_INNER_API = {
       "parameters": [],
       "usage": "from cfquant import QmtInnerApi；独立于 XtQuantTrader 使用。",
       "note": "面向外部数据查询、研究和实盘交易。已登记 80 个原生方法及 8 个回调；核心查询、行情订阅和定时器已通过华泰模拟终端实测，未对全部方法实测。",
-      "resultHelp": "默认通过 LTtx 连接独立中心 A。account_id / account_type 可选；填写后按账号绑定路由，省略 account_id 时使用当前设置的行情源。交易函数仍按原生要求传入账号。",
+      "resultHelp": "默认通过 TCP 连接独立中心 A。account_id / account_type 可选；填写后按账号绑定路由，省略 account_id 时使用当前设置的行情源。交易函数仍按原生要求传入账号。",
       "resultRows": [
         [
           "capabilities()",

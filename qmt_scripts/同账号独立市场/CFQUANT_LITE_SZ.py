@@ -767,7 +767,7 @@ def _resolve_batch_order_ids(bridge, account, pending, before_ids):
         time.sleep(min(0.05, remaining))
 # END GENERATED CFTRADER BATCH
 
-CORE_VERSION = "0.2.87"
+CORE_VERSION = "0.2.88"
 
 # BEGIN GENERATED DIAGNOSTIC CONTEXT
 """Version context for cfquant diagnostics without changing application logging."""
@@ -1032,8 +1032,8 @@ _TRANSLATIONS = [
     (r"^tx trade bridge context ready$", "交易桥 ContextInfo 已就绪"),
     (r"^tx trade bridge stopped$", "交易桥已停止"),
     (
-        r"^tx trade bridge started LTtx=(?P<endpoint>[^ ]+) request_channel=(?P<channel>.+)$",
-        "交易桥已启动 LTtx={endpoint} 请求通道={channel}",
+        r"^tx trade bridge started TCP=(?P<endpoint>[^ ]+) request_channel=(?P<channel>.+)$",
+        "交易桥已启动 TCP={endpoint} 请求通道={channel}",
     ),
     (
         r"^tx trade response_ready action=(?P<action>[^ ]+) id=(?P<id>.+)$",
@@ -1084,8 +1084,8 @@ _TRANSLATIONS = [
         "账号回调已取消订阅 账号={account} 客户端={client_id}",
     ),
     (
-        r"^normal bridge started LTtx=(?P<endpoint>[^ ]+) request_channel=(?P<channel>.+)$",
-        "普通桥已启动 LTtx={endpoint} 请求通道={channel}",
+        r"^normal bridge started TCP=(?P<endpoint>[^ ]+) request_channel=(?P<channel>.+)$",
+        "普通桥已启动 TCP={endpoint} 请求通道={channel}",
     ),
     (r"^normal bridge worker is released by quote/timer/handlebar callbacks$", "普通桥 worker 由行情/定时器/handlebar 回调唤醒"),
     (r"^normal bridge context ready$", "普通桥 ContextInfo 已就绪"),
@@ -2593,7 +2593,7 @@ class TxTradeBridge(object):
         context,
         ip="127.0.0.1",
         port=2049,
-        token="LTtx",
+        token="cfquant",
         request_channel="cfquant.request",
         bridge_id="default",
         account_id="",
@@ -2646,7 +2646,7 @@ class TxTradeBridge(object):
         self.tx.start_tx()
         self.tx.start_txg(self.request_channel)
         self._log(
-            "tx trade bridge started LTtx=%s:%s request_channel=%s"
+            "tx trade bridge started TCP=%s:%s request_channel=%s"
             % (self.ip, self.port, self.request_channel)
         )
         self._publish_runtime_report("start")
@@ -2932,9 +2932,9 @@ class TxTradeBridge(object):
             data = self._runtime_info()
             data.update({
                 "reason": reason,
-                "transport": data.get("transport") or ("lite" if not self.port else "lttx"),
-                "transport_mode": data.get("transport_mode") or ("lite" if not self.port else "lttx"),
-                "runtime_mode": data.get("runtime_mode") or ("lite_extreme_pipe" if not self.port else "lttx"),
+                "transport": data.get("transport") or ("lite" if not self.port else "socket"),
+                "transport_mode": data.get("transport_mode") or ("lite" if not self.port else "socket"),
+                "runtime_mode": data.get("runtime_mode") or ("lite_extreme_pipe" if not self.port else "socket"),
                 "channel_key": channel_key,
             })
             payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
@@ -6336,7 +6336,7 @@ def start_tx_trade_bridge(
     context,
     ip="127.0.0.1",
     port=2049,
-    token="LTtx",
+    token="cfquant",
     request_channel="cfquant.request",
     bridge_id="default",
     account_id="",
@@ -6908,7 +6908,7 @@ class NormalQmtBridge(TxTradeBridge):
         context,
         ip="127.0.0.1",
         port=2049,
-        token="LTtx",
+        token="cfquant",
         request_channel="cfquant.request",
         callback_event_channel="cfquant.callback.event",
         bridge_id="default",
@@ -6984,7 +6984,7 @@ class NormalQmtBridge(TxTradeBridge):
         self.recv_thread.daemon = True
         self.recv_thread.start()
         self._log(
-            "normal bridge started LTtx=%s:%s request_channel=%s"
+            "normal bridge started TCP=%s:%s request_channel=%s"
             % (self.ip, self.port, self.request_channel)
         )
         self._publish_runtime_report("start")
@@ -7072,9 +7072,9 @@ class NormalQmtBridge(TxTradeBridge):
             data = self._runtime_info()
             data.update({
                 "reason": reason,
-                "transport": data.get("transport") or ("lite" if not self.port else "lttx"),
-                "transport_mode": data.get("transport_mode") or ("lite" if not self.port else "lttx"),
-                "runtime_mode": data.get("runtime_mode") or ("lite_extreme_pipe" if not self.port else "lttx"),
+                "transport": data.get("transport") or ("lite" if not self.port else "socket"),
+                "transport_mode": data.get("transport_mode") or ("lite" if not self.port else "socket"),
+                "runtime_mode": data.get("runtime_mode") or ("lite_extreme_pipe" if not self.port else "socket"),
                 "channel_key": "normal",
                 "callback_event_channel": self.callback_event_channel,
             })
@@ -8173,7 +8173,7 @@ def start_normal_bridge(
     context,
     ip="127.0.0.1",
     port=2049,
-    token="LTtx",
+    token="cfquant",
     request_channel="cfquant.request",
     callback_event_channel="cfquant.callback.event",
     bridge_id="default",

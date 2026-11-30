@@ -12,7 +12,7 @@ def isolate_startup_configuration(monkeypatch):
     from cfquant import config
     monkeypatch.setattr(config, '_config', dict(config._config))
     for key in ('CFQUANT_HOME', 'CFQUANT_RUNTIME_DIR', 'CFQUANT_PIPE_NAME',
-                'CFQUANT_WEB_CONFIG_FILE', 'CFQUANT_LTTX_HOST', 'CFQUANT_LTTX_PORT',
+                'CFQUANT_WEB_CONFIG_FILE', 'CFQUANT_SOCKET_HOST', 'CFQUANT_SOCKET_PORT',
                 'CFQUANT_WEB_ENABLED'):
         monkeypatch.setenv(key, os.environ.get(key, ''))
 

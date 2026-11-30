@@ -40,12 +40,10 @@ cfquant_web_reset_password.txt
 cfquant_hub_status.json
 cfquant_pipe_hub_status.json
 official-home-*.png
-LTtx/tx/data0.txt
 
 runtime/db/*
 runtime/config/*
 runtime/cache/**
-runtime/lttx/**
 runtime/media/**
 runtime/reports/**
 runtime/status/*
@@ -56,12 +54,6 @@ runtime/frida/
 !runtime/config/.gitkeep
 !runtime/cache/
 !runtime/cache/.gitkeep
-!runtime/lttx/
-!runtime/lttx/.gitkeep
-!runtime/lttx/file_data/
-!runtime/lttx/file_data/.gitkeep
-!runtime/lttx/dataframe_data/
-!runtime/lttx/dataframe_data/.gitkeep
 !runtime/media/
 !runtime/media/.gitkeep
 !runtime/reports/

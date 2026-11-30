@@ -13,8 +13,6 @@ include cfquant/tools/THIRD_PARTY.md
 recursive-include cfquant/tools/upx *
 recursive-include cfquant/tests *.py *.md
 include cfquant/tests/qmt_vm_native_fixture.js
-prune LTtx
-exclude cfquant/tx.py
 
 recursive-include web_dashboard *.html *.css *.js *.svg *.png
 recursive-include web_dashboard/docs *.md

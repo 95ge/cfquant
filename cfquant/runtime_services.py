@@ -28,6 +28,7 @@ if (_ENTRY_PACKAGE_ROOT / "cfquant" / "__init__.py").is_file():
 from cfquant.diagnostics import latency_report, SCHEMA as QUOTE_LATENCY_SCHEMA
 from cfquant.stock_connect import connect_account_type, normalize_connect_code, validate_connect_order, validate_connect_market
 from cfquant.qmt_binding_settings import normalize_qmt_runtime_settings, qmt_runtime_identity
+from cfquant.transport_config import load_transport_config, saved_transport_mode, TransportConfigMigrationError
 from cfquant.qmt_proxy import (
     QmtProxyCredentialStore,
     normalize_qmt_proxy_settings,
@@ -510,8 +511,7 @@ PIPE_HUB_STATUS_FILE = os.environ.get("CFQUANT_PIPE_HUB_STATUS_FILE") or os.path
 QMT_BRIDGE_CONFIG_FILENAME = os.environ.get("CFQUANT_QMT_BRIDGE_CONFIG_FILENAME", "cfquant_bridge_config.json")
 TCP_DISCOVERY_KEY = os.environ.get("CFQUANT_DISCOVERY_KEY", "cfquant.runtime")
 APPLICATION_REQUEST_CHANNEL = os.environ.get("CFQUANT_WEB_REQUEST_CHANNEL", "cfquant.web.request")
-TCP_REGISTRY_INTERVAL_SECONDS = float(os.environ.get("CFQUANT_TCP_REGISTRY_INTERVAL_SECONDS") or
-                                      os.environ.get("CFQUANT_LTTX_REGISTRY_INTERVAL_SECONDS", "5"))
+TCP_REGISTRY_INTERVAL_SECONDS = float(os.environ.get("CFQUANT_TCP_REGISTRY_INTERVAL_SECONDS", "5"))
 try:
     _LOG_FP = RollingLogWriter(LOG_FILE)
     _WINDOWLESS = os.path.basename(sys.executable).lower() == "pythonw.exe"
@@ -2527,8 +2527,7 @@ class WebRuntimeConfig(object):
             legacy_settings = {}
             if os.path.isfile(self.path):
                 try:
-                    with open(self.path, "r", encoding="utf-8") as f:
-                        raw = json.load(f)
+                    raw = load_transport_config(self.path)
                     if isinstance(raw, dict):
                         from cfquant.qmt_binding_defaults import MIGRATION_KEY
                         raw = self._migrate_automation_defaults_locked(raw)
@@ -2575,12 +2574,16 @@ class WebRuntimeConfig(object):
                             "allow_remote": "1" if bool(raw.get("allow_remote")) else "0",
                             "api_base_url": str(raw.get("api_base_url") or "").strip(),
                         }
+                except TransportConfigMigrationError:
+                    raise
                 except Exception as e:
                     safe_print("web runtime config load failed: %s" % e)
             try:
                 self._ensure_settings_db_locked()
                 self._migrate_legacy_settings_locked(legacy_settings)
                 self._load_settings_locked()
+            except TransportConfigMigrationError:
+                raise
             except Exception as e:
                 safe_print("web sqlite settings load failed: %s" % e)
             self._repair_account_defaults_locked()
@@ -3809,6 +3812,20 @@ class WebRuntimeConfig(object):
         self._ensure_settings_db_locked()
         with sqlite3.connect(self.settings_db_path) as conn:
             rows = conn.execute("select key, value from settings").fetchall()
+            migrated_rows = [(key, saved_transport_mode(value) if key == "transport_mode" else value)
+                             for key, value in rows]
+            if migrated_rows != rows:
+                try:
+                    backup = self.settings_db_path + ".before-socket-config.bak"
+                    if not os.path.exists(backup):
+                        with sqlite3.connect(backup) as target:
+                            conn.backup(target)
+                    for key, value in migrated_rows:
+                        if key == "transport_mode":
+                            conn.execute("update settings set value=? where key=?", (value, key))
+                except (OSError, sqlite3.Error) as error:
+                    raise TransportConfigMigrationError("无法保存 TCP 设置迁移: %s" % error) from error
+            rows = migrated_rows
         settings = dict((str(key), str(value)) for key, value in rows)
         if "api_key" in settings:
             self._data["api_key"] = settings.get("api_key") or ""
@@ -4068,8 +4085,8 @@ def normalize_transport_mode(value):
         return "ctypes"
     if value in ("lite", "extreme", "extreme_lite", "lite_extreme", "lite_extreme_pipe", "extreme_pipe", "cfquant_lite", "ultimate"):
         return "lite"
-    if value in ("lttx", "socket", "normal", "default"):
-        return "lttx"
+    if value in ("socket", "tcp", "normal", "default"):
+        return "socket"
     raise ValueError("unknown transport mode: %s" % value)
 
 
@@ -4078,11 +4095,11 @@ def is_ctypes_transport_mode(mode):
 
 
 def is_advanced_transport_mode(mode):
-    return normalize_transport_mode(mode) in ("lttx", "lite_advanced")
+    return normalize_transport_mode(mode) in ("socket", "lite_advanced")
 
 
 def transport_client_mode(mode):
-    return "ctypes" if is_ctypes_transport_mode(mode) else "lttx"
+    return "ctypes" if is_ctypes_transport_mode(mode) else "socket"
 
 
 def transport_mode_label(mode):
@@ -4119,7 +4136,7 @@ def _advanced_mode_readiness(bridge_id=None):
     probe_client = SocketRpcClient(
         host=cfg.get("host") or TCP_HOST,
         port=cfg.get("port") or TCP_PORT,
-        token=cfg.get("token") or "LTtx",
+        token=cfg.get("token") or "cfquant",
         client_id=new_id("cfquant_advanced_probe"),
     )
     try:
@@ -4160,7 +4177,7 @@ def _advanced_mode_readiness(bridge_id=None):
 
 def cached_advanced_mode_readiness(bridge_id=None):
     bridge_id = normalize_bridge_id(bridge_id or DEFAULT_BRIDGE_ID)
-    snapshot = STATUS_MONITOR.latest(bridge_id=bridge_id, mode="lttx")
+    snapshot = STATUS_MONITOR.latest(bridge_id=bridge_id, mode="socket")
     normal = snapshot.get("normal") or {}
     trade = snapshot.get("trade") or {}
     missing = []
@@ -4436,9 +4453,9 @@ def bridge_has_tcp_account(bridge_id=None):
     bridge_id = normalize_bridge_id(bridge_id or DEFAULT_BRIDGE_ID)
     configs = enabled_account_configs()
     if not configs:
-        return (WEB_CONFIG.transport_mode() if WEB_CONFIG is not None else "ctypes") == "lttx"
+        return (WEB_CONFIG.transport_mode() if WEB_CONFIG is not None else "ctypes") == "socket"
     for config in configs.values():
-        if normalize_transport_mode(config.get("mode") or "ctypes") != "lttx":
+        if normalize_transport_mode(config.get("mode") or "ctypes") != "socket":
             continue
         if normalize_bridge_id(config.get("bridge_id") or DEFAULT_BRIDGE_ID) == bridge_id:
             return True
@@ -4446,15 +4463,15 @@ def bridge_has_tcp_account(bridge_id=None):
 
 
 def tcp_runtime_enabled():
-    return "lttx" in configured_runtime_modes()
+    return "socket" in configured_runtime_modes()
 
 
 def default_runtime_client_mode():
     modes = configured_runtime_modes()
     if modes == {"lite_advanced"}:
         return "lite_advanced"
-    if modes == {"lttx"}:
-        return "lttx"
+    if modes == {"socket"}:
+        return "socket"
     if modes == {"lite"}:
         return "lite"
     return "ctypes"
@@ -4479,7 +4496,7 @@ def xtdata_prefers_tcp_trade_channel(action, mode=None, params=None):
     action = str(action or "")
     mode = normalize_transport_mode(mode or default_runtime_client_mode())
     return (
-        mode == "lttx"
+        mode == "socket"
         and action.startswith("xtdata.")
         and not xtdata_action_requires_normal_bridge(action, params=params)
     )
@@ -4516,7 +4533,7 @@ def forced_channel_for_action(action, mode=None, params=None):
             return "trade"
     if xtdata_action_requires_normal_bridge(action, params=params):
         return "normal"
-    if mode == "lttx" and (action.startswith("xttrader.") or action in CFTRADER_BATCH_ACTIONS
+    if mode == "socket" and (action.startswith("xttrader.") or action in CFTRADER_BATCH_ACTIONS
                            or action == "cfquant.account_subscription_status"):
         return "trade"
     return None
@@ -4694,7 +4711,7 @@ class GlobalTxClient(object):
             raise last_error
 
     def close(self, mode=None):
-        modes = [normalize_transport_mode(mode)] if mode else ["ctypes", "lite", "lite_advanced", "lttx"]
+        modes = [normalize_transport_mode(mode)] if mode else ["ctypes", "lite", "lite_advanced", "socket"]
         with self._lock:
             clients = [self._clients.pop(item, None) for item in modes]
         for client in clients:
@@ -4818,7 +4835,7 @@ def account_request(
     )
     preferred_mode = resolve_account_mode(account_id, account_type=account_type, bridge_id=base_bridge_id, account_key=resolved_account_key)
     modes = [preferred_mode]
-    if preferred_mode == "lttx" and action not in CFTRADER_BATCH_ACTIONS and not action.startswith("qmt_inner."):
+    if preferred_mode == "socket" and action not in CFTRADER_BATCH_ACTIONS and not action.startswith("qmt_inner."):
         modes.append("ctypes")
     attempts = []
     last_error = None
@@ -5465,7 +5482,7 @@ def account_route_status(account_id, bridge_id=None, account_type=None, account_
         }
     preferred_mode = resolve_account_mode(account_id, account_type=account_type, bridge_id=bridge_id, account_key=account_key)
     ctypes_status = STATUS_MONITOR.latest(bridge_id=bridge_id, mode="ctypes")
-    if preferred_mode == "lttx":
+    if preferred_mode == "socket":
         advanced = cached_advanced_mode_readiness(bridge_id)
     else:
         advanced = {
@@ -5485,10 +5502,10 @@ def account_route_status(account_id, bridge_id=None, account_type=None, account_
     advanced_ready = bool(advanced.get("ready"))
     effective_mode = preferred_mode
     fallback = False
-    if preferred_mode == "lttx" and not advanced_ready and ctypes_ready:
+    if preferred_mode == "socket" and not advanced_ready and ctypes_ready:
         effective_mode = "ctypes"
         fallback = True
-    selected = advanced_status if effective_mode == "lttx" else ctypes_status
+    selected = advanced_status if effective_mode == "socket" else ctypes_status
     market_config, market_routes = account_market_route_config(
         account_id=account_id,
         account_type=account_type,
@@ -5520,7 +5537,7 @@ def account_route_status(account_id, bridge_id=None, account_type=None, account_
             }
             continue
         child_ctypes_ready = bool((child_ctypes_status.get("trade") or {}).get("online"))
-        if preferred_mode == "lttx":
+        if preferred_mode == "socket":
             try:
                 child_advanced = cached_advanced_mode_readiness(child_bridge_id)
                 child_advanced_status = child_advanced.get("status") or {}
@@ -5535,10 +5552,10 @@ def account_route_status(account_id, bridge_id=None, account_type=None, account_
             child_advanced_ready = False
         child_effective_mode = preferred_mode
         child_fallback = False
-        if preferred_mode == "lttx" and not child_advanced_ready and child_ctypes_ready:
+        if preferred_mode == "socket" and not child_advanced_ready and child_ctypes_ready:
             child_effective_mode = "ctypes"
             child_fallback = True
-        child_selected = child_advanced_status if child_effective_mode == "lttx" else child_ctypes_status
+        child_selected = child_advanced_status if child_effective_mode == "socket" else child_ctypes_status
         market_route_statuses[market] = {
             "market": market,
             "bridge_id": child_bridge_id,
@@ -5547,11 +5564,11 @@ def account_route_status(account_id, bridge_id=None, account_type=None, account_
             "preferred_mode": preferred_mode,
             "effective_mode": child_effective_mode,
             "fallback": child_fallback,
-            "ready": child_advanced_ready if child_effective_mode == "lttx" else child_ctypes_ready,
+            "ready": child_advanced_ready if child_effective_mode == "socket" else child_ctypes_ready,
             "status": child_selected,
             "modes": {
                 "ctypes": {"ready": child_ctypes_ready, "status": child_ctypes_status},
-                "lttx": {
+                "socket": {
                     "ready": child_advanced_ready,
                     "status": child_advanced_status,
                     "skipped": bool(child_advanced.get("skipped")),
@@ -5562,7 +5579,7 @@ def account_route_status(account_id, bridge_id=None, account_type=None, account_
     market_routing_ready = bool(market_route_statuses) and all(
         row.get("ready") for row in market_route_statuses.values()
     )
-    native_ready = advanced_ready if effective_mode == "lttx" else ctypes_ready
+    native_ready = advanced_ready if effective_mode == "socket" else ctypes_ready
     account_ready = native_ready or market_routing_ready
     return {
         "account_id": account_id,
@@ -5585,7 +5602,7 @@ def account_route_status(account_id, bridge_id=None, account_type=None, account_
         "market_routes": market_route_statuses,
         "modes": {
             "ctypes": {"ready": ctypes_ready, "status": ctypes_status},
-            "lttx": {
+            "socket": {
                 "ready": advanced_ready,
                 "status": advanced_status,
                 "skipped": bool(advanced.get("skipped")),
@@ -5955,7 +5972,7 @@ def build_tcp_registry():
         "web_route": {
             "enabled": True,
             "request_channel": APPLICATION_REQUEST_CHANNEL,
-            "transport": "web_lttx",
+            "transport": "center",
             "description": "外部 cfquant 通过 TCP 连接中心 A，由 A 进行账号路由。",
         },
         "direct_fallback_transport": "ctypes",
@@ -6059,11 +6076,11 @@ def route_application_request(msg):
     if action == "cfquant.ping":
         return {
             "pong": True,
-            "via": "web_lttx",
+            "via": "center",
             "ts": time.time(),
             "web_request_channel": APPLICATION_REQUEST_CHANNEL,
             "version": current_core_version(),
-        }, {"route": "web_lttx"}
+        }, {"route": "center"}
     if action == "cfquant.status":
         account_id = _external_account_id(params)
         account_type = _external_account_type(params)
@@ -6162,7 +6179,7 @@ def route_application_request(msg):
         meta.pop("result", None)
         meta["route"] = "data"
         return route["result"], meta
-    raise ValueError("unsupported external web_lttx action: %s" % action)
+    raise ValueError("unsupported external center action: %s" % action)
 
 
 class ApplicationRouteServer(object):
@@ -6178,8 +6195,7 @@ class ApplicationRouteServer(object):
         self._quote_sequence = int(new_id("quote").rsplit("_", 1)[-1], 16)
         self._account_subscribers = {}
         self._trader_event_dedupe = {}
-        self._trader_event_dedupe_ttl = float(os.environ.get("CFQUANT_TCP_TRADER_EVENT_DEDUPE_SECONDS") or
-                                            os.environ.get("CFQUANT_WEB_LTTX_TRADER_EVENT_DEDUPE_SECONDS", "2.0") or 2.0)
+        self._trader_event_dedupe_ttl = float(os.environ.get("CFQUANT_TCP_TRADER_EVENT_DEDUPE_SECONDS", "2.0") or 2.0)
         self._last_registry_put = 0.0
         self._executor = None
         self._subscription_probe_executor = None
@@ -6373,7 +6389,7 @@ class ApplicationRouteServer(object):
             if action == "cfquant.account_subscription_status" and not self._has_external_account_subscription(msg):
                 # The upstream Web client is shared by external callers. Its
                 # QMT registration alone cannot prove THIS caller has a route.
-                result, meta = {"subscribed": False}, {"route": "web_lttx"}
+                result, meta = {"subscribed": False}, {"route": "center"}
             elif action == "xtdata.unsubscribe_quote":
                 with self._lock:
                     row = self._quote_routes.get((str(params.get("subscribe_id")), client_id))
@@ -6406,7 +6422,7 @@ class ApplicationRouteServer(object):
                 with self._lock:
                     self._quote_event_routes.pop(callback_event, None)
             response = pack_response(request_id, ok=False, error=e,
-                                     meta={"route": "web_lttx", "web_queue_ms": msg.get("_web_queue_ms", 0)})
+                                     meta={"route": "center", "web_queue_ms": msg.get("_web_queue_ms", 0)})
             safe_print("cfquant TCP 统一路由请求失败 action=%s id=%s error=%s" % (action, request_id, e))
         response_tx = response_tx if response_tx is not None else self.tx
         if client_id and response_tx is not None and response_tx is self.tx:
@@ -7741,7 +7757,7 @@ class CallbackEventStore(object):
             elif self._follow_config:
                 self.channels = callback_channels()
             self.channels = list(dict.fromkeys(str(c or "").strip() for c in self.channels if str(c or "").strip()))
-            self._mode = "mixed" if self._legacy_pipe else "lttx"
+            self._mode = "mixed" if self._legacy_pipe else "socket"
             self._running = True
             self._stop_event = threading.Event()
             self._retry_event = threading.Event()
@@ -8563,6 +8579,95 @@ class UpdateDownloadError(RuntimeError):
     """A remote source is unavailable; another download source may be tried."""
 
 
+_UPDATE_PROGRESS = threading.local()
+
+
+@contextmanager
+def qmt_update_maintenance():
+    """Exclude launches before stopping QMT, through installation and reload handoff."""
+    global QMT_UPDATE_OWNER, QMT_UPDATE_DEPTH
+    owner = threading.get_ident()
+    with QMT_AUTO_LOGIN_LOCK:
+        if QMT_UPDATE_OWNER is not None and QMT_UPDATE_OWNER != owner:
+            raise ProjectUpdateBusyError("已有更新正在执行，请等待完成")
+        QMT_UPDATE_OWNER = owner
+        QMT_UPDATE_DEPTH += 1
+        QMT_COMPONENT_JOBS.clear()
+    try:
+        yield
+    finally:
+        with QMT_AUTO_LOGIN_LOCK:
+            QMT_UPDATE_DEPTH -= 1
+            if QMT_UPDATE_DEPTH == 0:
+                QMT_UPDATE_OWNER = None
+
+
+def _qmt_update_is_paused():
+    with QMT_AUTO_LOGIN_LOCK:
+        return QMT_UPDATE_OWNER is not None or bool(WEB_RESTART_REQUEST)
+
+
+@contextmanager
+def _qmt_launch_guard():
+    # Hold the same lock used to enter maintenance through process creation.
+    with QMT_AUTO_LOGIN_LOCK:
+        if _qmt_update_is_paused():
+            raise ProjectUpdateBusyError("更新维护期间暂停启动 QMT，请等待更新及服务重启完成")
+        yield
+
+
+@contextmanager
+def _web_update_request_guard(path):
+    with PROJECT_UPDATER.trade_request(path):
+        if path.startswith(("/api/project-updates/", "/api/updates/")):
+            with qmt_update_maintenance():
+                yield
+        else:
+            yield
+
+
+def _report_update_progress(**progress):
+    callback = getattr(_UPDATE_PROGRESS, "callback", None)
+    if callback is not None:
+        callback(progress)
+
+
+def _download_update_archive(request, timeout, source):
+    """Stream to staging storage; only network failures permit a source fallback."""
+    archive = tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024)
+    received, digest, started = 0, hashlib.sha256(), time.monotonic()
+    _report_update_progress(phase="download", source=source, completed_bytes=0,
+                           total_bytes=None, bytes_per_second=0, message="正在连接%s下载源" % source)
+    try:
+        try:
+            response = urllib.request.urlopen(request, timeout=timeout)
+        except Exception as error:
+            raise UpdateDownloadError(str(error) or repr(error)) from error
+        with response:
+            length = response.headers.get("Content-Length")
+            total = int(length) if length and str(length).isdigit() else None
+            while True:
+                try:
+                    chunk = response.read(256 * 1024)
+                except Exception as error:
+                    raise UpdateDownloadError(str(error) or repr(error)) from error
+                if not chunk:
+                    break
+                archive.write(chunk)
+                digest.update(chunk)
+                received += len(chunk)
+                _report_update_progress(phase="download", source=source, completed_bytes=received,
+                    total_bytes=total, bytes_per_second=received / max(0.001, time.monotonic() - started),
+                    message="正在从%s下载更新包" % source)
+            if not received or (total is not None and received != total):
+                raise UpdateDownloadError("下载包不完整：已收到 %s 字节，预期 %s" % (received, total or "未知"))
+        archive.seek(0)
+        return archive, received, digest.hexdigest()
+    except BaseException:
+        archive.close()
+        raise
+
+
 class CfquantUpdater(object):
     BACKUP_KEEP = 2
 
@@ -8744,6 +8849,9 @@ class CfquantUpdater(object):
         safe_print("official site download failed, fallback to GitHub: %s" % official_error)
         if on_fallback is not None:
             on_fallback(official_error)
+        _report_update_progress(phase="download", source="GitHub", fallback_reason=official_error,
+                                completed_bytes=0, total_bytes=None, bytes_per_second=0,
+                                message="官网下载未成功，已切换到 GitHub")
         source_dir = os.path.join(work_dir, "github_source")
         try:
             fetched = self._fetch_github(repo_url, ref, source_dir)
@@ -9770,6 +9878,10 @@ class CfquantUpdater(object):
         return commit[:7] if len(commit) >= 7 else commit
 
     def _fetch_github(self, repo_url, ref, output_dir):
+        # Interactive updates use archive streaming so progress reflects bytes
+        # received instead of waiting silently for a buffered git subprocess.
+        if getattr(_UPDATE_PROGRESS, "callback", None) is not None:
+            return self._fetch_github_zip(repo_url, ref, output_dir)
         errors = []
         clone_cmd = [
             "git",
@@ -9810,6 +9922,10 @@ class CfquantUpdater(object):
         # This is a dedicated temporary source directory. A failed clone may
         # leave files behind; do not mix them into the subsequent ZIP source.
         self._remove_tree(output_dir)
+        return self._fetch_github_zip(repo_url, ref, output_dir, errors)
+
+    def _fetch_github_zip(self, repo_url, ref, output_dir, errors=None):
+        errors = list(errors or [])
         owner, repo = self._parse_github_repo(repo_url)
         owner_q = urllib.parse.quote(owner)
         repo_q = urllib.parse.quote(repo)
@@ -9845,27 +9961,24 @@ class CfquantUpdater(object):
                 download_url,
                 headers={"User-Agent": "cfquant-updater/%s" % current_core_version()},
             )
-            with urllib.request.urlopen(request, timeout=90) as response:
-                data = response.read()
         except Exception as e:
             raise UpdateDownloadError("官网发布信息或包下载失败: %s" % (str(e) or repr(e))) from e
-        if not data:
-            raise UpdateDownloadError("官网下载包为空")
-        actual_sha256 = hashlib.sha256(data).hexdigest()
-        expected_sha256 = str(release.get("sha256") or "").strip().lower()
-        if expected_sha256 and actual_sha256.lower() != expected_sha256:
-            raise RuntimeError("官网包 SHA256 校验失败")
+        archive, received, actual_sha256 = _download_update_archive(request, 90, "官网")
         # Extract directly into the dedicated staging directory. Moving freshly
         # extracted directories with os.replace can fail on Windows (WinError 5).
         # The archive stays outside that tree, so names in it cannot overwrite it.
-        with io.BytesIO(data) as archive:
+        with archive:
+            _report_update_progress(phase="verify", message="正在校验官网下载包")
+            expected_sha256 = str(release.get("sha256") or "").strip().lower()
+            if expected_sha256 and actual_sha256.lower() != expected_sha256:
+                raise RuntimeError("官网包 SHA256 校验失败")
             self._safe_extract_zip(archive, output_dir)
         return {
             "method": "official-site-zip",
             "site_url": normalize_official_site_url(site_url),
             "url": download_url,
             "version": str(release.get("version") or ""),
-            "bytes": len(data),
+            "bytes": received,
             "sha256": actual_sha256,
             "release": {
                 "title": release.get("title") or "",
@@ -9896,15 +10009,11 @@ class CfquantUpdater(object):
         return ""
 
     def _download_github_archive(self, url, output_dir, method):
-        try:
-            req = urllib.request.Request(url, headers={"User-Agent": "cfquant-updater"})
-            with urllib.request.urlopen(req, timeout=60) as response:
-                data = response.read()
-        except Exception as e:
-            raise UpdateDownloadError(str(e) or repr(e)) from e
-        with io.BytesIO(data) as archive:
+        req = urllib.request.Request(url, headers={"User-Agent": "cfquant-updater"})
+        archive, received, digest = _download_update_archive(req, 60, "GitHub")
+        with archive:
             self._safe_extract_zip(archive, output_dir)
-        return {"method": method, "url": url, "bytes": len(data)}
+        return {"method": method, "url": url, "bytes": received, "sha256": digest}
 
     def _parse_github_repo(self, repo_url):
         value = str(repo_url or "").strip()
@@ -9932,7 +10041,11 @@ class CfquantUpdater(object):
                 target = os.path.abspath(os.path.join(root, name))
                 if not target.startswith(root + os.sep) and target != root:
                     raise RuntimeError("zip path escapes target: %s" % info.filename)
-            zf.extractall(root)
+            entries = zf.infolist()
+            _report_update_progress(phase="extract", message="正在解压更新包", completed_files=0, total_files=len(entries))
+            for index, info in enumerate(entries, 1):
+                zf.extract(info, root)
+                _report_update_progress(phase="extract", message="正在解压更新包", completed_files=index, total_files=len(entries))
 
     def _find_source_core(self, source_dir):
         source_dir = os.path.abspath(source_dir)
@@ -10254,6 +10367,7 @@ class CfquantProjectUpdater(object):
     def __init__(self):
         self._operation_condition = threading.Condition(threading.RLock())
         self._operation_state = None
+        self._last_operation = None
         self._active_trade_requests = 0
 
     @contextmanager
@@ -10267,6 +10381,8 @@ class CfquantProjectUpdater(object):
             started_at = time.time()
             state = {
                 "busy": True,
+                "operation_id": uuid.uuid4().hex,
+                "revision": 0,
                 "operation": operation,
                 "phase": "preparing",
                 "trade_locked": False,
@@ -10278,10 +10394,18 @@ class CfquantProjectUpdater(object):
                 "message": "正在准备项目更新" if operation == "update" else "正在准备项目回滚",
             }
             self._operation_state = state
+        previous = getattr(_UPDATE_PROGRESS, "callback", None)
+        _UPDATE_PROGRESS.callback = self._report_progress
         try:
-            yield
+            with qmt_update_maintenance():
+                yield
+        except Exception:
+            self._set_operation_phase("error", "更新未完成，请查看失败详情")
+            raise
         finally:
+            _UPDATE_PROGRESS.callback = previous
             with self._operation_condition:
+                self._last_operation = dict(self._operation_state or {}, busy=False)
                 self._operation_state = None
                 self._operation_condition.notify_all()
 
@@ -10310,7 +10434,7 @@ class CfquantProjectUpdater(object):
 
     def operation_status(self):
         with self._operation_condition:
-            state = dict(self._operation_state or {})
+            state = dict(self._operation_state or self._last_operation or {})
             if not state:
                 return {"busy": False}
             state["active_trade_requests"] = self._active_trade_requests
@@ -10326,8 +10450,19 @@ class CfquantProjectUpdater(object):
                     self._operation_state["message"] = "正在等待已提交的网页交易请求完成"
                     while self._active_trade_requests:
                         self._operation_condition.wait(0.25)
-                self._operation_state["phase"] = phase
-                self._operation_state["message"] = message
+                self._report_progress(dict(phase=phase, message=message))
+
+    def _report_progress(self, progress):
+        with self._operation_condition:
+            state = self._operation_state
+            if state is None:
+                return
+            if progress.get("phase") != state.get("phase"):
+                for key in ("completed_bytes", "total_bytes", "bytes_per_second", "completed_files", "total_files"):
+                    state.pop(key, None)
+            state.update(progress)
+            state["revision"] += 1
+            state["updated_at"] = time.time()
 
     def status(self, repo_url=None, ref=None, include_remote=True, force=False):
         repo_url = str(repo_url or DEFAULT_UPDATE_REPO_URL).strip()
@@ -10560,6 +10695,7 @@ class CfquantProjectUpdater(object):
         editable_install = None
         try:
             self._set_operation_phase("install", "正在覆盖项目源码")
+            self._report_progress(dict(phase="install", completed_files=0, total_files=len(rel_files)))
             for rel_path in rel_files:
                 src = os.path.join(source_root, rel_path.replace("/", os.sep))
                 dst = self._safe_target_path(rel_path)
@@ -10568,6 +10704,7 @@ class CfquantProjectUpdater(object):
                 self._prepare_target_file(dst)
                 shutil.copy2(src, dst)
                 copied.append(rel_path)
+                self._report_progress(dict(phase="install", completed_files=len(copied), total_files=len(rel_files)))
             entry_info = self._entry_update_info(changed)
             editable_install = {"deferred": True, "attempted": False}
             self._set_operation_phase("deploy", "正在同步最新 cfquant 核心和入口策略到 QMT 目录")
@@ -10741,7 +10878,7 @@ class CfquantProjectUpdater(object):
                 if normalized not in normalized_managed:
                     normalized_managed.append(normalized)
             manifest["managed_files"] = sorted(normalized_managed)
-            for rel_path in rel_files:
+            for index, rel_path in enumerate(rel_files, 1):
                 rel_path = self._normalize_rel(rel_path)
                 if not rel_path or self._is_excluded_path(rel_path, is_dir=False):
                     continue
@@ -10762,6 +10899,7 @@ class CfquantProjectUpdater(object):
                     except Exception:
                         pass
                 manifest["files"][rel_path] = item
+                self._report_progress(dict(phase="backup", completed_files=index, total_files=len(rel_files)))
             manifest["file_count"] = len(manifest["files"])
             self._write_json_file(os.path.join(temp_dir, "manifest.json"), manifest)
             os.replace(temp_dir, backup_dir)
@@ -10777,7 +10915,7 @@ class CfquantProjectUpdater(object):
         files_dir = os.path.join(backup_dir, "files")
         complete = bool(manifest.get("complete")) and int(manifest.get("format_version") or 0) >= 2
         desired_files = set()
-        for rel_path, item in files.items():
+        for index, (rel_path, item) in enumerate(files.items(), 1):
             rel_path = self._normalize_rel(rel_path)
             if not rel_path:
                 continue
@@ -10796,6 +10934,8 @@ class CfquantProjectUpdater(object):
                 self._remove_path(dst)
             elif os.path.isfile(dst):
                 os.remove(dst)
+            self._report_progress(dict(phase="restore", message="正在恢复备份文件",
+                                       completed_files=index, total_files=len(files)))
         if complete:
             current_files = set(self._source_rel_files(BASE_DIR))
             stale_files = sorted(current_files - desired_files, reverse=True)
@@ -11256,6 +11396,9 @@ def _write_qmt_bridge_identity_for_dir(row, qmt_dir_override=None, qmt_role="nor
             "accounts": accounts,
             "enabled": account_config_is_enabled(row),
             "mode": normalize_transport_mode(row.get("mode") or "ctypes"),
+            "socket_host": "127.0.0.1" if TCP_HOST in ("0.0.0.0", "::") else TCP_HOST,
+            "socket_port": TCP_PORT,
+            "socket_token": get_cfquant_config().get("token") or "cfquant",
             "qmt_role": qmt_role,
             "qmt_trade_dir": normalize_optional_path(row.get("qmt_trade_dir")),
             "pipe_name": normalize_pipe_name(os.environ.get("CFQUANT_PIPE_NAME") or DEFAULT_PIPE_NAME),
@@ -11639,6 +11782,8 @@ def auto_deploy_qmt_core_for_account(row, enabled=True):
 
 
 QMT_AUTO_LOGIN_LOCK = threading.RLock()
+QMT_UPDATE_OWNER = None
+QMT_UPDATE_DEPTH = 0
 
 
 def qmt_auto_login_supported_for_row(row):
@@ -12238,6 +12383,7 @@ def _qmt_auto_login_start_capture(paths):
     return {"started": True, "pid": process.pid, "script_path": script_path}
 
 
+@_qmt_launch_guard()
 def _qmt_auto_login_start_xtitclient(paths, use_link=False):
     vm_settings = normalize_qmt_vm_settings(
         paths.get("qmt_vm") if "qmt_vm" in paths else _qmt_vm_settings_for_qmt_dir(paths["bin_dir"]), strict=True,
@@ -12617,6 +12763,8 @@ def _qmt_component_login_worker(row, paths, pid, config_path):
 
     def should_cancel():
         with QMT_AUTO_LOGIN_LOCK:
+            if _qmt_update_is_paused():
+                return True
             if QMT_COMPONENT_JOBS.get(key) is not threading.current_thread():
                 return True
             session = _qmt_auto_login_saved_session(row)
@@ -12889,6 +13037,9 @@ def qmt_auto_login_apply_for_account(row, request=None, restart=False, reason="s
 
 
 def _qmt_auto_login_apply_for_target(row, request=None, restart=False, reason="save", strategy_deploy=None):
+    if _qmt_update_is_paused():
+        return {"configured": False, "deferred": True, "login_state": "maintenance",
+                "message": "更新维护期间暂停启动 QMT", "qmt_dir": (row or {}).get("qmt_dir", "")}
     row = row or {}
     requested_restart = bool(restart)
     settings = normalize_qmt_auto_login_settings(request, existing=row.get("qmt_auto_login"))
@@ -12960,6 +13111,8 @@ def _qmt_auto_login_apply_for_target(row, request=None, restart=False, reason="s
         return result
     try:
         with QMT_AUTO_LOGIN_LOCK:
+            if _qmt_update_is_paused():
+                raise ProjectUpdateBusyError("更新维护期间暂停启动 QMT")
             paths = _qmt_auto_login_paths(qmt_dir)
             paths = dict(paths, qmt_vm=normalize_qmt_vm_settings(row.get("qmt_vm"), strict=True))
             source = row.get("_qmt_binding_source_row")
@@ -13210,6 +13363,8 @@ class QmtAutoLoginRestartScheduler:
                 safe_print("QMT 自动重启调度失败: %s" % error)
 
     def run_pending(self, now=None):
+        if _qmt_update_is_paused():
+            return []
         if management_qmt_start_policy() is False:
             return []
         if WEB_CONFIG is None:
@@ -13240,6 +13395,8 @@ class QmtAutoLoginRestartScheduler:
                     directory = _qmt_component_job_key(row["qmt_dir"])
                     fired_key = "%s|%s|%s" % (directory, current_day, slot)
                     with QMT_AUTO_LOGIN_LOCK:
+                        if _qmt_update_is_paused():
+                            return results
                         state = _qmt_auto_login_read_state_locked()
                         fired = state.setdefault("scheduled_runs", {})
                         if fired_key in fired:
@@ -13268,6 +13425,8 @@ class QmtProcessWatchdog(QmtAutoLoginRestartScheduler):
         self.observed = {}
 
     def run_pending(self):
+        if _qmt_update_is_paused():
+            return []
         policy = management_qmt_start_policy()
         if policy is False or WEB_CONFIG is None:
             self.observed.clear()
@@ -13289,6 +13448,8 @@ class QmtProcessWatchdog(QmtAutoLoginRestartScheduler):
                 seen.add(key)
                 try:
                     with QMT_AUTO_LOGIN_LOCK:
+                        if _qmt_update_is_paused():
+                            return results
                         paths = _qmt_auto_login_paths(directory)
                         now = self.clock()
                         state = self.observed.setdefault(key, {"attempts": 0})
@@ -14147,9 +14308,9 @@ class ChannelStatusMonitor(object):
     def latest(self, bridge_id=DEFAULT_BRIDGE_ID, mode=None):
         bridge_id = normalize_bridge_id(bridge_id)
         requested_mode = normalize_transport_mode(
-            mode or ("lttx" if bridge_has_tcp_account(bridge_id) else "ctypes")
+            mode or ("socket" if bridge_has_tcp_account(bridge_id) else "ctypes")
         )
-        cache_key = "ctypes" if is_ctypes_transport_mode(requested_mode) else "lttx"
+        cache_key = "ctypes" if is_ctypes_transport_mode(requested_mode) else "socket"
         channels = bridge_channels(bridge_id)
         with self._lock:
             snapshots = self._snapshots.get(bridge_id) or {}
@@ -14187,15 +14348,15 @@ class ChannelStatusMonitor(object):
             try:
                 for bridge_id in current_bridges():
                     snapshots = {}
-                    for mode in ("ctypes", "lttx"):
-                        if mode == "lttx" and not bridge_has_tcp_account(bridge_id):
+                    for mode in ("ctypes", "socket"):
+                        if mode == "socket" and not bridge_has_tcp_account(bridge_id):
                             continue
                         bridge_started = time.time()
                         try:
                             if mode == "ctypes":
                                 snapshot = ctypes_bridge_status(bridge_id)
                             else:
-                                snapshot = probe_bridge_status(bridge_id=bridge_id, timeout=self.timeout, mode="lttx")
+                                snapshot = probe_bridge_status(bridge_id=bridge_id, timeout=self.timeout, mode="socket")
                             snapshot["bridge_id"] = bridge_id
                             snapshot["bridge_name"] = bridge_config(bridge_id)["name"]
                             snapshot["checked_at"] = time.time()
@@ -16024,8 +16185,8 @@ def save_account_pair(body):
 
 def ensure_account_runtime(mode):
     mode = normalize_transport_mode(mode)
-    results = {"mode": mode, "ctypes": None, "lttx": None}
-    results["lttx"] = tcp_readiness("账号运行配置预启动")
+    results = {"mode": mode, "ctypes": None, "socket": None}
+    results["socket"] = tcp_readiness("账号运行配置预启动")
     try:
         results["ctypes"] = start_pipe_hub()
     except Exception as error:
@@ -16747,8 +16908,8 @@ def save_transport(body):
     mode = body.get("mode") or body.get("transport") or body.get("transport_mode")
     bridge_id = body.get("bridge_id") or DEFAULT_BRIDGE_ID
     mode = normalize_transport_mode(mode)
-    lttx = tcp_readiness("运行模式切换预启动")
-    if mode == "lttx":
+    tcp = tcp_readiness("运行模式切换预启动")
+    if mode == "socket":
         readiness = _advanced_mode_readiness(bridge_id)
         if not readiness["ready"]:
             missing = "、".join(readiness["missing"]) or "普通通道、交易通道"
@@ -16763,9 +16924,9 @@ def save_transport(body):
     return {
         "transport": info,
         "client": transport_info()["client"],
-        "readiness": _advanced_mode_readiness(bridge_id) if mode == "lttx" else {"ready": True, "mode": mode},
+        "readiness": _advanced_mode_readiness(bridge_id) if mode == "socket" else {"ready": True, "mode": mode},
         "pipe_hub": hub,
-        "lttx": lttx,
+        "socket": tcp,
     }
 
 
@@ -16879,8 +17040,6 @@ def management_status():
         "account_configs": WEB_CONFIG.account_configs(),
         "socket_host": TCP_HOST,
         "socket_port": TCP_PORT,
-        "lttx_host": TCP_HOST,  # Older management SDKs read these fields.
-        "lttx_port": TCP_PORT,
         **management_version_state(),
     }
 
@@ -17141,8 +17300,8 @@ def runtime_probe_modes(bridge_id=None):
             continue
         if mode not in modes:
             modes.append(mode)
-    if bridge_has_tcp_account(bridge_id) and "lttx" not in modes:
-        modes.append("lttx")
+    if bridge_has_tcp_account(bridge_id) and "socket" not in modes:
+        modes.append("socket")
     if not modes:
         modes.append(default_runtime_client_mode())
     if not any(is_ctypes_transport_mode(item) for item in modes):
@@ -17616,6 +17775,7 @@ def project_update_status(repo_url=None, ref=None, include_remote=True, force=Fa
     return PROJECT_UPDATER.status(repo_url=repo_url, ref=ref, include_remote=include_remote, force=force)
 
 
+@qmt_update_maintenance()
 def project_update_github(body):
     body = body or {}
     qmt_update_preflight(body=dict(body, auto_close_qmt=True), rows=WEB_CONFIG.account_configs().values())
@@ -17624,6 +17784,7 @@ def project_update_github(body):
     return PROJECT_UPDATER.update_from_github(repo_url, ref)
 
 
+@qmt_update_maintenance()
 def project_update_official(body):
     body = body or {}
     qmt_update_preflight(body=dict(body, auto_close_qmt=True), rows=WEB_CONFIG.account_configs().values())
@@ -17634,6 +17795,7 @@ def project_update_official(body):
     )
 
 
+@qmt_update_maintenance()
 def project_update_rollback(body):
     body = body or {}
     qmt_update_preflight(body=dict(body, auto_close_qmt=True), rows=WEB_CONFIG.account_configs().values())
@@ -18959,13 +19121,17 @@ class CfquantWebHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/user-profile/avatar":
             self._handle_avatar_upload(parsed)
             return
-        if parsed.path == "/api/updates/upload":
-            self._handle_update_upload(parsed)
+        if parsed.path in ("/api/updates/upload", "/api/project-updates/upload"):
+            try:
+                with qmt_update_maintenance():
+                    if parsed.path == "/api/updates/upload":
+                        self._handle_update_upload(parsed)
+                    else:
+                        self._handle_project_update_upload(parsed)
+            except ProjectUpdateBusyError as error:
+                self._write_json(dict(fail(error, 409), code="project_update_busy"), status=409)
             return
-        if parsed.path == "/api/project-updates/upload":
-            self._handle_project_update_upload(parsed)
-            return
-        trade_guard = PROJECT_UPDATER.trade_request(parsed.path)
+        trade_guard = _web_update_request_guard(parsed.path)
         try:
             trade_guard.__enter__()
         except ProjectUpdateBusyError as e:
@@ -19608,6 +19774,8 @@ class CfquantWebHandler(BaseHTTPRequestHandler):
                 repo_url = (query.get("repo_url") or query.get("url") or [""])[0]
                 ref = (query.get("ref") or query.get("branch") or query.get("tag") or [""])[0]
                 self._write_json(ok(bridge_update_status(bridge_id, repo_url=repo_url, ref=ref)))
+            elif parsed.path == "/api/project-updates/progress":
+                self._write_json(ok(PROJECT_UPDATER.operation_status()))
             elif parsed.path == "/api/project-updates/status":
                 repo_url = (query.get("repo_url") or query.get("url") or [""])[0]
                 ref = (query.get("ref") or query.get("branch") or query.get("tag") or [""])[0]
@@ -19656,7 +19824,7 @@ class CfquantWebHandler(BaseHTTPRequestHandler):
                     "events": QUOTES.latest(since=since, limit=limit, subscribe_id=subscribe_id),
                     "status": QUOTES.status(),
                 }))
-            elif parsed.path in ("/api/tcp", "/api/lttx"):
+            elif parsed.path == "/api/tcp":
                 self._write_json(ok(tcp_status()))
             elif parsed.path == "/api/status":
                 account_id = str((query.get("account_id") or [""])[0] or "").strip()

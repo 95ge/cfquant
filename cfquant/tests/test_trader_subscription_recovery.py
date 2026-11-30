@@ -115,7 +115,7 @@ class Publisher:
         self.subscribers.clear()
 
 
-@pytest.fixture(params=["pipe", "lttx", "web"])
+@pytest.fixture(params=["pipe", "socket", "web"])
 def env(request, monkeypatch):
     publisher = Publisher()
     clients = []

@@ -130,7 +130,7 @@ def test_normal_queue_delay_is_not_native_time(monkeypatch):
     assert qmt["native_ms"] == qmt["execute_ms"] == 7
 
 
-@pytest.fixture(params=[PipeRpcClient, SocketRpcClient], ids=["pipe", "lttx"])
+@pytest.fixture(params=[PipeRpcClient, SocketRpcClient], ids=["pipe", "socket"])
 def rpc(request, monkeypatch):
     client = request.param(client_id="offline-timing", timeout=.001)
     state = SimpleNamespace(client=client, respond=True, old=False, error=False)

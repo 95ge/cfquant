@@ -4,9 +4,9 @@ import os
 from .channels import bridge_id_from_env, channels_for_bridge
 
 
-DEFAULT_HOST = os.environ.get("CFQUANT_SOCKET_HOST", os.environ.get("CFQUANT_LTTX_HOST", "127.0.0.1"))
-DEFAULT_PORT = int(os.environ.get("CFQUANT_SOCKET_PORT", os.environ.get("CFQUANT_LTTX_PORT", "2049")))
-DEFAULT_TOKEN = os.environ.get("CFQUANT_SOCKET_TOKEN", os.environ.get("CFQUANT_LTTX_TOKEN", "LTtx"))
+DEFAULT_HOST = os.environ.get("CFQUANT_SOCKET_HOST") or "127.0.0.1"
+DEFAULT_PORT = int(os.environ.get("CFQUANT_SOCKET_PORT") or "2049")
+DEFAULT_TOKEN = os.environ.get("CFQUANT_SOCKET_TOKEN") or "cfquant"
 DEFAULT_TRANSPORT = os.environ.get("CFQUANT_TRANSPORT", "auto")
 DEFAULT_PIPE_NAME = os.environ.get("CFQUANT_PIPE_NAME", r"\\.\pipe\cfquant_pipe_hub")
 DEFAULT_PIPE_CONNECT_TIMEOUT_MS = int(os.environ.get("CFQUANT_PIPE_CONNECT_TIMEOUT_MS", "3000"))

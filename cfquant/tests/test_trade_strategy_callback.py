@@ -69,7 +69,7 @@ def lite_bridge(path):
     return bridge
 
 
-@pytest.fixture(params=['pipe', 'lttx'] + LITE_PATHS, ids=lambda value: value.stem if isinstance(value, Path) else value)
+@pytest.fixture(params=['pipe', 'socket'] + LITE_PATHS, ids=lambda value: value.stem if isinstance(value, Path) else value)
 def bridge(request):
     if isinstance(request.param, Path):
         instance = lite_bridge(request.param)

@@ -60,7 +60,7 @@ def main():
     parser = argparse.ArgumentParser(description="Subscribe whole quote and print latency for one symbol.")
     parser.add_argument("--symbol", default="603881.SH", help="Symbol to display, default: 603881.SH")
     parser.add_argument("--bridge-id", default="default")
-    parser.add_argument("--transport", default="pipe", choices=["pipe", "lttx"])
+    parser.add_argument("--transport", default="auto", choices=["auto", "center", "tcp", "socket", "direct_tcp", "pipe"])
     parser.add_argument("--timeout", type=float, default=15)
     parser.add_argument("--raw", action="store_true", help="Print the full quote dict for the symbol.")
     parser.add_argument("--miss-log-interval", type=int, default=200, help="Print one miss summary every N callbacks; 0 disables.")

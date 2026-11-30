@@ -41,10 +41,10 @@ def configure_center_paths():
 def configure_center_transport():
     """Apply CLI environment changes after the package's eager SDK imports."""
     from .config import configure
-    configure(host=os.environ.get('CFQUANT_SOCKET_HOST') or os.environ.get('CFQUANT_LTTX_HOST'),
-              port=os.environ.get('CFQUANT_SOCKET_PORT') or os.environ.get('CFQUANT_LTTX_PORT'),
-              token=os.environ.get('CFQUANT_SOCKET_TOKEN') or os.environ.get('CFQUANT_LTTX_TOKEN'),
-              pipe_name=os.environ.get('CFQUANT_PIPE_NAME'))
+    configure(host=os.environ.get('CFQUANT_SOCKET_HOST') or None,
+              port=os.environ.get('CFQUANT_SOCKET_PORT') or None,
+              token=os.environ.get('CFQUANT_SOCKET_TOKEN') or None,
+              pipe_name=os.environ.get('CFQUANT_PIPE_NAME') or None)
 
 
 def runtime_root():

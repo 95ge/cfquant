@@ -52,7 +52,7 @@ def lite_bridge(path):
 
 
 @pytest.fixture(params=[TxTradeBridge, PipeTradeBridge, NormalQmtBridge, PipeNormalQmtBridge] + LITE_PATHS,
-                ids=['lttx', 'ctypes', 'normal', 'pipe-normal'] + [path.stem for path in LITE_PATHS])
+                ids=['socket', 'ctypes', 'normal', 'pipe-normal'] + [path.stem for path in LITE_PATHS])
 def connected(request, monkeypatch):
     account = StockAccount("TEST_ONLY", "STOCK")
     account.bridge_id = "test_only"

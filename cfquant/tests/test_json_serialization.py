@@ -111,7 +111,7 @@ def test_response_missing_values_keep_existing_null_behavior():
     assert protocol.loads_message(raw)["result"] == {"price": None, "missing": None, "id": BIG_ID}
 
 
-@pytest.fixture(params=[SocketRpcClient, ChannelRpcClient, PipeRpcClient], ids=["lttx", "web-lttx", "pipe"])
+@pytest.fixture(params=[SocketRpcClient, ChannelRpcClient, PipeRpcClient], ids=["socket", "center", "pipe"])
 def transport(request, monkeypatch):
     kwargs = {"client_id": "offline-json-test", "timeout": 0.01}
     if request.param is ChannelRpcClient:
@@ -131,7 +131,7 @@ def transport(request, monkeypatch):
             client._pending[msg["id"]].put({"ok": True, "result": {"order_id": BIG_ID, "accepted": True}})
 
     def push(kind, raw, channel):
-        # This is the JSON boundary inside LTtx; all custom numbers must be gone.
+        # This is the JSON boundary inside TCP; all custom numbers must be gone.
         frame = json.loads(json.dumps({"kind": kind, "payload": raw, "channel": channel}, allow_nan=False))
         send(frame["payload"])
         return {"code": 0}

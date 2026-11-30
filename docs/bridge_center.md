@@ -2,7 +2,7 @@
 
 核对日期：2026-11-30。本文维护连接配置、升级顺序、队列与故障语义；组件职责和完整数据流见[运行架构](architecture.md)。
 
-A 直接承接 SDK 请求、行情分发和账户事件。LTtx 已从运行链路与安装包移除；升级时必须同时更新 A、QMT 桥接和 Python SDK，旧 LTtx 客户端不能连接新协议端口。
+A 直接承接 SDK 请求、行情分发和账户事件。升级时同时更新 A、QMT 桥接和 Python SDK，使连接协议与配置保持一致。
 
 ```mermaid
 flowchart LR
@@ -19,9 +19,9 @@ A 的业务进程负责算法/条件任务、账号配置、QMT 自动登录与�
 
 ## 依赖、启动与升级
 
-新传输使用 Python 标准库 `socket`、`asyncio` 和 `threading`，没有增加运行时依赖，不会在连接时自动执行 pip 安装。不再提供 `cfquant.tx`、独立 `tx.py` 或 `cfquant[zmq]`。
+传输使用 Python 标准库 `socket`、`asyncio` 和 `threading`，不会在连接时自动执行 pip 安装。
 
-SDK 使用 `CenterRpcClient` / `SocketRpcClient` 和 `tcp_transport.py` 直连 A，不导入或回退到 LTtx。旧 `LTtxRpcClient`、`WebLttxRpcClient` 类名已移除；常规 `xtdata`、`xttrader` 调用无需改成新的 API。
+SDK 使用 `CenterRpcClient` / `SocketRpcClient` 和 `tcp_transport.py` 直连 A；常规 `xtdata`、`xttrader` 调用方式保持一致。
 
 ```powershell
 python -m pip install -r requirements.txt
@@ -33,15 +33,19 @@ cfquant center --socket-host 127.0.0.1 --socket-port 2049 --no-web
 
 `--no-web` 关闭页面展示，业务与管理 API 继续运行。旧的 `cfquant serve`、`cfquant_web_server.py` 和批处理入口继续启动 A，无需另外部署分发服务。
 
-环境变量以 `CFQUANT_SOCKET_HOST`、`CFQUANT_SOCKET_PORT`、`CFQUANT_SOCKET_TOKEN` 为准，未设置时兼容对应的 `CFQUANT_LTTX_*`。旧 `--lttx-host/--lttx-port` 是新参数的别名。默认 token 仍为字符串 `LTtx`，仅用于配置兼容；自定义 token 必须在 A、SDK 和 TCP 模式 QMT 中一致。
+环境变量使用 `CFQUANT_SOCKET_HOST`、`CFQUANT_SOCKET_PORT`、`CFQUANT_SOCKET_TOKEN`，命令行使用 `--socket-host`、`--socket-port`。默认通信 token 为 `cfquant`；自定义 token 必须在 A、SDK 和 TCP 模式 QMT 中一致。它与网页 HTTP API Key 不同。
 
-管理 SDK 使用 `RuntimeManager(socket_port=2049)`。旧 `lttx_port` 参数及历史账户绑定中的 `mode="lttx"` 只作为配置迁移入口，实际均使用新 TCP 实现。旧配置名称和默认 token 不代表安装包包含 LTtx。
+管理 SDK 使用 `RuntimeManager(socket_port=2049)`。账号绑定使用 `mode="socket"` 表示 TCP 高级模式，`mode="lite_advanced"` 表示管道高级模式。状态响应使用 `socket_host`、`socket_port` 和 `modes.socket`。
+
+升级至 0.2.88 时，已保存的账号 JSON、SQLite 模式设置和 QMT 身份配置会迁移到新命名。发生修改的 JSON 或 SQLite 文件先保存同目录的 `.before-socket-config.bak` 备份；无法保存迁移时会报告错误。账号、登录设置及自定义通信 token 保留，旧默认 token 更新为 `cfquant`。远程管理保存的启动环境与资源记录也按新字段读取。旧名称只在存量配置迁移中识别，不作为新请求的别名。
+
+用户脚本和系统环境变量需要自行改成上述名称：旧 `CFQUANT_LTTX_*`、`--lttx-*`、`RuntimeManager(lttx_port=...)`、`/api/lttx` 和 SDK 的 `web`、`web_lttx` 等参数已停用。旧 `mode="lttx"` 仅在读取已有配置文件时迁移，新提交的绑定应使用 `socket`。SDK 显式直达频道请用 `transport="direct_tcp"`，常规接入使用 `center`。
 
 远程部署可用 `CFQUANT_SOCKET_BIND_HOST` 指定 A 的监听地址，SDK 的 host 必须是可连接的服务地址。TCP token 认证不提供链路加密，应在受信任网络或已有的加密隧道内使用。多个实例须分别配置 TCP 端点、命名管道和状态目录。
 
 升级顺序：
 
-1. 在维护窗口停止旧 A 和旧 LTtx，确认原 TCP 端口已释放。
+1. 在维护窗口停止旧 A 与历史通信进程，确认原 TCP 端口已释放。
 2. 更新源码或安装包及依赖，重新部署所用 QMT 策略入口；极致模式须同步更新主、SH、SZ 自包含脚本。
 3. 启动 A，重载 QMT 桥接并重启 SDK 策略进程。刷新网页不会替换旧运行时。
 4. 核对只读查询、账户回调及行情订阅，验证零消费者时停止外送、算法任务取得订阅后恢复外送、最后退订后停止。
@@ -58,7 +62,7 @@ subscription_id = xtdata.subscribe_whole_quote(['SH', 'SZ'], callback=print)
 xtdata.unsubscribe_quote(subscription_id)
 ```
 
-`auto`、`center`、`tcp`、`socket` 都进入 A 的 `cfquant.center.request`，旧 `web` / `web_lttx` 配置也映射到 A。`get_full_tick` 仍查询 QMT，不要求先订阅全推，不替换为未经验证的缓存。
+`auto`、`center`、`tcp`、`socket` 都进入 A 的 `cfquant.center.request`。`get_full_tick` 查询 QMT，不要求先订阅全推，不替换为未经验证的缓存。
 
 交易回包、普通行情查询、大型历史查询/下载以及全推订阅使用独立 SDK 连接。QMT 命名管道增加独立的 `qmt_quote` 上行连接，大包不再排在交易回包之前。核心查询、交易、控制探测及业务任务使用独立执行队列，交易按账户保持必要顺序；原生 QMT API 仍遵守其线程约束，拆分网络不能保证所有原生调用都能并行。
 
@@ -76,7 +80,7 @@ TCP 支持跨多次收发的变长帧，正文上限为 128 MiB，元数据上�
 
 ## 状态与运维
 
-`GET /api/pipe-hub` 的 `status.center` 包含 TCP 连接与频道订阅数、`quote_consumers`、执行器及业务服务状态。`GET /api/tcp` 返回 A 的 TCP 状态；旧 `/api/lttx` 暂保留为只读状态兼容入口，返回 `transport='tcp'`。旧 `/api/lttx/start`、`/api/lttx/stop` 已删除，不再独立启停消息服务。QMT 发送遥测分别列出普通发送队列与 `quotes` 队列。
+`GET /api/pipe-hub` 的 `status.center` 包含 TCP 连接与频道订阅数、`quote_consumers`、执行器及业务服务状态。`GET /api/tcp` 返回 A 的 TCP 状态，`transport='tcp'`。TCP 随 A 启停。QMT 发送遥测分别列出普通发送队列与 `quotes` 队列。
 
 业务日志位于 `log/center/services.log`。配置、任务恢复及订阅意图仍持久保存。行情分发不写磁盘；Web 历史展示是独立的有界内存缓存，`CFQUANT_WEB_QUOTE_HISTORY_BYTES` 默认 64 MiB，历史淘汰不表示实时流丢包。HTTP 并发上限由 `CFQUANT_HTTP_WORKERS` 控制，默认 64；慢 HTTP 连接不占用 TCP 请求执行器。
 

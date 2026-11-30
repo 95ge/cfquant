@@ -571,7 +571,7 @@ class XtQuantTrader(object):
             except CfquantError as error:
                 message = str(error).lower()
                 if ("cfquant.account_subscription_status" not in message or
-                        not message.startswith(("unsupported action:", "unsupported external web_lttx action:"))):
+                        not message.startswith(("unsupported action:", "unsupported external center action:"))):
                     raise
                 self._subscription_probe_after[key] = time.monotonic() + 60.0
             else:

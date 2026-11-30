@@ -195,7 +195,7 @@ def paper_order(run, trader, account, direct, confirmation):
     state_lock = threading.RLock()
     cancel_finished = threading.Event()
     t0 = time.monotonic()
-    run.order.update({"submitted": True, "submission_started_at": now(), "route": "direct_lttx/trade; no order transport fallback"})
+    run.order.update({"submitted": True, "submission_started_at": now(), "route": "direct_tcp/trade; no order transport fallback"})
     with (run.directory / "订单已提交标记.json").open("x", encoding="utf-8") as stream:
         json.dump(run.order, stream, ensure_ascii=False, indent=2)
 
@@ -362,7 +362,7 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     config = json.loads((ROOT / "runtime/config/cfquant_web_config.json").read_text(encoding="utf-8"))
     selected = (config.get("account_configs") or {}).get("default:STOCK:" + settings.account_id, {})
-    if settings.account_id != config.get("default_account_id") or selected.get("mode") != "lttx" or not selected.get("enabled"):
+    if settings.account_id != config.get("default_account_id") or selected.get("mode") != "socket" or not selected.get("enabled"):
         raise RuntimeError("Default enabled account and advanced mode do not match the explicit test target")
     output_dir = str(settings.output_dir or "").strip()
     directory = Path(output_dir).expanduser() if output_dir else ROOT / "private_docs" / (

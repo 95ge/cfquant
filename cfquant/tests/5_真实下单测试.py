@@ -15,7 +15,7 @@ from cfquant.xttype import StockAccount
 
 # ======================== 用户配置区 ========================
 # 直接修改下面的配置，然后运行本文件；不读取命令行参数。
-TRANSPORT = "auto"       # auto 自动发现；也可填写 ctypes、web_lttx 或 lttx
+TRANSPORT = "auto"       # auto 自动发现；也可填写 ctypes、center 或 tcp
 BRIDGE_ID = "default"
 REQUEST_TIMEOUT = 15.0    # 请求超时，单位秒
 ACCOUNT_ID = "8885060548"
@@ -125,13 +125,13 @@ def print_external_logs(stage, captured, show=False):
 def requested_transport_text(transport):
     mode = str(transport or "").strip().lower()
     if mode in ("pipe", "ctypes", "named_pipe", "named-pipe"):
-        return "请求通信模式：ctypes/PipeHub，本机 Python 通过 named pipe 连接 cfquant_pipe_hub，不经过 LTtx。"
-    if mode in ("lttx", "tx", "socket"):
-        return "请求通信模式：LTtx，本机 Python 通过 LTtx 连接 QMT 交易桥。"
-    if mode in ("web", "web_lttx", "lttx_web", "web-lttx", "lttx-web"):
-        return "请求通信模式：Web LTtx，本机 Python 先通过 LTtx 到 Web 统一路由，再由 Web 按账号选择实际交易桥。"
+        return "请求通信模式：ctypes/PipeHub，本机 Python 通过 named pipe 连接 cfquant_pipe_hub，不经过 TCP。"
+    if mode in ("socket", "tx", "socket"):
+        return "请求通信模式：TCP，本机 Python 通过 TCP 连接 QMT 交易桥。"
+    if mode in ("web", "center", "center", "center", "center"):
+        return "请求通信模式：Web TCP，本机 Python 先通过 TCP 到 Web 统一路由，再由 Web 按账号选择实际交易桥。"
     if mode == "auto":
-        return "请求通信模式：auto，cfquant 会先探测 Web LTtx 路由；没有可用路由时通常回退到 ctypes/PipeHub。"
+        return "请求通信模式：auto，cfquant 会先探测 Web TCP 路由；没有可用路由时通常回退到 ctypes/PipeHub。"
     return "请求通信模式：%s，未识别为内置说明类型。" % (transport or "")
 
 
@@ -158,15 +158,15 @@ def client_connection_info(trader):
         })
     elif class_name == "ChannelRpcClient":
         info.update({
-            "transport_name": "Web LTtx route",
-            "lttx_host": getattr(client, "host", ""),
-            "lttx_port": getattr(client, "port", ""),
+            "transport_name": "Web TCP route",
+            "socket_host": getattr(client, "host", ""),
+            "socket_port": getattr(client, "port", ""),
         })
     elif hasattr(client, "host") and hasattr(client, "port"):
         info.update({
-            "transport_name": "LTtx direct",
-            "lttx_host": getattr(client, "host", ""),
-            "lttx_port": getattr(client, "port", ""),
+            "transport_name": "TCP direct",
+            "socket_host": getattr(client, "host", ""),
+            "socket_port": getattr(client, "port", ""),
         })
     else:
         info["transport_name"] = class_name
@@ -185,8 +185,8 @@ def print_connection_info(info):
     )
     if info.get("pipe_name"):
         print_info("PipeHub 连接信息", pipe_name=info.get("pipe_name"), connect_timeout_ms=info.get("connect_timeout_ms"))
-    if info.get("lttx_host") or info.get("lttx_port"):
-        print_info("LTtx 连接信息", host=info.get("lttx_host"), port=info.get("lttx_port"))
+    if info.get("socket_host") or info.get("socket_port"):
+        print_info("TCP 连接信息", host=info.get("socket_host"), port=info.get("socket_port"))
 
 
 def pick_value(obj, *names):

@@ -113,9 +113,12 @@ def _load_runtime_config():
                 with opener() as f:
                     data = json.loads(f.read())
                 if isinstance(data, dict):
-                    return data
-            except Exception:
-                pass
+                    from cfquant.transport_config import load_transport_config
+                    return load_transport_config(path)
+            except Exception as error:
+                from cfquant.transport_config import TransportConfigMigrationError
+                if isinstance(error, TransportConfigMigrationError):
+                    raise
     return {}
 
 
@@ -318,9 +321,9 @@ for _channel_key in ("normal", "callback"):
 
 _cf_bridge = start_normal_bridge(
     None,
-    ip=RUNTIME_CONFIG.get("socket_host") or os.environ.get("CFQUANT_SOCKET_HOST") or os.environ.get("CFQUANT_LTTX_HOST") or "127.0.0.1",
-    port=int(RUNTIME_CONFIG.get("socket_port") or os.environ.get("CFQUANT_SOCKET_PORT") or os.environ.get("CFQUANT_LTTX_PORT") or 2049),
-    token=RUNTIME_CONFIG.get("socket_token") or os.environ.get("CFQUANT_SOCKET_TOKEN") or os.environ.get("CFQUANT_LTTX_TOKEN") or "LTtx",
+    ip=RUNTIME_CONFIG.get("socket_host") or os.environ.get("CFQUANT_SOCKET_HOST") or "127.0.0.1",
+    port=int(RUNTIME_CONFIG.get("socket_port") or os.environ.get("CFQUANT_SOCKET_PORT") or 2049),
+    token=RUNTIME_CONFIG.get("socket_token") or os.environ.get("CFQUANT_SOCKET_TOKEN") or "cfquant",
     request_channel=BRIDGE_CHANNELS["normal"],
     callback_event_channel=BRIDGE_CHANNELS["callback"],
     bridge_id=BRIDGE_ID,

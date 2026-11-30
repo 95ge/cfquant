@@ -11,8 +11,8 @@ from cfquant.client import CfquantTimeout
 def routing(monkeypatch):
     monkeypatch.setattr(web, 'WEB_CONFIG', None)
     monkeypatch.setattr(web, 'resolve_bridge_id', lambda **kw: kw.get('bridge_id') or 'test_bridge')
-    monkeypatch.setattr(web, 'resolve_account_mode', lambda *args, **kw: 'lttx')
-    monkeypatch.setattr(web, 'default_runtime_client_mode', lambda: 'lttx')
+    monkeypatch.setattr(web, 'resolve_account_mode', lambda *args, **kw: 'socket')
+    monkeypatch.setattr(web, 'default_runtime_client_mode', lambda: 'socket')
     monkeypatch.setattr(web, 'account_market_route_config', lambda **kw: ({}, {}))
     calls = []
     def request(*args, **kwargs):
@@ -37,7 +37,7 @@ def test_external_native_call_keeps_bridge_normal_channel_and_real_client(routin
     assert args[:3] == ('office', 'normal', 'qmt_inner.call')
     assert args[3]['_inner_client_id'] == 'real-client'
     assert args[3]['args'] == params['args']
-    assert kwargs['mode'] == 'lttx'
+    assert kwargs['mode'] == 'socket'
 
 
 def test_external_native_call_resolves_bridge_from_account_without_bridge_id(routing):
@@ -53,7 +53,7 @@ def test_external_native_call_resolves_bridge_from_account_without_bridge_id(rou
     assert args[:3] == ('test_bridge', 'normal', 'qmt_inner.call')
     assert args[3]['account_id'] == '55009948'
     assert not args[3].get('bridge_id')
-    assert kwargs['mode'] == 'lttx'
+    assert kwargs['mode'] == 'socket'
 
 
 def test_external_native_call_without_account_uses_current_data_provider(routing, monkeypatch):
@@ -74,7 +74,7 @@ def test_external_native_call_without_account_uses_current_data_provider(routing
     assert args[3]['account_type'] == 'STOCK'
     assert args[3]['account_key'] == 'provider-key'
     assert not args[3].get('bridge_id')
-    assert kwargs['mode'] == 'lttx'
+    assert kwargs['mode'] == 'socket'
 
 
 def test_web_does_not_fallback_after_ambiguous_native_order_timeout(routing):

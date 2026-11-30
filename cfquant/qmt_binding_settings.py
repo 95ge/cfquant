@@ -33,7 +33,7 @@ def normalize_qmt_runtime_settings(value=None, existing=None, strict=False):
 def qmt_runtime_identity(row, global_log_enabled=True):
     settings = normalize_qmt_runtime_settings((row or {}).get("qmt_runtime"))
     enabled = settings["log_enabled"]
-    if (row or {}).get("mode") == "lttx":
+    if (row or {}).get("mode") == "socket":
         enabled = None  # Advanced entries keep their existing global controls.
     return {"qmt_timer_interval_ms": settings["timer_interval_ms"],
             "qmt_log_enabled": bool(global_log_enabled) if enabled is None else enabled}

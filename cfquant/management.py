@@ -94,16 +94,13 @@ class RuntimeManager:
 
     def __init__(self, home=None, *, port=8765, python_executable=None,
                  base_url=None, api_key=None, timeout=30, socket_port=None,
-                 pipe_name=None, lttx_port=None):
+                 pipe_name=None):
         default = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "cfquant-managed"
         self.home = _path(home or default)
         self.project_dir = self.home / "service"
         self.python_executable = str(_path(python_executable or sys.executable))
         self.port = int(port)
-        if socket_port is not None and lttx_port is not None and int(socket_port) != int(lttx_port):
-            raise ValueError("socket_port conflicts with the legacy lttx_port setting")
-        self.socket_port = int(socket_port if socket_port is not None else
-                               lttx_port if lttx_port is not None else 2049)
+        self.socket_port = int(socket_port if socket_port is not None else 2049)
         if not 0 < self.port < 65536 or not 0 < self.socket_port < 65536:
             raise ValueError("port must be between 1 and 65535")
         self.base_url = (base_url or "http://127.0.0.1:%s" % self.port).rstrip("/")
@@ -367,8 +364,7 @@ class RuntimeManager:
         """Point data/trading clients at center A through this service's TCP endpoint."""
         info = self.status()
         from . import configure
-        configure(host=info.get("socket_host") or info.get("lttx_host"),
-                  port=info.get("socket_port") or info.get("lttx_port"), transport="center")
+        configure(host=info.get("socket_host"), port=info.get("socket_port"), transport="center")
 
 
 class RemoteManager:

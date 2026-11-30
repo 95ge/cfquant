@@ -85,7 +85,7 @@ class FakeQmt:
 
 
 @pytest.fixture(params=[NormalQmtBridge, PipeNormalQmtBridge] + LITE_PATHS,
-                ids=["lttx", "ctypes"] + [path.stem for path in LITE_PATHS])
+                ids=["socket", "ctypes"] + [path.stem for path in LITE_PATHS])
 def bridge(request):
     cls = lite_bridge_class(request.param) if isinstance(request.param, Path) else request.param
     result = cls(FakeQmt(), show=False, schedule_timer=False)
@@ -484,7 +484,7 @@ def store(monkeypatch):
     def request(action, params, **kwargs):
         calls.append((action, params, kwargs))
         return {"result": {"subscribe_id": str(len(calls)), "publish_existing": False},
-                "bridge_id": kwargs.get("bridge_id") or "default", "channel": "normal", "mode": "lttx"}
+                "bridge_id": kwargs.get("bridge_id") or "default", "channel": "normal", "mode": "socket"}
 
     def unsubscribe(bridge_id, channel, sub_id, **kwargs):
         # RPC must not hold the event-store lock: quote callbacks use another thread.

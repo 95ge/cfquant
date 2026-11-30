@@ -153,7 +153,7 @@ def managed_request(client, raw_request, action, params, timeout):
         try:
             value = raw_request('cfquant.subscriptions', {'op': 'capabilities'}, timeout=3)
         except Exception as error:
-            if not str(error).lower().startswith(('unsupported action:', 'unsupported external web_lttx action:')):
+            if not str(error).lower().startswith(('unsupported action:', 'unsupported external center action:')):
                 raise
             client._subscription_protocol = False
         else:

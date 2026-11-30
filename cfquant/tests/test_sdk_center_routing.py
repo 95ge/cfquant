@@ -36,7 +36,7 @@ def wire(monkeypatch):
     return sent, respond
 
 
-@pytest.mark.parametrize('transport', ['auto', 'center', 'tcp', 'socket', 'web', 'web_lttx'])
+@pytest.mark.parametrize('transport', ['auto', 'center', 'tcp', 'socket'])
 def test_request_timeout_keeps_same_center_when_it_later_recovers(monkeypatch, wire, transport):
     sent, respond = wire
     registry_reads = []
@@ -63,7 +63,7 @@ def test_management_configures_center_then_trader_uses_center(monkeypatch, wire)
         monkeypatch.setitem(config._config, key, config._config[key])
     monkeypatch.setattr(cfquant, 'configure', config.configure)
     runtime = RuntimeManager(base_url='http://offline.invalid')
-    monkeypatch.setattr(runtime, 'status', lambda: {'lttx_host': '127.0.0.1', 'lttx_port': 12049})
+    monkeypatch.setattr(runtime, 'status', lambda: {'socket_host': '127.0.0.1', 'socket_port': 12049})
     runtime.configure_client()
     assert config.get_config()['transport'] == 'center'
     trader = XtQuantTrader()
@@ -78,8 +78,8 @@ def test_management_configures_center_then_trader_uses_center(monkeypatch, wire)
         trader.stop()
 
 
-@pytest.mark.parametrize('transport', ['auto', 'center', 'tcp', 'socket', 'web', 'web_lttx'])
-def test_default_market_client_honors_legacy_configuration_without_web(monkeypatch, wire, transport):
+@pytest.mark.parametrize('transport', ['auto', 'center', 'tcp', 'socket'])
+def test_default_market_client_uses_center_without_web(monkeypatch, wire, transport):
     monkeypatch.setattr(client, '_default_client', None)
     monkeypatch.setitem(config._config, 'transport', transport)
     monkeypatch.setitem(config._config, 'web_request_channel', 'old.web.request')
@@ -104,7 +104,7 @@ def test_application_services_use_center_without_web_discovery(monkeypatch, wire
         rpc.close()
 
 
-@pytest.mark.parametrize('transport', ['auto', 'web_lttx'])
+@pytest.mark.parametrize('transport', ['auto', 'center'])
 def test_inner_api_preserves_account_and_normal_route_through_center(wire, transport):
     with QmtInnerApi(account_id='TEST', transport=transport, recovery='lease') as api:
         assert type(api._client) is CenterRpcClient

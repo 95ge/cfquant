@@ -20,7 +20,7 @@ Level2 专项：[`29_Level2行情测试.py`](29_Level2行情测试.py) 是只读
 
 [`28_Level2接口适配测试.py`](28_Level2接口适配测试.py) 是对应离线回归，包含 SDK、Web 首包转发、共用桥、旧桥及三份 LITE 内嵌实现。参见 [Level2 行情适配说明](../../docs/Level2行情适配说明.md)。
 
-脚本默认使用 `auto`，基础行情和交易请求固定通过 TCP 直连独立中心 A；A 不可用时不会回退 Web 或直连 PipeHub。旧的 `web` / `web_lttx` 配置也映射到 A。0.2.82/0.2.83 发布包需显式使用 `center`，避免旧的自动回退。
+脚本默认使用 `auto`，基础行情和交易请求固定通过 TCP 直连独立中心 A；A 不可用时不会回退 Web 或直连 PipeHub。旧的 `web` / `center` 配置也映射到 A。0.2.82/0.2.83 发布包需显式使用 `center`，避免旧的自动回退。
 
 使用默认模式时要求：
 
@@ -35,7 +35,7 @@ BRIDGE_ID = "default"
 REQUEST_TIMEOUT = 15.0
 ```
 
-排查链路时在代码中修改 `TRANSPORT` 为 `center`、`ctypes` 或 `lttx`。18 号脚本专用于高级模式，固定检查默认账号的交易桥和普通桥。4、6、8 号的 `ACCOUNT_ID` 留空时，在运行时读取环境变量或 Web 默认账号；填写则优先使用代码配置。
+排查链路时在代码中修改 `TRANSPORT` 为 `center`、`ctypes` 或 `tcp`。18 号脚本专用于高级模式，固定检查默认账号的交易桥和普通桥。4、6、8 号的 `ACCOUNT_ID` 留空时，在运行时读取环境变量或 Web 默认账号；填写则优先使用代码配置。
 
 ## 1. 行情接收测试
 
@@ -285,7 +285,7 @@ python -X utf8 -m pytest -q .\cfquant\tests\20_联调问题修复测试.py
 
 ## 30. cftrader 批量下单性能基准
 
-`30_cftrader批量下单性能基准.py` 使用本地假 QMT 交易桥复测 100 单的批量同步、100 次单笔同步、批量异步和 100 次单笔异步耗时。不连接 Web、LTtx、PipeHub 或真实 QMT，不产生真实委托；结果用于观察 SDK 到桥接分发和本地 `passorder` 循环的协议开销。
+`30_cftrader批量下单性能基准.py` 使用本地假 QMT 交易桥复测 100 单的批量同步、100 次单笔同步、批量异步和 100 次单笔异步耗时。不连接 Web、TCP、PipeHub 或真实 QMT，不产生真实委托；结果用于观察 SDK 到桥接分发和本地 `passorder` 循环的协议开销。
 
 ```powershell
 python -X utf8 .\cfquant\tests\30_cftrader批量下单性能基准.py

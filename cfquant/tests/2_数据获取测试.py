@@ -18,7 +18,7 @@ from cfquant import xtdata
 
 # ======================== 用户配置区 ========================
 # 直接修改下面的配置，然后运行本文件；不读取命令行参数。
-TRANSPORT = "auto"       # auto 自动发现；也可填写 ctypes、web_lttx 或 lttx
+TRANSPORT = "auto"       # auto 自动发现；也可填写 ctypes、center 或 tcp
 BRIDGE_ID = "default"
 REQUEST_TIMEOUT = 15.0    # 请求超时，单位秒
 STOCK_LIST = "000001.SZ,600000.SH"  # 多个证券用逗号分隔
@@ -69,7 +69,7 @@ class ChineseReporter:
         self._write(f"通信配置：{payload['transport']} / 桥接 ID {payload['bridge_id']}")
         route = payload.get("runtime_route") or {}
         if route:
-            mode_labels = {"ctypes": "通用模式", "lite": "极致模式", "lttx": "高级模式"}
+            mode_labels = {"ctypes": "通用模式", "lite": "极致模式", "socket": "高级模式"}
             mode = str(route.get("mode") or "未知")
             self._write(
                 f"行情源识别：Web 已识别为{mode_labels.get(mode, mode)}，"

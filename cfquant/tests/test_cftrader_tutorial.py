@@ -118,6 +118,8 @@ def test_cftrader_reference_search_examples_and_links(page, frontend_url, tmp_pa
     expect(page.locator('.python-document-head h2')).to_have_text('order_stock_batch')
     page.goto(deep_link)
     page.reload()
+    page.wait_for_function('state.appStarted')
+    page.evaluate('closeBindingDialog(); showSetupOverlay()')
     page.locator('#setupOverlay [data-open-tutorial]').click()
     expect(page.locator('.python-document-head h2')).to_have_text('order_stock_batch_async')
 

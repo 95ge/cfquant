@@ -2,7 +2,7 @@
 """Local benchmark for cftrader 100-order submission paths.
 
 This script uses an in-process fake QMT trade bridge. It does not connect to
-Web, LTtx, PipeHub or a real QMT terminal, and it never sends real orders.
+Web, TCP, PipeHub or a real QMT terminal, and it never sends real orders.
 """
 
 from __future__ import print_function

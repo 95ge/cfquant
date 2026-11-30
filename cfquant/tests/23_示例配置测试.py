@@ -183,7 +183,7 @@ def test_integration_auto_report_directories_are_unique_and_preserved(monkeypatc
     path.parent.mkdir(parents=True)
     path.write_text(json.dumps({
         "default_account_id": "paper-test",
-        "account_configs": {"default:STOCK:paper-test": {"mode": "lttx", "enabled": True}},
+        "account_configs": {"default:STOCK:paper-test": {"mode": "socket", "enabled": True}},
     }), encoding="utf-8")
     runs = []
     original_run = module.Run

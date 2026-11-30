@@ -104,17 +104,18 @@ class Supervisor:
 
     def check_start_resources(self, launch):
         from .remote_adapter import registry_dir, norm, read_json
+        from .transport_config import migrate_transport_config
         own = launch["resources"]
         known = set()
         for path in registry_dir().glob("*.json"):
-            other = read_json(path)
+            other = migrate_transport_config(read_json(path))
             identity = other.get("process")
             if not identity or not same_process(identity):
                 continue
             known.add(identity["pid"])
             if other.get("parent") and same_process(other["parent"]):
                 known.add(other["parent"]["pid"])
-            if (other.get("config") == norm(self.store.web_config) or own["lttx_port"] == other.get("lttx_port")
+            if (other.get("config") == norm(self.store.web_config) or own["socket_port"] == other.get("socket_port")
                     or own["pipe"] == other.get("pipe")):
                 raise RemoteError("resource_conflict", "目标资源已被运行中的部署占用")
         for process in psutil.process_iter(["cmdline"]):

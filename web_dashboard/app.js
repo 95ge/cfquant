@@ -1,4 +1,4 @@
-const FRONTEND_VERSION = 'web_20261130_03';
+const FRONTEND_VERSION = 'web_20261130_04';
 
 const state = {
   accountId: '',
@@ -40,7 +40,7 @@ const state = {
   callbackEventFilters: null,
   callbackLastEventAt: '',
   callbackLastEventName: '',
-  lttxStatus: null,
+  tcpStatus: null,
   bridges: {},
   accountPairs: {},
   accountConfigs: {},
@@ -332,23 +332,23 @@ function normalizeTransportMode(mode) {
   const value = String(mode || 'ctypes').trim().toLowerCase();
   if (value === 'lite_advanced') return value;
   if (['lite', 'extreme', 'extreme_lite', 'lite_extreme', 'lite_extreme_pipe', 'extreme_pipe', 'cfquant_lite', 'ultimate'].includes(value)) return 'lite';
-  if (['lttx', 'socket', 'normal', 'default'].includes(value)) return 'lttx';
+  if (['socket', 'tcp', 'normal', 'default'].includes(value)) return 'socket';
   return 'ctypes';
 }
 
 function isCtypesTransportMode(mode) {
-  return normalizeTransportMode(mode) !== 'lttx';
+  return normalizeTransportMode(mode) !== 'socket';
 }
 
 function isAdvancedTransportMode(mode) {
-  return ['lttx', 'lite_advanced'].includes(normalizeTransportMode(mode));
+  return ['socket', 'lite_advanced'].includes(normalizeTransportMode(mode));
 }
 
 function transportModeLabel(mode, short = false) {
   const value = normalizeTransportMode(mode);
   if (value === 'lite_advanced') return short ? '高级' : '高级模式';
   if (value === 'lite') return short ? '极致' : '极致模式';
-  if (value === 'lttx') return short ? '高级' : '高级模式';
+  if (value === 'socket') return short ? '高级' : '高级模式';
   return short ? '通用' : '通用模式';
 }
 
@@ -356,7 +356,7 @@ function transportModeDetailLabel(mode) {
   const value = normalizeTransportMode(mode);
   if (value === 'lite_advanced') return 'ctypes 行情回调 / 独立交易双端';
   if (value === 'lite') return '纯 ctypes 自包含版';
-  if (value === 'lttx') return 'TCP 普通/极速双桥';
+  if (value === 'socket') return 'TCP 普通/极速双桥';
   return 'ctypes 通用版';
 }
 
@@ -364,7 +364,7 @@ function transportModeRequestScope(mode) {
   const value = normalizeTransportMode(mode);
   if (value === 'lite_advanced') return 'ctypes 行情回调端 + 交易端';
   if (value === 'lite') return '纯 ctypes 单文件双通道';
-  if (value === 'lttx') return '普通桥 + 交易桥';
+  if (value === 'socket') return '普通桥 + 交易桥';
   return '单文件双通道';
 }
 
@@ -728,14 +728,14 @@ function activeDataProviderEntry() {
 }
 
 function testRuntimeHostInfo() {
-  const lttx = state.lttxStatus || {};
+  const tcp = state.tcpStatus || {};
   const pageHost = String(window.location && window.location.hostname || '').trim();
   const localHosts = new Set(['', '127.0.0.1', 'localhost', '::1', '[::1]', '0.0.0.0']);
-  let host = String(lttx.host || '').trim();
+  let host = String(tcp.host || '').trim();
   if (!host || (pageHost && !localHosts.has(pageHost) && localHosts.has(host))) {
     host = pageHost || host || '127.0.0.1';
   }
-  const port = Number(lttx.port || 2049);
+  const port = Number(tcp.port || 2049);
   return {
     host: host || '127.0.0.1',
     port: Number.isFinite(port) && port > 0 ? port : 2049,
@@ -2148,7 +2148,7 @@ const API_ENDPOINTS = [
     fields: ['account_id', 'account_type', 'order_id', 'cancel_confirm_text', 'timeout'],
   },
   {
-    id: 'lttx',
+    id: 'tcp',
     group: 'system',
     title: 'A TCP 状态',
     method: 'GET',
@@ -2283,7 +2283,7 @@ const API_PARAM_DOCS = {
   data_type: '导出数据类型，按 QMT export_data 支持值填写，例如 order、deal、position、account 等。',
   user_param: '导出附加参数 JSON 对象，不需要时填 {}。',
   user_param_json: '导出附加参数 JSON 对象，不需要时填 {}。页面会在发送前转换为 user_param。',
-  transport_mode: '通信模式，ctypes 表示通用模式单文件桥，lite 表示极致模式纯 ctypes 自包含脚本，lttx 表示高级模式两个 QMT 终端双桥。',
+  transport_mode: '通信模式，ctypes 表示通用模式单文件桥，lite 表示极致模式纯 ctypes 自包含脚本，socket 表示高级模式两个 QMT 终端双桥。',
 };
 
 const API_RETURN_DOCS = {
@@ -2447,7 +2447,7 @@ const API_RETURN_DOCS = {
     ['checked_at_text', '检测时间'],
   ],
   transport_mode: [
-    ['transport.mode', '当前通信模式，ctypes、lite 或 lttx'],
+    ['transport.mode', '当前通信模式，ctypes、lite、lite_advanced 或 socket'],
     ['transport.label', '展示名称'],
     ['client.mode', '请求客户端模式'],
     ['client.request_channel', '默认请求频道'],
@@ -2517,7 +2517,7 @@ const API_RETURN_DOCS = {
     ['order_id', '委托编号'],
     ['latency_ms', '请求耗时'],
   ],
-  lttx: [
+  tcp: [
     ['running', 'A TCP 是否运行'],
     ['port', 'A TCP 端口'],
     ['managed_pids', '可管理进程 PID'],
@@ -2858,8 +2858,8 @@ function syncAdvancedQmtDirField(inputId, mode) {
   input.required = advanced;
   if (inputId === 'bindingQmtTradeDir') {
     $('bindingAdvancedTransportField')?.classList.toggle('hidden', !advanced);
-    if ($('bindingAdvancedTransport')) $('bindingAdvancedTransport').value = mode === 'lttx' ? 'socket' : 'ctypes';
-    const socket = normalizeTransportMode(mode) === 'lttx';
+    if ($('bindingAdvancedTransport')) $('bindingAdvancedTransport').value = mode === 'socket' ? 'socket' : 'ctypes';
+    const socket = normalizeTransportMode(mode) === 'socket';
     const runtime = $('bindingRuntimeSettings');
     if (runtime) runtime.classList.toggle('hidden', socket);
     if ($('bindingQmtTimerInterval')) $('bindingQmtTimerInterval').disabled = socket;
@@ -5646,8 +5646,8 @@ function renderTransport(info) {
       state.bridgeStatus
       && (
         (state.bridgeStatus.modes
-          && state.bridgeStatus.modes.lttx
-          && state.bridgeStatus.modes.lttx.ready)
+          && state.bridgeStatus.modes.socket
+          && state.bridgeStatus.modes.socket.ready)
         || (
           state.bridgeStatus.normal
           && state.bridgeStatus.normal.online
@@ -5683,34 +5683,34 @@ function renderTransport(info) {
   [startPipeHubBtn, stopPipeHubBtn].forEach((button) => {
     if (button) button.disabled = button.dataset.runtimeDisabled === 'true';
   });
-  const startLttxBtn = $('lttxStartBtn');
-  const stopLttxBtn = $('lttxStopBtn');
-  if (startLttxBtn) startLttxBtn.disabled = startLttxBtn.dataset.runtimeDisabled === 'true';
-  if (stopLttxBtn) stopLttxBtn.disabled = stopLttxBtn.dataset.runtimeDisabled === 'true';
-  const lttxLabel = $('lttxStatusLabel');
-  if (lttxLabel) lttxLabel.textContent = 'A TCP（库通信）';
+  const startTcpBtn = $('tcpStartBtn');
+  const stopTcpBtn = $('tcpStopBtn');
+  if (startTcpBtn) startTcpBtn.disabled = startTcpBtn.dataset.runtimeDisabled === 'true';
+  if (stopTcpBtn) stopTcpBtn.disabled = stopTcpBtn.dataset.runtimeDisabled === 'true';
+  const tcpLabel = $('tcpStatusLabel');
+  if (tcpLabel) tcpLabel.textContent = 'A TCP（库通信）';
   syncTransportChannelControls();
   refreshTestsIfVisible();
 }
 
 function syncTopStatusDisplay() {
   const universal = isCtypesTransportMode(activeAccountMode()) && !isAdvancedTransportMode(activeAccountMode());
-  ['lttxStatus', 'normalStatus', 'tradeStatus'].forEach((id) => {
+  ['tcpStatus', 'normalStatus', 'tradeStatus'].forEach((id) => {
     const node = $(id);
-    if (node) node.style.display = universal && id !== 'lttxStatus' ? 'none' : '';
+    if (node) node.style.display = universal && id !== 'tcpStatus' ? 'none' : '';
   });
 }
 
 function syncTransportChannelControls() {
   const mode = activeAccountMode();
   const universal = isCtypesTransportMode(mode);
-  const lttx = normalizeTransportMode(mode) === 'lttx';
+  const tcp = normalizeTransportMode(mode) === 'socket';
   const modeLabel = transportModeLabel(mode);
   const query = $('queryChannel');
   const trade = $('tradeChannel');
   [query, trade].forEach((node) => {
     if (!node) return;
-    node.disabled = universal || lttx;
+    node.disabled = universal || tcp;
     node.title = isAdvancedTransportMode(mode)
       ? '高级模式行情与回调走普通端，下单、撤单和账户查询走交易端'
       : universal
@@ -5720,7 +5720,7 @@ function syncTransportChannelControls() {
   if (universal) {
     if (query) query.value = 'normal';
     if (trade) trade.value = 'trade';
-  } else if (lttx) {
+  } else if (tcp) {
     if (query) query.value = 'trade';
     if (trade) trade.value = 'trade';
   }
@@ -7803,7 +7803,7 @@ function apiFieldHtml(fieldName) {
     return `<label class="field${wide}"><span>${esc(meta.label)}</span><select name="${esc(name)}" data-field="${esc(fieldName)}"><option value="filled">填充数据</option><option value="raw">原始数据</option></select></label>`;
   }
   if (meta.type === 'transport_mode') {
-    return `<label class="field${wide}"><span>${esc(meta.label)}</span><select name="${esc(name)}" data-field="${esc(fieldName)}"><option value="ctypes">通用模式（ctypes 单桥）</option><option value="lite">极致模式（纯 ctypes 自包含）</option><option value="lttx">高级模式（两个 QMT）</option></select></label>`;
+    return `<label class="field${wide}"><span>${esc(meta.label)}</span><select name="${esc(name)}" data-field="${esc(fieldName)}"><option value="ctypes">通用模式（ctypes 单桥）</option><option value="lite">极致模式（纯 ctypes 自包含）</option><option value="socket">高级模式（两个 QMT）</option></select></label>`;
   }
   if (meta.type === 'qmt_runtime') {
     return `<label class="field${wide}"><span>${esc(meta.label)}</span><select name="${esc(name)}" data-field="${esc(fieldName)}"><option value="py312">py3.12（QMT 2.1.33.0+）</option><option value="py36">py3.6（旧版/默认）</option></select></label>`;
@@ -9597,8 +9597,8 @@ function preferredAccountMode() {
     || 'ctypes';
 }
 
-function shouldUseLttxStatus() {
-  return preferredAccountMode() === 'lttx';
+function shouldUseTcpStatus() {
+  return preferredAccountMode() === 'socket';
 }
 
 function bridgeIdForAccount(accountId, accountType = state.accountType) {
@@ -10689,7 +10689,7 @@ function bindingRequiredFields() {
       $('bindingQmtLoginAccount').value.trim(), $('bindingQmtDir').value),
     bindingMarketShQmtDir: market,
     bindingMarketSzQmtDir: market,
-    bindingQmtTimerInterval: form.mode.value !== 'lttx',
+    bindingQmtTimerInterval: form.mode.value !== 'socket',
     bindingQmtProxyHost: proxy,
     bindingQmtProxyPort: proxy,
     bindingQmtProxyLocalPort: proxy && $('bindingQmtProxyType').value === 'ssh',
@@ -11748,7 +11748,7 @@ async function submitBindingForm(event) {
     $('bindingPythonRuntimePanel')?.scrollIntoView({ block: 'center' });
     return;
   }
-  if (normalizeTransportMode(mode) !== 'lttx' && !qmtRuntime) {
+  if (normalizeTransportMode(mode) !== 'socket' && !qmtRuntime) {
     setBindingNotice('QMT 调度间隔必须是 1–1000 ms 的整数。', 'error', { autoHide: false });
     revealBindingControl(form.qmt_timer_interval_ms); form.qmt_timer_interval_ms.focus();
     return;
@@ -11830,7 +11830,7 @@ async function submitBindingForm(event) {
       market_routing_enabled: marketRoutingEnabled,
       market_bridges: marketBridges,
       qmt_strategy: strategySettings,
-      qmt_runtime: normalizeTransportMode(mode) === 'lttx' ? undefined : qmtRuntime,
+      qmt_runtime: normalizeTransportMode(mode) === 'socket' ? undefined : qmtRuntime,
       qmt_vm: qmtVm,
       notification_webhook: notificationWebhook,
     });
@@ -11847,7 +11847,7 @@ async function submitBindingForm(event) {
         || (qmtProxy.enabled && responseAccount.qmt_proxy.type !== qmtProxy.type)) {
       throw new Error('QMT 代理配置未被后端保存，请重启 Web 服务后重试。');
     }
-    if (normalizeTransportMode(mode) !== 'lttx' && qmtRuntime
+    if (normalizeTransportMode(mode) !== 'socket' && qmtRuntime
         && (!responseAccount.qmt_runtime
           || responseAccount.qmt_runtime.timer_interval_ms !== qmtRuntime.timer_interval_ms
           || responseAccount.qmt_runtime.log_enabled !== qmtRuntime.log_enabled)) {
@@ -12554,42 +12554,42 @@ function renderBridgeSelect(bridges) {
   }
 }
 
-function renderLttxStatus(data) {
-  state.lttxStatus = data || null;
+function renderTcpStatus(data) {
+  state.tcpStatus = data || null;
   const running = !!(data && data.running);
   const address = data ? `${data.host}:${data.port}` : '--';
-  setStatus('lttxStatus', running, [`A TCP：${running ? '运行中' : '未连接'}`, `地址：${address}`, '随中心 A 启停']);
-  const fields = { lttxAddress: address, lttxPid: running ? '中心 A 内置' : '--',
-    lttxLibraryStatus: running ? 'TCP 直连' : '不可用', lttxRestartPolicy: '随 A 启停' };
+  setStatus('tcpStatus', running, [`A TCP：${running ? '运行中' : '未连接'}`, `地址：${address}`, '随中心 A 启停']);
+  const fields = { tcpAddress: address, tcpPid: running ? '中心 A 内置' : '--',
+    tcpLibraryStatus: running ? 'TCP 直连' : '不可用', tcpRestartPolicy: '随 A 启停' };
   for (const [id, value] of Object.entries(fields)) {
     if ($(id)) $(id).textContent = value;
   }
-  for (const id of ['lttxStartBtn', 'lttxStopBtn']) {
+  for (const id of ['tcpStartBtn', 'tcpStopBtn']) {
     if ($(id)) { $(id).disabled = true; $(id).dataset.runtimeDisabled = 'true'; }
   }
-  const runtime = $('lttxRuntime');
+  const runtime = $('tcpRuntime');
   if (runtime) runtime.textContent = running
     ? `SDK 通过 ${address} 直连中心 A；行情、交易和算法服务不依赖网页。`
     : '中心 A 的 TCP 入口未连接，请检查中心服务状态与端口配置。';
   refreshTestsIfVisible();
 }
 
-async function refreshLttxStatus(options = {}) {
+async function refreshTcpStatus(options = {}) {
   try {
     const data = await api('/api/tcp');
-    renderLttxStatus(data);
+    renderTcpStatus(data);
     return data;
   } catch (error) {
-    setStatus('lttxStatus', false, error.message);
+    setStatus('tcpStatus', false, error.message);
     if (options.keepRuntimeMessage) {
-      state.lttxStatus = null;
-      const runtime = $('lttxRuntime');
+      state.tcpStatus = null;
+      const runtime = $('tcpRuntime');
       if (runtime) runtime.textContent = options.keepRuntimeMessage;
     } else {
-      renderLttxStatus(null);
+      renderTcpStatus(null);
     }
     if (options.log !== false) {
-      log('LTtx 状态检查失败', { error: error.message });
+      log('TCP 状态检查失败', { error: error.message });
     }
     return null;
   }
@@ -12769,7 +12769,7 @@ async function refreshInitialAccountData() {
 }
 
 async function refreshStatus() {
-  const lttxPromise = refreshLttxStatus({ log: false });
+  const tcpPromise = refreshTcpStatus({ log: false });
   const transportPromise = refreshTransport();
   try {
     const params = new URLSearchParams();
@@ -12779,7 +12779,7 @@ async function refreshStatus() {
     params.set('bridge_id', selectedBridge());
     const data = await api(`/api/status?${params.toString()}`);
     state.bridgeStatus = data;
-    const lttx = await lttxPromise;
+    const tcp = await tcpPromise;
     const transport = await transportPromise;
     renderTransport(transport);
     state.accountRouteMode = data.effective_mode || data.preferred_mode || state.accountRouteMode || state.transportMode || 'ctypes';
@@ -12798,9 +12798,9 @@ async function refreshStatus() {
     const status = data.status || data;
     setStatus('normalStatus', !!(status.normal && status.normal.online), statusTooltipLines(normalLabel, status.normal || {}, data));
     setStatus('tradeStatus', !!(status.trade && status.trade.online), statusTooltipLines(tradeLabel, status.trade || {}, data));
-    $('statusDetail').textContent = JSON.stringify({ lttx, bridge: data }, null, 2);
+    $('statusDetail').textContent = JSON.stringify({ tcp, bridge: data }, null, 2);
   } catch (error) {
-    const lttx = await lttxPromise;
+    const tcp = await tcpPromise;
     const transport = await transportPromise;
     state.bridgeStatus = null;
     renderTransport(transport);
@@ -12829,7 +12829,7 @@ async function refreshStatus() {
       `内部通道：${selectedBridge()}`,
       `错误：${error.message}`,
     ]);
-    $('statusDetail').textContent = JSON.stringify({ lttx, error: error.message }, null, 2);
+    $('statusDetail').textContent = JSON.stringify({ tcp, error: error.message }, null, 2);
     log('状态检查失败', { error: error.message });
   }
 }
@@ -12879,7 +12879,7 @@ function selectedChannel() {
 
 function selectedTradeChannel() {
   const mode = activeAccountMode();
-  const channel = isCtypesTransportMode(mode) || normalizeTransportMode(mode) === 'lttx'
+  const channel = isCtypesTransportMode(mode) || normalizeTransportMode(mode) === 'socket'
     ? 'trade'
     : (($('tradeChannel') && $('tradeChannel').value) || 'trade');
   if ($('tradeChannel')) $('tradeChannel').value = channel;
@@ -14929,21 +14929,21 @@ function onboardingBridgeReadiness(data, values = currentOnboardingBindingValues
     const marketRoutes = data && data.market_routes ? data.market_routes : {};
     const requirements = ['SH', 'SZ'].map((market) => {
       const route = marketRoutes[market] || {};
-      const modeStatus = mode === 'lttx'
-        ? (((route.modes || {}).lttx || {}).status || {})
+      const modeStatus = mode === 'socket'
+        ? (((route.modes || {}).socket || {}).status || {})
         : (((route.modes || {}).ctypes || {}).status || route.status || {});
       const online = !!(modeStatus.trade && modeStatus.trade.online);
       return {
         label: `${QMT_MARKET_LABELS[market]} QMT`,
-        detail: mode === 'lttx' ? '极速交易通道' : '交易通道',
+        detail: mode === 'socket' ? '极速交易通道' : '交易通道',
         online,
       };
     });
     return { ready: requirements.every((item) => item.online), requirements };
   }
 
-  const modeStatus = mode === 'lttx'
-    ? ((((data || {}).modes || {}).lttx || {}).status || ((data || {}).status || {}))
+  const modeStatus = mode === 'socket'
+    ? ((((data || {}).modes || {}).socket || {}).status || ((data || {}).status || {}))
     : ((((data || {}).modes || {}).ctypes || {}).status || ((data || {}).status || data || {}));
   const requirements = isAdvancedTransportMode(mode)
     ? [
@@ -15824,7 +15824,7 @@ function setDeployModeTab(mode) {
     lite: 'lite',
     extreme: 'lite',
     advanced: 'advanced',
-    lttx: 'advanced',
+    socket: 'advanced',
   };
   mode = aliases[mode] || 'ctypes';
   if (!document.querySelector(`[data-deploy-mode="${mode}"]`)) {
@@ -16410,7 +16410,7 @@ async function boot() {
   });
   const bindingMode = $('bindingMode');
   $('bindingAdvancedTransport')?.addEventListener('change', () => {
-    bindingMode.value = $('bindingAdvancedTransport').value === 'socket' ? 'lttx' : 'lite_advanced';
+    bindingMode.value = $('bindingAdvancedTransport').value === 'socket' ? 'socket' : 'lite_advanced';
     bindingMode.dispatchEvent(new Event('change', { bubbles: true }));
   });
   if (bindingMode) {

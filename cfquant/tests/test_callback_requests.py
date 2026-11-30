@@ -13,7 +13,7 @@ from cfquant.xttrader import XtQuantTrader, XtQuantTraderCallback
 from cfquant.xttype import StockAccount
 
 
-@pytest.fixture(params=['lttx', 'web', 'pipe'])
+@pytest.fixture(params=['socket', 'web', 'pipe'])
 def env(request, monkeypatch):
     incoming = queue.Queue()
     sent = []

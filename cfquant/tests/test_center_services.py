@@ -139,7 +139,7 @@ def test_remote_stop_plan_includes_only_verified_center_parent(tmp_path, monkeyp
     runtime = str(tmp_path / 'runtime')
     web = SimpleNamespace(PROJECT_UPDATER=SimpleNamespace(is_busy=lambda: False),
                           RUNTIME_DIR=runtime, PIPE_HUB_ENTRY=str(tmp_path / 'hub.py'),
-                          LTTX_ENTRY=str(tmp_path / 'broker.py'), PIPE_HUB_MODULE='cfquant_pipe_hub',
+                          TCP_ENTRY=str(tmp_path / 'broker.py'), PIPE_HUB_MODULE='cfquant_pipe_hub',
                           MANAGEMENT_BOOT_ID='test-boot')
     monkeypatch.setenv('CFQUANT_CENTER_PARENT_PID', '123')
     monkeypatch.setattr(adapter, 'require', lambda *args: None)
@@ -176,7 +176,7 @@ def test_headless_center_serves_application_rpc_without_web(broker, tmp_path, st
     env = {key: value for key, value in os.environ.items() if not key.startswith('CFQUANT_')}
     env.update(CFQUANT_HOME=str(state), CFQUANT_RUNTIME_DIR=str(state / 'runtime'),
                CFQUANT_WEB_CONFIG_FILE=str(config), CFQUANT_WEB_SETTINGS_DB_FILE=str(state / 'web.db'),
-               CFQUANT_LTTX_HOST='127.0.0.1', CFQUANT_LTTX_PORT=str(broker),
+               CFQUANT_SOCKET_HOST='127.0.0.1', CFQUANT_SOCKET_PORT=str(broker),
                CFQUANT_QMT_AUTO_START='0', CFQUANT_LOG_DIR=str(state / 'log'),
                CFQUANT_FRIDA_TEMP_DIR=str(temp / 'frida'), TEMP=str(temp), TMP=str(temp), TMPDIR=str(temp),
                LOCALAPPDATA=str(state / 'localappdata'),
@@ -237,7 +237,7 @@ def test_headless_center_serves_application_rpc_without_web(broker, tmp_path, st
             with pytest.raises(HTTPError) as full:
                 urlopen('http://127.0.0.1:%s/api/health' % api_port, timeout=2)
             assert full.value.code == 503
-            # Saturated HTTP/display clients do not occupy the LTtx service pool.
+            # Saturated HTTP/display clients do not occupy the TCP service pool.
             assert rpc.request('cftrader.calculate_position', dict(stock_code='600000.SH', entry_price=10,
                 stop_price=9, total_asset=100000, risk_percent=.02))['quantity'] == 1900
         finally:

@@ -320,7 +320,7 @@ def test_disabled_account_cannot_be_set_as_data_provider(web_config, tmp_path, m
 def test_advanced_mode_cannot_use_two_aliases_for_one_qmt(web_config, tmp_path):
     _, config = web_config
     with pytest.raises(ValueError, match="QMT"):
-        config.save_account_config("1000000001", qmt_auto_login={"enabled": False}, mode="lttx", qmt_dir=str(tmp_path),
+        config.save_account_config("1000000001", qmt_auto_login={"enabled": False}, mode="socket", qmt_dir=str(tmp_path),
                                    qmt_trade_dir=str(tmp_path / "bin.x64"))
 
 

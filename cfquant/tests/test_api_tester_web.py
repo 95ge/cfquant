@@ -96,7 +96,7 @@ def test_generic_async_order_uses_async_action_and_returns_seq(monkeypatch):
     monkeypatch.setattr(web, 'resolve_bridge_id', lambda **kwargs: 'test_bridge')
     monkeypatch.setattr(web, 'bridge_config', lambda bridge_id: {})
     monkeypatch.setattr(web, 'account_request', lambda *args, **kwargs: calls.append((args, kwargs)) or {
-        'bridge_id': 'test_bridge', 'channel': 'trade', 'mode': 'lttx', 'fallback': False,
+        'bridge_id': 'test_bridge', 'channel': 'trade', 'mode': 'socket', 'fallback': False,
         'fallback_reason': '', 'result': {'seq': 12345, 'accepted': True},
     })
     result = web.submit_async_order({

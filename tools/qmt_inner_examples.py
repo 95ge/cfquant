@@ -6,7 +6,7 @@ PARAMETER_HELP = {
     'account_id': '可选字符串，填写 cfquant“账号绑定”中登记的券商资金账号。例如 "12345678"（仅格式示例），请保留账号的前导零；省略时使用当前设置的行情源。',
     'account_type': '账号类型：普通证券账户填 "STOCK"，信用账户填 "CREDIT"；应与 cfquant“账号绑定”中的类型一致。',
     'account_key': '可选的完整绑定键；同一资金账号有多个绑定时，用它指定具体绑定。通常填写 account_id 和 account_type 即可。',
-    'transport': '默认 auto 与 center 均通过 LTtx 连接独立中心 A；旧的 web_lttx 等别名映射到 A。ctypes、lttx 仅供显式直连。',
+    'transport': 'auto、center、tcp 和 socket 均通过原生 TCP 连接中心 A；direct_tcp 直达指定频道，ctypes 显式连接命名管道。',
     'request_channel': '直连时需要明确指定普通桥频道；通过独立中心 A 通常自动选择。',
     'timeout': '单次 RPC 等待秒数；超时不会自动重发交易。',
     'client': '可注入已有 RPC 客户端；关闭会话时不关闭外部传入的连接。',

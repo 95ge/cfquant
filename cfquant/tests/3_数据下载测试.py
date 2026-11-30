@@ -18,7 +18,7 @@ from cfquant import xtdata
 
 # ======================== 用户配置区 ========================
 # 直接修改下面的配置，然后运行本文件；不读取命令行参数。
-TRANSPORT = "auto"       # auto 自动发现；也可填写 ctypes、web_lttx 或 lttx
+TRANSPORT = "auto"       # auto 自动发现；也可填写 ctypes、center 或 tcp
 BRIDGE_ID = "default"
 REQUEST_TIMEOUT = 15.0    # 请求超时，单位秒
 STOCK_LIST = "000001.SZ"   # 多个证券用逗号分隔

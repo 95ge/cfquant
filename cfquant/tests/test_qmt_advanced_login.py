@@ -55,7 +55,7 @@ def advanced(web_config, monkeypatch, tmp_path):
                            events=events, queued=queued, live=live, checked=checked)
 
 
-@pytest.mark.parametrize("mode", ["lite_advanced", "lttx"])
+@pytest.mark.parametrize("mode", ["lite_advanced", "socket"])
 @pytest.mark.parametrize("entry", ["scheduled", "startup", "manual", "save"])
 def test_all_binding_start_paths_manage_both_terminals(advanced, mode, entry):
     a = advanced

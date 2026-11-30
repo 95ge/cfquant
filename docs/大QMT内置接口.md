@@ -54,7 +54,7 @@ with QmtInnerApi(account_id="YOUR_ACCOUNT_ID", account_type="STOCK") as qmt:
     print(bars["000001.SZ"])  # pandas.DataFrame
 ```
 
-默认通过 TCP 直连独立中心 A，`transport="auto"` 和 `"center"` 使用同一入口，旧的 `"web_lttx"` 等别名也映射到 A。A 按 `account_id`、`account_type`、`account_key` 选择绑定。排查时仍可显式传 `transport="ctypes"` 或 `"lttx"`，通过 `bridge_id` 或 `request_channel` 指定内部通道；也可注入已有 RPC `client`，实例仅关闭自己创建的连接。0.2.82/0.2.83 发布包应显式指定 `transport="center"`，避免旧的自动回退。
+默认通过 TCP 直连独立中心 A，`transport="auto"` 和 `"center"` 使用同一入口。A 按 `account_id`、`account_type`、`account_key` 选择绑定。排查时仍可显式传 `transport="ctypes"` 或 `"direct_tcp"`，通过 `bridge_id` 或 `request_channel` 指定内部通道；也可注入已有 RPC `client`，实例仅关闭自己创建的连接。
 
 通过 A 路由时，构造参数 `account_id`、`account_type`、`account_key` 用于选择绑定，路由层会自动找到对应的 `bridge_id`；`bridge_id` 只作为直连或同账号多绑定时的显式覆盖。交易函数中的 `accountid` 等参数仍需按大 QMT 文档传入。会话按账号绑定选定桥接策略，不自动换行情提供者，也不在失败后换传输重发。
 
@@ -139,11 +139,11 @@ with QmtInnerApi(account_id="YOUR_ACCOUNT_ID", account_type="STOCK") as qmt:
 | 通道 | 检查结果 | 实际收到的回调 |
 | --- | --- | --- |
 | `ctypes` 直连 | 25 项通过，0 项失败 | 行情订阅、`schedule_run` 定时器 |
-| `web_lttx` 转发 | 25 项通过，0 项失败 | 行情订阅、`schedule_run` 定时器 |
+| 当时的旧版转发链路 | 25 项通过，0 项失败 | 行情订阅、`schedule_run` 定时器 |
 | 默认自动选择 | 行情、持仓及原生属性访问通过 | 使用当前注册的 Web 通道 |
 
 检查包含证券信息、ContextInfo 属性、K 线 DataFrame、板块、交易日、除权数据、ETF 信息、资金/持仓/委托/成交查询、新股信息、回调注册/注销、订阅/定时器取消及会话关闭。交易查询保留 `m_...` 字段，并支持字典和属性访问。本次未提交买卖或撤单请求，未验证实际委托/成交回报推送，也未执行依赖图表或回测环境的绘图、引用和回测接口。
 
 上述记录对应裁剪前的验证版本：当时 111 个候选方法中有 104 个存在。缺失的 7 个中，指标绘制、模型和 VBA 相关的 6 个现已移除，历史交易明细查询 `get_history_trade_detail_data` 仍保留。历史存在性探测不代表当前全部方法均已实测；其他券商和终端版本应重新检查 `capabilities()`。
 
-2026-11-06 将裁剪后的策略更新到同一华泰模拟终端并恢复运行：`ctypes` 和 `web_lttx` 均确认当前能力表只包含 80 个方法，其中 79 个存在；持仓查询及原生属性访问正常。使用底层 RPC 请求已移除的指标属性和回测下单方法，也会被桥接端拒绝。此次为范围收敛复核，没有重新实测全部保留方法。
+2026-11-06 将裁剪后的策略更新到同一华泰模拟终端并恢复运行：`ctypes` 和 当时的旧版转发链路 均确认当前能力表只包含 80 个方法，其中 79 个存在；持仓查询及原生属性访问正常。使用底层 RPC 请求已移除的指标属性和回测下单方法，也会被桥接端拒绝。此次为范围收敛复核，没有重新实测全部保留方法。

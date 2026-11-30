@@ -38,7 +38,7 @@
     ['cancel_result', '同步和异步行都会保留 QMT 撤单调用结果；当前大 QMT cancel 返回 True 时映射为 0。'],
     ['unknown', '回包丢失或 QMT 本地异常时无法确定真实执行情况；先查委托状态再重试。'],
   ];
-  const benchmarkNote = '100 单本机假 QMT 基准（2026-09-11，Python 3.12.4，5 次预热、30 次采样）：批量同步中位 4.802 ms，单笔同步循环中位 9.169 ms；批量异步中位 7.093 ms，单笔异步循环中位 9.053 ms。该基准不连接真实 QMT，不代表券商柜台耗时。模拟账号 900010001595 实测（Web LTtx 路由，600000.SH，100 股路径）：批量同步 963.252 ms，单笔同步循环 23250.174 ms；批量异步 52.578 ms，单笔异步循环 2952.912 ms，四组均 submitted=100，复核 400 单均已撤。';
+  const benchmarkNote = '批量接口减少 RPC 往返；实际耗时取决于 QMT、网络和柜台，请在目标环境测量。';
 
   function orderExample(method, batch, asynchronous) {
     const callback = asynchronous ? `
@@ -164,7 +164,7 @@ else:
           : `同步成功行填充 order_id；异步所有行保留预分配 seq，另一个编号字段为 None，index 从 0 开始。只要 submitted 代表确认受理，不代表成交。异步回调可能早于批量返回，使用 order_remark、seq 和 order_id 关联。`)
         : `返回${asynchronous ? '请求序号 seq' : '订单号 order_id'}；最终委托、成交和错误仍从原 XtQuantTraderCallback 接收。`,
       note: batch
-        ? `${benchmarkNote} 批量接口的目的，是减少外部 Python 与 Web/LTtx/ctypes/QMT 之间逐笔往返，把循环执行放到 QMT 本地。批量不是柜台原子事务，已提交请求不会因后续失败自动撤回；超时或回包丢失时标记 unknown，先查询委托和回调再重试。独立市场路由按输入顺序分段，每个连续目标市场段发往对应 QMT。`
+        ? `${benchmarkNote} 批量接口的目的，是减少外部 Python 与 SDK、A 与 QMT 之间逐笔往返，把循环执行放到 QMT 本地。批量不是柜台原子事务，已提交请求不会因后续失败自动撤回；超时或回包丢失时标记 unknown，先查询委托和回调再重试。独立市场路由按输入顺序分段，每个连续目标市场段发往对应 QMT。`
         : `${benchmarkNote} cfquant 自有 Python SDK 扩展，单笔下单直接复用原 trader。`,
       usage: 'from cfquant import cftrader 后，用 cftrader.CfQuantTrader(trader) 包装已有 XtQuantTrader。连接、订阅、查询、单笔撤单和回调继续由原 trader 管理；批量下单和批量撤单通过 cftrader 的扩展方法进入 QMT 内部批量执行协议。',
       example: cancel ? cancelExample(method, asynchronous) : orderExample(method, batch, asynchronous),

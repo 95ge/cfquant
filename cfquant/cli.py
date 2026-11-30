@@ -144,8 +144,8 @@ def _serve_parser(prog="cfquant"):
     parser.add_argument("--log-dir", help="覆盖日志目录。")
     parser.add_argument("--config", help="Web 配置 JSON 文件路径。")
     parser.add_argument("--pipe-name", help=r"覆盖 QMT named pipe 名称，例如 \\.\pipe\cfquant_pipe_hub。")
-    parser.add_argument("--socket-host", "--lttx-host", dest="socket_host", help="中心 A 的 TCP 地址。默认 127.0.0.1。")
-    parser.add_argument("--socket-port", "--lttx-port", dest="socket_port", type=_port, help="中心 A 的 TCP 端口。默认 2049。")
+    parser.add_argument("--socket-host", help="中心 A 的 TCP 地址。默认 127.0.0.1。")
+    parser.add_argument("--socket-port", type=_port, help="中心 A 的 TCP 端口。默认 2049。")
     parser.add_argument("--account-id", help="Web 初始化完成前使用的默认资金账号。")
     parser.add_argument("--open-browser", action="store_true", help="服务就绪后自动打开浏览器。")
     parser.add_argument("--no-web", action="store_true", help="不提供网页展示，独立中心 A 和管理接口继续运行。")
@@ -260,8 +260,6 @@ def _serve(argv, prog="cfquant"):
             "CFQUANT_PIPE_NAME",
             "CFQUANT_SOCKET_HOST",
             "CFQUANT_SOCKET_PORT",
-            "CFQUANT_LTTX_HOST",
-            "CFQUANT_LTTX_PORT",
             "CFQUANT_ACCOUNT_ID",
         ):
             if os.environ.get(key):

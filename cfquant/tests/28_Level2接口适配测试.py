@@ -106,7 +106,7 @@ class RecordingTx:
 
 
 @pytest.fixture(params=[TxTradeBridge, NormalQmtBridge, PipeNormalQmtBridge, CfquantQmtBridge] + LITE_PATHS,
-                ids=["trade", "lttx", "ctypes", "legacy"] + [p.stem for p in LITE_PATHS])
+                ids=["trade", "socket", "ctypes", "legacy"] + [p.stem for p in LITE_PATHS])
 def bridge(request):
     cls = lite_namespace(request.param)["PipeNormalQmtBridge"] if isinstance(request.param, Path) else request.param
     obj = cls(FakeQmt(), show=False)
@@ -302,12 +302,12 @@ def test_empty_structured_array_preserves_field_names():
 
 @pytest.mark.parametrize("method", list(level2.L2_GET_PERIODS) + ["get_l2thousand_queue", "get_full_tick"])
 def test_advanced_readonly_routing_stays_trade_first(method):
-    assert web.default_channel_for_action("xtdata." + method, mode="lttx") == "trade"
+    assert web.default_channel_for_action("xtdata." + method, mode="socket") == "trade"
 
 
 @pytest.mark.parametrize("method", ["subscribe_quote", "subscribe_l2thousand", "subscribe_l2thousand_queue", "unsubscribe_quote"])
 def test_advanced_subscription_routing_uses_normal(method):
-    assert web.forced_channel_for_action("xtdata." + method, mode="lttx") == "normal"
+    assert web.forced_channel_for_action("xtdata." + method, mode="socket") == "normal"
 
 
 @pytest.mark.parametrize("method", ["subscribe_quote", "subscribe_l2thousand", "subscribe_l2thousand_queue"])
@@ -318,7 +318,7 @@ def test_web_forwards_first_packet_before_subscription_response_and_cleans_up(mo
     def request(msg):
         if msg["action"] != "xtdata.unsubscribe_quote":
             route._on_quote_event({"subscription_id": 1, "event": msg["params"]["callback_event"], "data": {CODE: [{"orderNo": BIG_ID}]}})
-        return {"subscribe_id": 1}, {"bridge_id": "source", "channel": "normal", "mode": "lttx"}
+        return {"subscribe_id": 1}, {"bridge_id": "source", "channel": "normal", "mode": "socket"}
     monkeypatch.setattr(web, "route_application_request", request)
     monkeypatch.setattr(web.CLIENTS, "request", lambda *args, **kwargs: True)
     route._handle_raw(pack_request("xtdata." + method, {"callback_event": event}, client_id="sdk"))
@@ -375,7 +375,7 @@ def test_web_same_native_id_from_two_sources_keeps_routes_and_callbacks_isolated
     events = []
     def request(msg):
         events.append(msg["params"]["callback_event"])
-        return {"subscribe_id": 1}, {"bridge_id": "source-%s" % len(events), "channel": "normal", "mode": "lttx"}
+        return {"subscribe_id": 1}, {"bridge_id": "source-%s" % len(events), "channel": "normal", "mode": "socket"}
     monkeypatch.setattr(web, "route_application_request", request)
     released = []
     monkeypatch.setattr(web.CLIENTS, "request", lambda *args, **kwargs: released.append((args, kwargs)) or True)
@@ -392,7 +392,7 @@ def test_web_same_native_id_from_two_sources_keeps_routes_and_callbacks_isolated
     assert route.tx.messages[-1][1]["ok"] is False and released == []
     route._handle_raw(pack_request("xtdata.unsubscribe_quote", {"subscribe_id": ids[0]}, client_id="sdk"))
     assert released[0][0][:4] == ("source-1", "normal", "xtdata.unsubscribe_quote", {"subscribe_id": 1})
-    assert released[0][1]["mode"] == "lttx"
+    assert released[0][1]["mode"] == "socket"
     assert len(route._quote_routes) == 1
     before = len(route.tx.messages)
     route._on_quote_event({"subscription_id": 1, "event": events[0], "data": {}})

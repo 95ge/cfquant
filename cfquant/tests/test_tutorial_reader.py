@@ -150,7 +150,7 @@ def test_first_setup_can_read_without_saving_and_preserves_draft(page, frontend_
     for field, value in draft.items():
         page.locator("#" + field).fill(value)
     page.locator("#setupAccountType").select_option("CREDIT")
-    page.locator("#setupMode").select_option("lttx")
+    page.locator("#setupMode").select_option("socket")
     draft["setupQmtTradeDir"] = r"D:\QMT-TRADE-DRAFT"
     page.locator("#setupQmtTradeDir").fill(draft["setupQmtTradeDir"])
     opener.click()
@@ -165,7 +165,7 @@ def test_first_setup_can_read_without_saving_and_preserves_draft(page, frontend_
     for field, value in expected_draft.items():
         expect(page.locator("#" + field)).to_have_value(value)
     expect(page.locator("#setupAccountType")).to_have_value("CREDIT")
-    expect(page.locator("#setupMode")).to_have_value("lttx")
+    expect(page.locator("#setupMode")).to_have_value("socket")
     expect(page.locator(".view-tutorial > .tutorial-layout")).to_have_count(1)
     assert all(method == "GET" for method, path in requests)
     assert errors == []
@@ -201,7 +201,7 @@ def test_onboarding_draft_and_locked_bridge_flow_survive_reading(page, frontend_
     assert page.locator('#onboardingMode option:not([hidden])').evaluate_all('rows => rows.map(row => row.value)') == ['lite']
     page.locator("#onboardingAccountId").fill("DRAFT_ACCOUNT")
     page.locator("#onboardingAccountType").select_option("CREDIT")
-    page.locator("#onboardingMode").select_option("lttx")
+    page.locator("#onboardingMode").select_option("socket")
     page.locator("#onboardingQmtDir").fill(r"D:\DRAFT-QMT")
     page.locator("#onboardingQmtTradeDir").fill(r"D:\DRAFT-TRADE")
     page.locator("#onboardingDataProvider").uncheck()

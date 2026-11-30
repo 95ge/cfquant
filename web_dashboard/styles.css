@@ -3353,7 +3353,7 @@ body[data-view="overview"] .orders-panel {
 }
 
 .runtime-node.registry,
-.runtime-mini-node.lttx-core {
+.runtime-mini-node.tcp-core {
   border-color: #b9d3fb;
   background: #eef5ff;
 }
@@ -3445,7 +3445,7 @@ body[data-view="overview"] .orders-panel {
   border-color: #c8ddcf;
 }
 
-.runtime-landing.lttx {
+.runtime-landing.tcp {
   border-color: #c5d7f4;
 }
 
@@ -8763,7 +8763,7 @@ tr.order-row-updated td {
   background: #f1f8f4;
 }
 
-.flow-node.lttx {
+.flow-node.tcp {
   border-color: #c7d9f5;
   background: #f2f7ff;
 }
@@ -8845,7 +8845,7 @@ tr.order-row-updated td {
   grid-row: 1 / span 2;
 }
 
-.advanced-track .lttx {
+.advanced-track .tcp {
   grid-column: 3;
   grid-row: 1 / span 2;
 }
@@ -10201,7 +10201,7 @@ tr.order-row-updated td {
 
   .flow-node,
   .advanced-track .source,
-  .advanced-track .lttx,
+  .advanced-track .tcp,
   .advanced-track .normal-qmt,
   .advanced-track .trade-qmt,
   .advanced-track .flow-link,

@@ -18,7 +18,7 @@ def environment(monkeypatch):
     monkeypatch.setattr(web.time, "monotonic", lambda: clock[0])
     monkeypatch.setattr(web, "bridge_config", lambda bridge_id: {"name": bridge_id})
     monkeypatch.setattr(web, "enabled_account_configs", lambda: {
-        KEY[2]: {"account_id": "paper", "account_type": "STOCK", "bridge_id": "default", "mode": "lttx", "enabled": True},
+        KEY[2]: {"account_id": "paper", "account_type": "STOCK", "bridge_id": "default", "mode": "socket", "enabled": True},
     })
     monkeypatch.setattr(web, "account_market_route_entries", lambda **kwargs: ({}, []))
     calls = []

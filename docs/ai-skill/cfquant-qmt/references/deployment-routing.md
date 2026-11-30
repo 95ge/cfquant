@@ -20,7 +20,7 @@ The main chain no longer falls back to importing MiniQMT `xtquant.xtdata` to fil
 | --- | --- | --- |
 | Lite/extreme mode | `qmt_scripts/CFQUANT_LITE.py` | Default single-QMT deployment. A installs the runtime, starts QMT, and deploys the self-contained entry after account binding. |
 
-Advanced mode uses two separate QMT installation directories for the same account: one owns quotes and outward callbacks, the other trading requests. Its transport can be named pipe (`lite_advanced`) or TCP (legacy binding value `lttx`). General mode is retired. See [runtime architecture](../../../../docs/architecture.md).
+Advanced mode uses two separate QMT installation directories for the same account: one owns quotes and outward callbacks, the other trading requests. Its transport can be named pipe (`lite_advanced`) or TCP (binding value `socket`). General mode is retired. See [runtime architecture](../../../../docs/architecture.md).
 
 ## First-Time Setup Flow
 
@@ -59,7 +59,7 @@ Extreme mode requires the managed PipeHub and QMT loaded with the self-contained
 
 External discovery:
 
-- `auto`, `center`, `tcp`, and `socket` connect directly to A. No LTtx daemon or standalone `tx.py` is required.
+- `auto`, `center`, `tcp`, and `socket` connect directly to A. A embeds the TCP endpoint; no separate broker is required.
 - A routes SDK traffic without switching destinations based on Web discovery. HTTP display is optional; the managed application worker remains active.
 - Configure `CFQUANT_SOCKET_HOST`, `CFQUANT_SOCKET_PORT`, and `CFQUANT_SOCKET_TOKEN`. Legacy names are migration aliases, not an old-protocol fallback.
 - Quote queries, bulk data, trading replies, and subscriptions use separate connections. A maintains QMT quote demand for all SDK/Web/algorithm consumers.

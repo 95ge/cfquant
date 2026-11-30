@@ -45,7 +45,7 @@ def _wait_response(q, timeout):
 
 
 PIPE_TRANSPORTS = ("pipe", "ctypes", "named_pipe", "named-pipe")
-LEGACY_CENTER_TRANSPORTS = ("web", "web_lttx", "lttx_web", "web-lttx", "lttx-web")
+CENTER_TRANSPORTS = ("auto", "center", "tcp", "socket")
 
 
 def _transport_factory():
@@ -88,7 +88,7 @@ def load_tcp_registry(cfg=None, key=None):
     tx = None
     try:
         SocketTransport = _transport_factory()
-        tx = SocketTransport(host, port, cfg.get("token") or "LTtx", show=False)
+        tx = SocketTransport(host, port, cfg.get("token") or "cfquant", show=False)
         tx.start_tx()
         value = tx.get(key or cfg.get("discovery_key") or "cfquant.runtime")
         return _normalize_registry(value)
@@ -380,9 +380,8 @@ class ChannelRpcClient(SocketRpcClient):
 def create_rpc_client(request_channel=None, timeout=None, client_id=None, transport=None, bridge_id=None):
     cfg = get_config()
     mode = str(transport or cfg.get("transport") or "auto").strip().lower()
-    # Discovery availability must not change the SDK's destination. Legacy Web
-    # settings also use A; application services are routed by CenterRpcClient.
-    if mode in ("auto", "center", "tcp", "socket") + LEGACY_CENTER_TRANSPORTS:
+    # Discovery availability must not change the SDK's destination.
+    if mode in CENTER_TRANSPORTS:
         from .center_client import CenterRpcClient
         return CenterRpcClient(timeout=timeout or cfg.get('timeout'), client_id=client_id,
                                request_channel=request_channel)
@@ -396,6 +395,8 @@ def create_rpc_client(request_channel=None, timeout=None, client_id=None, transp
             client_id=client_id,
             connect_timeout_ms=cfg.get("pipe_connect_timeout_ms"),
         )
+    if mode != "direct_tcp":
+        raise ValueError("unknown transport: %s; use center, tcp, socket, direct_tcp or ctypes" % mode)
     return SocketRpcClient(
         host=cfg.get("host"),
         port=cfg.get("port"),
@@ -417,7 +418,7 @@ def get_client():
             cfg = get_config()
             mode = str(cfg.get("transport") or "auto").strip().lower()
             _default_client = create_rpc_client(
-                request_channel=None if mode in ("auto", "center", "tcp", "socket") + LEGACY_CENTER_TRANSPORTS else cfg.get("request_channel"),
+                request_channel=None if mode in CENTER_TRANSPORTS else cfg.get("request_channel"),
                 timeout=cfg.get("timeout"),
                 client_id=cfg.get("client_id"),
             )

@@ -7,7 +7,7 @@ from cfquant.tests.test_tutorial_reader import browser, expect, frontend_url, op
 
 
 @pytest.mark.parametrize("action", ["cancel", "stop", "manual", "stopped", "check_error", "stop_error"])
-@pytest.mark.parametrize("mode", ["lite", "lttx"])
+@pytest.mark.parametrize("mode", ["lite", "socket"])
 def test_first_setup_qmt_confirmation(page, frontend_url, action, mode):
     requests, errors = open_app(page, frontend_url)
     running = [action != "stopped"]
@@ -53,7 +53,7 @@ def test_first_setup_qmt_confirmation(page, frontend_url, action, mode):
     page.locator('#setupQmtDir').fill(directory)
     page.locator('#setupQmtAutoLogin').uncheck()
     page.locator('#setupMode').select_option(mode)
-    if mode == 'lttx':
+    if mode == 'socket':
         page.locator('#setupQmtTradeDir').fill(directory + 'Trade')
     submit = page.locator('#setupForm [type="submit"]')
     submit.click()
@@ -93,7 +93,7 @@ def test_first_setup_qmt_confirmation(page, frontend_url, action, mode):
         assert saved[0]['qmt_strategy']['enabled'] is True
         assert len(started) == (1 if action == 'stop' else 0)
     expected = {directory + '/bin.x64'}
-    if mode == 'lttx':
+    if mode == 'socket':
         expected.add(directory + 'Trade/bin.x64')
     assert {path.replace('\\', '/') for path in checked} == expected
     assert errors == []

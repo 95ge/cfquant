@@ -148,7 +148,7 @@ def web(monkeypatch):
 
 
 @pytest.mark.parametrize("account", ["", "OFFLINE_ACCOUNT"])
-def test_web_http_handler_and_lttx_route_use_same_local_calendar(web, account):
+def test_web_http_handler_and_tcp_route_use_same_local_calendar(web, account):
     params = dict(market="SH", start_time="20260101", end_time="20260107", count="2", account_id=account)
     route = web.get_trading_dates(params)
     assert route["result"] == [stamp("20260106"), stamp("20260107")]

@@ -39,7 +39,7 @@ cfquant 的本质是把外部程序、Web 控制台和大 QMT 策略环境连起
 | --- | --- | --- |
 | 桥接连通检测 | `cfquant.ping` / `GET /api/status` | 普通桥、极速桥都支持。 |
 | 桥接状态查询 | `cfquant.status` / `GET /api/status` | 返回 context、tx、通道、队列等状态。 |
-| 通信模式切换 | `GET /api/transport` / `POST /api/transport` | 单 QMT 为 `lite`；双 QMT 高级模式为 `lite_advanced`（管道）或历史配置值 `lttx`（新 TCP）。通用模式不再新建，配置方式见部署指南。 |
+| 通信模式切换 | `GET /api/transport` / `POST /api/transport` | 单 QMT 为 `lite`；双 QMT 高级模式为 `lite_advanced`（管道）或`socket`（TCP）。通用模式不再新建，配置方式见部署指南。 |
 | `xtdata` 高级模式路由 | A 请求路由 / 管理 API | 根据请求类型、行情提供者及绑定选取桥接；订阅和对外回调由普通端拥有，具体请求通道以运行状态与响应信息为准。 |
 | PipeHub 状态 | `GET /api/pipe-hub` / `POST /api/pipe-hub/start` / `POST /api/pipe-hub/stop` | A 内置命名管道服务，供极致模式和 ctypes 高级模式接入；查询、交易与全推收发分离。 |
 | 多账号路由 | Web 账号绑定 / `account_key` | 同一 QMT 的多个普通、信用、期货、期货期权、股票期权账户共用一个 `bridge_id`，请求按 `bridge_id:account_type:account_id` 路由；多个 QMT 使用不同 `bridge_id` 和对应频道。 |

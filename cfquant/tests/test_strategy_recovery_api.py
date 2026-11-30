@@ -201,7 +201,7 @@ def test_missing_deployment_is_an_explicit_error(recovery_api):
 def test_retired_mode_does_not_make_current_binding_recovery_partial(recovery_api):
     case = recovery_api
     retired = copy.deepcopy(case.job)
-    retired.update(enabled=False, mode="lttx", root=retired["root"] + "-retired")
+    retired.update(enabled=False, mode="socket", root=retired["root"] + "-retired")
     case.scheduler.manager.jobs["retired"] = retired
     case.scheduler.states["retired"] = {"state": "ineligible", "reason": "binding_disabled"}
     case.backend.models[0]["running"] = True

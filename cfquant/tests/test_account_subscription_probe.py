@@ -162,7 +162,7 @@ def test_web_probe_bypasses_same_client_query_and_needs_both_registrations(monke
         route.close()
 
 
-@pytest.mark.parametrize("message", ["unsupported action: ", "unsupported external web_lttx action: "])
+@pytest.mark.parametrize("message", ["unsupported action: ", "unsupported external center action: "])
 def test_legacy_peer_fallback_is_cached_and_rechecked(message):
     trader = XtQuantTrader()
     calls = []
@@ -225,9 +225,9 @@ def test_web_queue_diagnostics_survive_error_response():
     output = {}
     timing = RpcTiming(output, "probe-test")
     timing.sent()
-    timing.received({"ok": False, "meta": {"route": "web_lttx", "web_queue_ms": 123}})
+    timing.received({"ok": False, "meta": {"route": "center", "web_queue_ms": 123}})
     timing.finish()
     assert output["request_id"] == "probe-test"
-    assert output["web"] == {"queue_ms": 123, "route": "web_lttx"}
+    assert output["web"] == {"queue_ms": 123, "route": "center"}
     assert output["rpc"]["response_received"] is True
     assert output["rpc"]["response_ok"] is False

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>cfquant 控制台</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-  <link rel="stylesheet" href="/styles.css?v=web_20261130_03">
+  <link rel="stylesheet" href="/styles.css?v=web_20261130_04">
 </head>
 <body>
   <div id="webAuthOverlay" class="auth-overlay hidden" aria-live="polite">
@@ -214,7 +214,7 @@
                 <option value="lite" selected>极致模式（默认）</option>
                 <option value="lite_advanced" hidden>高级模式（ctypes）</option>
                 <option value="ctypes" hidden>通用模式（已有配置）</option>
-                <option value="lttx" hidden>高级模式（已有配置）</option>
+                <option value="socket" hidden>高级模式（已有配置）</option>
               </select>
               <small>适配当前 QMT 版本，新绑定使用极致模式。</small>
             </label>
@@ -409,7 +409,7 @@
           </div>
         </div>
       <div class="status-strip">
-        <div class="status-pill" id="lttxStatus"><span></span><strong id="lttxStatusLabel">A TCP（库通信）</strong></div>
+        <div class="status-pill" id="tcpStatus"><span></span><strong id="tcpStatusLabel">A TCP（库通信）</strong></div>
         <div class="status-pill" id="normalStatus"><span></span><strong id="normalStatusLabel">通用查询通道</strong></div>
         <div class="status-pill" id="tradeStatus"><span></span><strong id="tradeStatusLabel">通用交易通道</strong></div>
         <div class="status-pill" id="transportStatus"><span></span><strong id="transportStatusLabel">通用模式</strong></div>
@@ -499,17 +499,17 @@
               <span id="lastRefresh" class="metric-note"></span>
             </div>
             <div class="action-row">
-              <button id="lttxStartBtn" disabled data-runtime-disabled="true">随 A 启动</button>
-              <button id="lttxStopBtn" disabled data-runtime-disabled="true">随 A 停止</button>
+              <button id="tcpStartBtn" disabled data-runtime-disabled="true">随 A 启动</button>
+              <button id="tcpStopBtn" disabled data-runtime-disabled="true">随 A 停止</button>
               <button id="statusBtn">状态检查</button>
               <button id="ordersBtn">刷新委托</button>
             </div>
-            <div id="lttxRuntime" class="runtime-note"></div>
+            <div id="tcpRuntime" class="runtime-note"></div>
             <div class="runtime-status-grid" aria-label="A TCP 运行状态">
-              <div><span>TCP 地址</span><strong id="lttxAddress">--</strong></div>
-              <div><span>所属进程</span><strong id="lttxPid">--</strong></div>
-              <div><span>cfquant 库</span><strong id="lttxLibraryStatus">--</strong></div>
-              <div><span>重启策略</span><strong id="lttxRestartPolicy">随 A 重启</strong></div>
+              <div><span>TCP 地址</span><strong id="tcpAddress">--</strong></div>
+              <div><span>所属进程</span><strong id="tcpPid">--</strong></div>
+              <div><span>cfquant 库</span><strong id="tcpLibraryStatus">--</strong></div>
+              <div><span>重启策略</span><strong id="tcpRestartPolicy">随 A 重启</strong></div>
             </div>
             <div class="remote-access-box">
               <div id="serverAccessStatus" class="runtime-note"></div>
@@ -1228,7 +1228,7 @@
                     <select id="transportModeSelect">
                       <option value="ctypes">通用模式（ctypes 单桥）</option>
                       <option value="lite">极致模式（纯 ctypes 自包含）</option>
-                      <option value="lttx">高级模式（两个 QMT）</option>
+                      <option value="socket">高级模式（两个 QMT）</option>
                     </select>
                   </label>
                 </div>
@@ -1364,7 +1364,7 @@
                     <select id="transportModeSelect2">
                       <option value="ctypes">通用模式（ctypes 单桥）</option>
                       <option value="lite">极致模式（纯 ctypes 自包含）</option>
-                      <option value="lttx">高级模式（两个 QMT）</option>
+                      <option value="socket">高级模式（两个 QMT）</option>
                     </select>
                   </label>
                   <button id="saveTransportModeBtn" class="primary" type="button">保存模式</button>
@@ -1728,7 +1728,7 @@
                               <option value="lite" selected>极致模式（默认）</option>
                               <option value="lite_advanced" hidden>高级模式（ctypes）</option>
                 <option value="ctypes" hidden>通用模式（已有配置）</option>
-                              <option value="lttx" hidden>高级模式（已有配置）</option>
+                              <option value="socket" hidden>高级模式（已有配置）</option>
                             </select>
                             <small>适配当前 QMT 版本，新绑定使用极致模式。</small>
                           </label>
@@ -2299,7 +2299,7 @@ finally:
 
                   <div class="guide-section" id="python-routing">
                     <h3>9. 旧版手动通道与当前 auto 路由</h3>
-                    <p>使用 cfquant 的程序可采用默认 <code>auto</code> 或 <code>tcp</code> 直连中心 A，由 A 按账号配置选择 QMT 桥接。网页关闭不会改变 SDK 请求入口。</p>
+                    <p>使用 cfquant 的程序可采用默认 <code>auto</code> 或 <code>center</code> 直连中心 A，由 A 按账号配置选择 QMT 桥接。网页关闭不会改变 SDK 请求入口。</p>
                     <h4>原来：显式指定连接链路</h4>
                     <pre class="guide-code" data-language="python">from cfquant import configure
 
@@ -2311,7 +2311,7 @@ configure(transport="ctypes", pipe_name=r"\\.\pipe\cfquant_pipe_hub")
 # 无旧配置时可省略；迁移旧脚本时可显式选择 auto
 configure(transport="auto")
 print(xtdata.get_full_tick(["000001.SZ"]))</pre>
-                    <p>检查旧脚本及启动环境中的 <code>CFQUANT_TRANSPORT</code>，避免仍被固定为 <code>ctypes</code> 或 <code>lttx</code>。自定义 TCP 地址、端口、认证或 Pipe 名称仍需保持一致；auto 不会自动修复这些连接参数。</p>
+                    <p>检查旧脚本及启动环境中的 <code>CFQUANT_TRANSPORT</code>，避免仍被固定为 <code>ctypes</code> 或停用的旧通信模式。自定义 TCP 地址、端口、认证或 Pipe 名称仍需保持一致；auto 不会自动修复这些连接参数。</p>
                     <h4>排查时：显式指定 Web 路由</h4>
                     <pre class="guide-code" data-language="python">from cfquant import configure
 
@@ -2319,12 +2319,12 @@ configure(
     transport="tcp",
     host="127.0.0.1",
     port=2049,
-    token="LTtx",
+    token="cfquant",
     web_request_channel="cfquant.web.request",
     timeout=15,
 )
 # 然后再创建 trader 或调用 xtdata</pre>
-                    <p>这里的 <code>2049</code> 是A 的默认 TCP 端口，<code>LTtx</code> 是默认通信 token；都要与实际服务配置一致。它们不同于网页 HTTP 地址（默认 <code>8765</code>）及 HTTP API Key。<code>configure()</code> 应在创建交易实例、查询和订阅之前调用；切换通道后重启外部策略进程更便于确认配置生效。</p>
+                    <p>这里的 <code>2049</code> 是A 的默认 TCP 端口，<code>cfquant</code> 是默认通信 token；都要与实际服务配置一致。它们不同于网页 HTTP 地址（默认 <code>8765</code>）及 HTTP API Key。<code>configure()</code> 应在创建交易实例、查询和订阅之前调用；切换通道后重启外部策略进程更便于确认配置生效。</p>
                   </div>
 
                   <div class="guide-section" id="python-troubleshooting">
@@ -2352,30 +2352,7 @@ configure(
                     <p><code>cfquant.cftrader</code> 是项目扩展的交易模块。通过 <code>CfQuantTrader(trader)</code> 复用已有 <code>XtQuantTrader</code> 实例；连接、订阅、查询、单笔撤单和回调继续交给原实例。</p>
                     <p><strong>整批请求通过一次 RPC 发送到大 QMT，再由 QMT 内部连续调用 passorder 或 cancel。</strong> 100 笔操作对应一次批量通信、100 次本地调用，减少逐笔通信往返。批量接口适合组合调仓、批量止盈止损，以及撤掉一组未成委托；最终成交或撤成仍以委托查询和回调为准。</p>
                     <p>需要更新并重启 Web 服务和 QMT 核心；极致模式需重新导入更新后的内置脚本。启用同账号 SH/SZ 独立市场路由时，批量撤单建议每笔带 <code>stock_code</code> 或 <code>market</code>，便于路由到正确交易端。</p>
-                    <p>本机假 QMT 桥基准（2026-09-11，100 单，5 次预热、30 次采样）显示：批量同步中位 4.802 ms，100 次单笔同步中位 9.169 ms；批量异步中位 7.093 ms，100 次单笔异步中位 9.053 ms。该结果只衡量 SDK 到桥接分发开销，不代表真实券商柜台耗时。</p>
-                    <div class="guide-table-wrap">
-                      <table>
-                        <thead><tr><th scope="col">100 单路径</th><th scope="col">RPC 次数</th><th scope="col">中位耗时</th><th scope="col">平均耗时</th></tr></thead>
-                        <tbody>
-                          <tr><td>批量同步 <code>order_stock_batch</code></td><td>1</td><td>4.802 ms</td><td>4.901 ms</td></tr>
-                          <tr><td>单笔同步循环 <code>order_stock</code></td><td>100</td><td>9.169 ms</td><td>8.930 ms</td></tr>
-                          <tr><td>批量异步 <code>order_stock_batch_async</code></td><td>1</td><td>7.093 ms</td><td>7.122 ms</td></tr>
-                          <tr><td>单笔异步循环 <code>order_stock_async</code></td><td>100</td><td>9.053 ms</td><td>9.186 ms</td></tr>
-                        </tbody>
-                      </table>
-                    </div>
-                    <p>模拟账号实测（2026-09-11 02:45）：信用账号 <code>900010001595</code> 通过 Web LTtx 统一路由连接 <code>acct_4b2b38c167</code>，对 <code>600000.SH</code> 以 8.88 元、每笔 100 股测试；四条路径各 100 单均返回 <code>submitted=100</code>，复核 400 单均已撤。</p>
-                    <div class="guide-table-wrap">
-                      <table>
-                        <thead><tr><th scope="col">模拟账号 100 单路径</th><th scope="col">RPC 次数</th><th scope="col">提交耗时</th><th scope="col">单笔均摊</th></tr></thead>
-                        <tbody>
-                          <tr><td>批量同步 <code>order_stock_batch</code></td><td>1</td><td>963.252 ms</td><td>9.6325 ms</td></tr>
-                          <tr><td>单笔同步循环 <code>order_stock</code></td><td>100</td><td>23250.174 ms</td><td>232.5017 ms</td></tr>
-                          <tr><td>批量异步 <code>order_stock_batch_async</code></td><td>1</td><td>52.578 ms</td><td>0.5258 ms</td></tr>
-                          <tr><td>单笔异步循环 <code>order_stock_async</code></td><td>100</td><td>2952.912 ms</td><td>29.5291 ms</td></tr>
-                        </tbody>
-                      </table>
-                    </div>
+                    <p>当前链路为 SDK → A → QMT。批量调用减少 RPC 往返；实际性能取决于 QMT、网络和柜台，请在目标环境测量。</p>
                     <nav class="python-guide-toc" aria-label="cftrader 章节">
                       <a href="#cftrader-sync">批量同步下单</a>
                       <a href="#cftrader-async">批量异步与回调</a>
@@ -2972,7 +2949,7 @@ else:
                           </tr>
                           <tr>
                             <td>运行模式</td>
-                            <td><code>ctypes</code>、<code>lite</code>、<code>lttx</code> 三选一。</td>
+                            <td><code>ctypes</code>、<code>lite</code>、<code>socket</code> 三选一。</td>
                           </tr>
                           <tr>
                             <td>高级模式第二目录</td>
@@ -3430,7 +3407,7 @@ else:
             <option value="lite" selected>极致模式（默认）</option>
             <option value="lite_advanced">高级模式</option>
             <option value="ctypes" hidden>通用模式（已有配置）</option>
-            <option value="lttx" hidden>高级模式</option>
+            <option value="socket" hidden>高级模式</option>
           </select>
           <small>极致模式使用一个 QMT；高级模式使用两个 QMT，将行情与回调和交易分开运行。</small>
         </label>
@@ -3753,7 +3730,7 @@ else:
   <script src="/trading-monitor.js?v=20261111_runtime_window_01"></script>
   <script src="/navigation.js?v=web_20261108_nav_03"></script>
   <script src="/activity-log.js?v=web_20261108_logs_01"></script>
-  <script src="/app.js?v=web_20261130_03"></script>
+  <script src="/app.js?v=web_20261130_04"></script>
   <script src="/remote-management.js?v=20261103"></script>
 </body>
 </html>

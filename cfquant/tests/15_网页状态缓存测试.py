@@ -277,18 +277,18 @@ def test_web_main_rejects_non_cfquant_port_owner(monkeypatch):
         _close_probe_server(server, thread)
 
 
-def test_channel_status_monitor_keeps_ctypes_and_lttx_snapshots_separate():
+def test_channel_status_monitor_keeps_ctypes_and_tcp_snapshots_separate():
     monitor = web.ChannelStatusMonitor()
     monitor._snapshots["default"] = {
         "ctypes": _status(True, "ctypes"),
-        "lttx": _status(False, "lttx"),
+        "socket": _status(False, "socket"),
     }
 
     assert monitor.latest("default", mode="ctypes")["normal"]["online"] is True
-    assert monitor.latest("default", mode="lttx")["normal"]["online"] is False
+    assert monitor.latest("default", mode="socket")["normal"]["online"] is False
 
 
-def test_runtime_version_registry_keeps_newer_lttx_report_for_same_channel(tmp_path):
+def test_runtime_version_registry_keeps_newer_tcp_report_for_same_channel(tmp_path):
     now = time.time()
     persist_file = tmp_path / "qmt_runtime_versions.json"
     current = {
@@ -296,8 +296,8 @@ def test_runtime_version_registry_keeps_newer_lttx_report_for_same_channel(tmp_p
         "channel_key": "trade",
         "version": "core_20260904_01",
         "core_version": "core_20260904_01",
-        "mode": "lttx",
-        "transport": "lttx",
+        "mode": "socket",
+        "transport": "socket",
         "reported_at": now - 5,
         "reported_at_text": "2026-09-04 10:28:31",
     }
@@ -326,7 +326,7 @@ def test_runtime_version_registry_keeps_newer_lttx_report_for_same_channel(tmp_p
 
     report = registry.latest("default")
     trade_report = next(item for item in report["reports"] if item["channel_key"] == "trade")
-    assert trade_report["mode"] == "lttx"
+    assert trade_report["mode"] == "socket"
     assert trade_report["version"] == "core_20260904_01"
 
 
@@ -439,7 +439,7 @@ def test_auto_deploy_project_update_copies_bound_mode_entry(tmp_path, monkeypatc
 
 def test_qmt_entry_script_mapping_follows_binding_mode_and_market():
     assert web.qmt_entry_script_name_for_target("lite") == "CFQUANT_LITE.py"
-    assert web.qmt_entry_script_name_for_target("lttx", "trade") == "CFQUANT_TRADE_LOWLAT.py"
+    assert web.qmt_entry_script_name_for_target("socket", "trade") == "CFQUANT_TRADE_LOWLAT.py"
     assert web.qmt_entry_script_name_for_target("lite", "market_SH", "SH").endswith(
         "CFQUANT_LITE_SH.py"
     )
@@ -478,7 +478,7 @@ def test_process_details_by_pid_uses_psutil_before_powershell(monkeypatch):
             return "python.exe"
 
         def cmdline(self):
-            return ["python", "LTtx_server.py"]
+            return ["python", "TCP_server.py"]
 
         def exe(self):
             return r"D:\Python\python.exe"
@@ -502,7 +502,7 @@ def test_process_details_by_pid_uses_psutil_before_powershell(monkeypatch):
         15792: {
             "pid": 15792,
             "name": "python.exe",
-            "command_line": "python LTtx_server.py",
+            "command_line": "python TCP_server.py",
             "executable_path": r"D:\Python\python.exe",
         }
     }
@@ -510,26 +510,26 @@ def test_process_details_by_pid_uses_psutil_before_powershell(monkeypatch):
 
 def test_account_route_status_reads_monitor_cache_without_sync_probe(monkeypatch):
     ctypes_snapshot = _status(True, "ctypes")
-    lttx_snapshot = _status(True, "lttx")
+    tcp_snapshot = _status(True, "socket")
     calls = []
 
     class FakeMonitor(object):
         def latest(self, bridge_id, mode=None):
             calls.append((bridge_id, mode))
-            return lttx_snapshot if mode == "lttx" else ctypes_snapshot
+            return tcp_snapshot if mode == "socket" else ctypes_snapshot
 
     fake_config = SimpleNamespace(
         account_config=lambda **kwargs: {
             "account_key": "default:STOCK:8885060548",
             "bridge_id": "default",
-            "mode": "lttx",
+            "mode": "socket",
         },
         data_provider_account_key=lambda: "",
     )
 
     monkeypatch.setattr(web, "WEB_CONFIG", fake_config)
     monkeypatch.setattr(web, "resolve_bridge_id", lambda **kwargs: "default")
-    monkeypatch.setattr(web, "resolve_account_mode", lambda *args, **kwargs: "lttx")
+    monkeypatch.setattr(web, "resolve_account_mode", lambda *args, **kwargs: "socket")
     monkeypatch.setattr(web, "account_market_route_config", lambda **kwargs: ({}, {}))
     monkeypatch.setattr(web, "bridge_config", lambda bridge_id: {"name": bridge_id})
     monkeypatch.setattr(web, "STATUS_MONITOR", FakeMonitor())
@@ -541,7 +541,7 @@ def test_account_route_status_reads_monitor_cache_without_sync_probe(monkeypatch
     monkeypatch.setattr(
         web,
         "probe_bridge_status",
-        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("sync LTtx probe")),
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("sync TCP probe")),
     )
 
     result = web.account_route_status(
@@ -552,66 +552,66 @@ def test_account_route_status_reads_monitor_cache_without_sync_probe(monkeypatch
     )
 
     assert result["ready"] is True
-    assert result["effective_mode"] == "lttx"
+    assert result["effective_mode"] == "socket"
     assert ("default", "ctypes") in calls
-    assert ("default", "lttx") in calls
+    assert ("default", "socket") in calls
 
 
-def test_lttx_routes_xttrader_queries_and_callback_xtdata_channels():
+def test_tcp_routes_xttrader_queries_and_callback_xtdata_channels():
     assert web.route_channel_for_account(
         "8885060548",
         requested_channel="normal",
         default="normal",
-        mode="lttx",
+        mode="socket",
         action="xttrader.query_stock_positions",
     ) == "trade"
     assert web.route_channel_for_account(
         "8885060548",
         requested_channel="trade",
         default="trade",
-        mode="lttx",
+        mode="socket",
         action="xtdata.download_history_data2",
     ) == "normal"
     assert web.route_channel_for_account(
         "8885060548",
         requested_channel="trade",
         default="trade",
-        mode="lttx",
+        mode="socket",
         action="xtdata.subscribe_quote",
     ) == "normal"
     assert web.route_channel_for_account(
         "8885060548",
         requested_channel=None,
         default="normal",
-        mode="lttx",
+        mode="socket",
         action="xtdata.get_instrument_detail",
     ) == "trade"
     assert web.route_channel_for_account(
         "8885060548",
         requested_channel=None,
         default="normal",
-        mode="lttx",
+        mode="socket",
         action="xtdata.get_full_tick",
     ) == "trade"
     assert web.route_channel_for_account(
         "8885060548",
         requested_channel="normal",
         default="normal",
-        mode="lttx",
+        mode="socket",
         action="xtdata.get_full_tick",
     ) == "normal"
     assert web.route_channel_for_account(
         "8885060548",
         requested_channel=None,
         default="normal",
-        mode="lttx",
+        mode="socket",
         action="xtdata.call_formula",
         params={"callback_event": "formula:callback"},
     ) == "normal"
 
 
 def test_external_xtdata_default_channel_is_mode_aware(monkeypatch):
-    monkeypatch.setattr(web, "default_runtime_client_mode", lambda: "lttx")
+    monkeypatch.setattr(web, "default_runtime_client_mode", lambda: "socket")
     assert web._external_default_channel("xtdata.get_instrument_detail") == "trade"
     assert web._external_default_channel("xtdata.get_full_tick") == "trade"
     assert web._external_default_channel("xtdata.download_holiday_data") == "normal"
@@ -620,7 +620,7 @@ def test_external_xtdata_default_channel_is_mode_aware(monkeypatch):
     assert web._external_default_channel("xtdata.get_full_tick") == "normal"
 
 
-def test_data_channel_request_reports_lttx_trade_default_for_readonly_xtdata(monkeypatch):
+def test_data_channel_request_reports_tcp_trade_default_for_readonly_xtdata(monkeypatch):
     captured = {}
 
     def fake_data_provider_request(action, params, **kwargs):
@@ -632,7 +632,7 @@ def test_data_channel_request_reports_lttx_trade_default_for_readonly_xtdata(mon
         return {
             "bridge_id": "default",
             "channel": "trade",
-            "mode": "lttx",
+            "mode": "socket",
             "fallback": False,
             "fallback_reason": "",
             "result": {"000001.SZ": {"lastPrice": 10.0}},
@@ -652,7 +652,7 @@ def test_data_channel_request_reports_lttx_trade_default_for_readonly_xtdata(mon
     assert captured["kwargs"]["default_channel"] == "normal"
 
 
-def test_lttx_readonly_xtdata_falls_back_from_trade_to_normal(monkeypatch):
+def test_tcp_readonly_xtdata_falls_back_from_trade_to_normal(monkeypatch):
     calls = []
 
     class FakeClients(object):
@@ -672,7 +672,7 @@ def test_lttx_readonly_xtdata_falls_back_from_trade_to_normal(monkeypatch):
     monkeypatch.setattr(web, "CLIENTS", FakeClients())
     monkeypatch.setattr(web, "resolve_bridge_id", lambda **kwargs: kwargs.get("bridge_id") or "default")
     monkeypatch.setattr(web, "resolve_market_route_for_request", lambda **kwargs: (kwargs["bridge_id"], {}))
-    monkeypatch.setattr(web, "resolve_account_mode", lambda *args, **kwargs: "lttx")
+    monkeypatch.setattr(web, "resolve_account_mode", lambda *args, **kwargs: "socket")
 
     route = web.account_request(
         "8885060548",
@@ -687,12 +687,12 @@ def test_lttx_readonly_xtdata_falls_back_from_trade_to_normal(monkeypatch):
     assert route["channel"] == "normal"
     assert route["fallback"] is True
     assert [(item["mode"], item["channel"]) for item in calls] == [
-        ("lttx", "trade"),
-        ("lttx", "normal"),
+        ("socket", "trade"),
+        ("socket", "normal"),
     ]
 
 
-def test_account_request_forces_trade_channel_for_lttx_queries(monkeypatch):
+def test_account_request_forces_trade_channel_for_tcp_queries(monkeypatch):
     calls = []
 
     class FakeClients(object):
@@ -710,7 +710,7 @@ def test_account_request_forces_trade_channel_for_lttx_queries(monkeypatch):
     monkeypatch.setattr(web, "CLIENTS", FakeClients())
     monkeypatch.setattr(web, "resolve_bridge_id", lambda **kwargs: kwargs.get("bridge_id") or "default")
     monkeypatch.setattr(web, "resolve_market_route_for_request", lambda **kwargs: (kwargs["bridge_id"], {}))
-    monkeypatch.setattr(web, "resolve_account_mode", lambda *args, **kwargs: "lttx")
+    monkeypatch.setattr(web, "resolve_account_mode", lambda *args, **kwargs: "socket")
 
     route = web.account_request(
         "8885060548",
@@ -728,16 +728,16 @@ def test_account_request_forces_trade_channel_for_lttx_queries(monkeypatch):
         "bridge_id": "default",
         "channel": "trade",
         "action": "xttrader.query_stock_orders",
-        "mode": "lttx",
+        "mode": "socket",
     }]
 
 
-def test_account_cache_channel_uses_trade_for_lttx_account_sections():
+def test_account_cache_channel_uses_trade_for_tcp_account_sections():
     assert web.account_cache_channel_for_sections(
         "8885060548",
         requested_channel="normal",
         default="normal",
-        mode="lttx",
+        mode="socket",
         sections=["asset", "positions"],
     ) == "trade"
 
@@ -870,7 +870,7 @@ def test_account_data_cache_prewarm_tracks_configured_accounts_separately(monkey
     assert cache._subscriptions[page_key] == {"orders"}
 
 
-def test_account_data_cache_prewarm_uses_trade_for_lttx_accounts(monkeypatch):
+def test_account_data_cache_prewarm_uses_trade_for_tcp_accounts(monkeypatch):
     cache = web.AccountDataCache(interval=5, background_timeout=2)
     monkeypatch.setattr(
         web,
@@ -882,7 +882,7 @@ def test_account_data_cache_prewarm_uses_trade_for_lttx_accounts(monkeypatch):
                 "account_type": "STOCK",
                 "bridge_id": "default",
                 "enabled": True,
-                "mode": "lttx",
+                "mode": "socket",
             },
         },
     )

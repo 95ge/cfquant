@@ -27,7 +27,7 @@ ACCOUNT = "1000000001"
 ACCOUNT_KEY = "3____101____201____49____%s____" % ACCOUNT
 
 
-@pytest.mark.parametrize("value, expected", [("extreme", "lite"), ("ultimate", "lite"), ("pipe", "ctypes"), ("socket", "lttx")])
+@pytest.mark.parametrize("value, expected", [("extreme", "lite"), ("ultimate", "lite"), ("pipe", "ctypes"), ("socket", "socket")])
 def test_strategy_mode_aliases_are_canonical(value, expected):
     assert normalize_strategy_mode(value) == expected
 
@@ -380,7 +380,7 @@ def test_switch_and_delete_revoke_old_generation_and_disable_its_model(deploymen
     assert not list((root / "formulas").glob("*.rzrk"))
 
 
-@pytest.mark.parametrize("mode", ["ctypes", "lite", "lttx"])
+@pytest.mark.parametrize("mode", ["ctypes", "lite", "socket"])
 def test_force_save_reimports_unchanged_selected_mode(mode, deployment):
     manager, row, infos, running, root = deployment
     row["mode"] = mode
@@ -617,7 +617,7 @@ def test_offline_deployment_retries_without_a_generation_transition(deployment):
     assert config.read_bytes() == original
 
 
-@pytest.mark.parametrize("mode", ["ctypes", "lite", "lttx"])
+@pytest.mark.parametrize("mode", ["ctypes", "lite", "socket"])
 def test_all_managed_entry_variants_compile_without_executing(mode, deployment):
     manager, row, infos, running, root = deployment
     row["mode"] = mode
@@ -630,7 +630,7 @@ def test_all_managed_entry_variants_compile_without_executing(mode, deployment):
     assert document["formulaCatalog"][0].encode("utf-8", "surrogateescape").hex() == "ced2b5c4b2dfc2d4"
     ast.parse(document["content"], feature_version=(3, 6))
     compile(document["content"].encode("ascii"), role["name"], "exec")
-    if mode == "lttx":
+    if mode == "socket":
         assert "# Mode: %r\n" % mode in document["content"]
         assert "# Entry: %r\n" % Path(role["source"]).name in document["content"]
     else:
@@ -654,7 +654,7 @@ def test_all_managed_entry_variants_compile_without_executing(mode, deployment):
     descriptor = {"mode": mode, "generation": "test", "role": "SH", "control_path": "test", "lease_dir": "test"}
     variants = list((SCRIPTS / "同账号独立市场").glob("*.py")) + [SCRIPTS / "CFQUANT_TRADE_LOWLAT.py"]
     for path in variants:
-        if mode != "lttx" and not path.stem.startswith("CFQUANT_LITE" if mode == "lite" else "CFQUANT_CTYPE"):
+        if mode != "socket" and not path.stem.startswith("CFQUANT_LITE" if mode == "lite" else "CFQUANT_CTYPE"):
             continue
         source = managed_source(path, role["identity_path"], role["identity"], descriptor)
         ast.parse(source, feature_version=(3, 6))
@@ -708,7 +708,7 @@ def test_process_once_detects_stale_runtime_generation_and_queues_reimport(deplo
 
 
 @pytest.mark.parametrize("report_state", ["running", "stopped"])
-@pytest.mark.parametrize("previous_mode", ["lite", "lttx"])
+@pytest.mark.parametrize("previous_mode", ["lite", "socket"])
 def test_old_runtime_report_does_not_reset_prepared_replacement(deployment, report_state, previous_mode):
     manager, row, infos, running, root = deployment
     row["mode"] = "lite"
@@ -765,7 +765,7 @@ def test_old_runtime_report_does_not_reset_prepared_replacement(deployment, repo
     assert not job.get("control_generation")
 
 
-@pytest.mark.parametrize("mode", ["ctypes", "lite", "lttx"])
+@pytest.mark.parametrize("mode", ["ctypes", "lite", "socket"])
 @pytest.mark.parametrize("encoding", ["utf-8", "gbk", "gb18030"])
 def test_managed_package_executes_after_qmt_encoding_with_chinese_paths(tmp_path, encoding, mode):
     directory = tmp_path / "\u534e\u6cf0\u8bc1\u5238 QMT \u6a21\u62df"
@@ -806,7 +806,7 @@ def test_managed_package_executes_after_qmt_encoding_with_chinese_paths(tmp_path
         context = {}
         namespace["init"](context)
         assert context == {"identity": identity, "message": "\u4fe1\u7528\u8d26\u53f7"}
-        if mode == "lttx":
+        if mode == "socket":
             assert namespace["_cq_descriptor"] == value
             assert namespace["_runtime_config_paths"]() == [str(identity_path)]
         else:
@@ -817,7 +817,7 @@ def test_managed_package_executes_after_qmt_encoding_with_chinese_paths(tmp_path
         namespace["order_callback"](callbacks, "order")
         namespace["deal_callback"](callbacks, "deal")
         assert callbacks == ["order", "deal"]
-        if mode == "lttx":
+        if mode == "socket":
             _write_json(value["control_path"], {"enabled": False})
             namespace["order_callback"](callbacks, "stale")
             namespace["deal_callback"](callbacks, "stale")
@@ -839,7 +839,7 @@ def test_advanced_failure_closes_bridge_and_releases_account(tmp_path, stage):
         + ('raise RuntimeError("load failure")\n' if stage == "load" else
            'def init(context):\n    raise RuntimeError("init failure")\n'), encoding="utf-8")
     value = descriptor(tmp_path, "new")
-    value["mode"] = "lttx"
+    value["mode"] = "socket"
     value["runtime_status_path"] = str(tmp_path / "runtime.status.json")
     grant(value)
     source = managed_source(path, tmp_path / "identity.json", {
@@ -861,7 +861,7 @@ def test_advanced_failure_closes_bridge_and_releases_account(tmp_path, stage):
             namespace["_cq_guard"].close()
 
 
-@pytest.mark.parametrize("mode", ["lttx"])
+@pytest.mark.parametrize("mode", ["socket"])
 def test_managed_runtime_uses_standard_io_when_qmt_replaces_open(tmp_path, mode):
     directory = tmp_path / "\u56fd\u91d1QMT\u4ea4\u6613\u7aef\u6a21\u62df"
     directory.mkdir()

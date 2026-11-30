@@ -13,6 +13,7 @@ from .remote_management import (Config, PREFIX, RemoteError, atomic_json,
                                 ensure_agent, file_lock, local_info, read_json, request_json, site_url)
 from .remote_supervisor import process_identity, same_process
 from .qmt_credentials import directory_key
+from .transport_config import migrate_transport_config
 
 LOCAL_PATHS = {"snapshot", "query", "service-plan", "service-stop", "qmt-restart", "qmt-result"}
 
@@ -38,7 +39,7 @@ def resources(web):
         for market in (row.get("market_bridges") or {}).values():
             if isinstance(market, dict) and market.get("qmt_dir"):
                 paths.append(directory_key(market["qmt_dir"]))
-    return {"qmt_dirs": sorted(set(paths)), "lttx_port": web.TCP_PORT,
+    return {"qmt_dirs": sorted(set(paths)), "socket_port": web.TCP_PORT,
             "pipe": str(os.environ.get("CFQUANT_PIPE_NAME") or web.DEFAULT_PIPE_NAME)}
 
 
@@ -57,7 +58,7 @@ def check_conflicts(web, qmt_dir=None):
     if own.get("parent") and same_process(own["parent"]):
         known.add(own["parent"]["pid"])
     for path in registry_dir().glob("*.json"):
-        other = read_json(path)
+        other = migrate_transport_config(read_json(path))
         identity = other.get("process")
         if not identity or not same_process(identity):
             continue
@@ -67,7 +68,7 @@ def check_conflicts(web, qmt_dir=None):
         if other.get("config") == own["config"]:
             continue
         conflict = (directory_key(qmt_dir) in other.get("qmt_dirs", []) if qmt_dir else
-                    own["lttx_port"] == other.get("lttx_port") or own["pipe"] == other.get("pipe"))
+                    own["socket_port"] == other.get("socket_port") or own["pipe"] == other.get("pipe"))
         if conflict:
             raise RemoteError("resource_conflict", "目标资源与另一套部署共用，请在本地处理")
     # An older web process cannot report its resource ownership. Fail closed.

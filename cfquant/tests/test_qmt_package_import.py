@@ -41,7 +41,7 @@ sys.meta_path.insert(0, NoExternalLoginDependencies())
 result = {"version": list(sys.version_info[:3])}
 try:
     # Reproduce the first import in _install_logging_compat, then load the
-    # dependencies used by the ctypes and LTtx strategy entries.
+    # dependencies used by the ctypes and TCP strategy entries.
     for name in ("logging_i18n", "pipe_bridge", "qmt_pipe_runtime", "qmt_bridge"):
         importlib.import_module("cfquant." + name)
     import cfquant

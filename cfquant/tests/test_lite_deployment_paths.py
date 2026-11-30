@@ -111,12 +111,12 @@ def test_edit_advanced_binding_to_lite_retires_both_advanced_models(web_deployme
     web, manager, row, infos, root = web_deployment
     trade_root = root.with_name("QMT_trade")
     shutil.copytree(root, trade_root)
-    row.update(mode="lttx", qmt_trade_dir=str(trade_root / "bin.x64"))
+    row.update(mode="socket", qmt_trade_dir=str(trade_root / "bin.x64"))
     row["qmt_strategy"]["autorun"] = True
     trade_info = dict(infos[0], qmt_role="trade", core_dir=str(trade_root / "bin.x64"),
                       path=str(trade_root / "bin.x64" / "cfquant_bridge_config.json"))
     manager.configure(row, infos + [trade_info])
-    advanced_name = "CFQ_%s_LTTX" % row["account_id"]
+    advanced_name = "CFQ_%s_SOCKET" % row["account_id"]
     assert models(root)[advanced_name].getAttribute("startupAutorun") == "1"
     assert models(trade_root)[advanced_name].getAttribute("startupAutorun") == "1"
 

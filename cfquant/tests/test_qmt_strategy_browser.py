@@ -329,7 +329,7 @@ def test_startup_reminders_distinguish_pending_failure_disabled_and_manual_run(p
           'qmt_strategy_deploy': {'targets': [{'state': 'waiting_exit'}]}}, '等待绑定列表显示模型配置完成'),
         ({'qmt_auto_login': {'enabled': True},
           'qmt_strategy_deploy': {'targets': [{'state': 'waiting_import_save'}]}}, '请退出 QMT'),
-        ({'mode': 'lttx', 'qmt_dir': 'D:/QMT', 'qmt_trade_dir': 'D:/TRADE',
+        ({'mode': 'socket', 'qmt_dir': 'D:/QMT', 'qmt_trade_dir': 'D:/TRADE',
           'qmt_auto_login': {'enabled': True}}, '其他目录的 QMT 请分别启动并登录'),
     ]
     for values, expected in cases:

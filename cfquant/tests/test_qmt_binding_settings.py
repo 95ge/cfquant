@@ -75,7 +75,7 @@ def test_proxy_settings_round_trip_and_public_secret_shape(config):
     assert '127.0.0.1' in saved['bypass']
 
 
-@pytest.mark.parametrize('mode', ['ctypes', 'lttx', 'lite'])
+@pytest.mark.parametrize('mode', ['ctypes', 'socket', 'lite'])
 def test_edit_without_mode_keeps_existing_binding_mode(config, tmp_path, mode):
     paths = dict(qmt_dir=str(tmp_path / 'normal'), qmt_trade_dir=str(tmp_path / 'trade'))
     original = save(config, mode=mode, **paths)

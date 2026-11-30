@@ -38,8 +38,8 @@ cfquant qmt-scripts --output D:\QMT\cfquant
 ```
 
 The SDK now connects directly to A over TCP using the Python standard library.
-No LTtx, standalone `tx.py`, or ZMQ extra is required. Upgrade A, the QMT scripts,
-and the SDK together; the old LTtx wire protocol is not compatible.
+TCP distribution uses the Python standard library. Upgrade A, the QMT scripts,
+and the SDK together.
 
 ## Imports
 
@@ -68,7 +68,7 @@ Default behavior is `CFQUANT_TRANSPORT=auto`; most users should not call `config
 Current source routing:
 
 1. Basic market and trading requests use `SDK → center A over native TCP → QMT` through `cfquant.center.request`.
-2. `auto`, `center`, `tcp`, and `socket`, plus legacy `web` / `web_lttx` aliases, select A without consulting discovery records.
+2. `auto`, `center`, `tcp`, and `socket` select A without consulting discovery records.
 3. If A is unavailable, requests fail or time out; the SDK keeps the same destination for subsequent requests. It does not fall back to Web or PipeHub.
 4. Whole quotes use A's embedded TCP channel `all_gp_hq`; SDK, Web, and algorithm demand controls QMT's external forwarding. Algorithm tasks, conditional tasks, and notifications also enter A, which dispatches them to its independently managed application worker. Web display is optional.
 
@@ -80,7 +80,7 @@ Relevant environment variables:
 CFQUANT_TRANSPORT=auto
 CFQUANT_SOCKET_HOST=127.0.0.1
 CFQUANT_SOCKET_PORT=2049
-CFQUANT_SOCKET_TOKEN=LTtx
+CFQUANT_SOCKET_TOKEN=cfquant
 ```
 
 Manual routing should be treated as troubleshooting or special deployment.
@@ -94,7 +94,7 @@ configure(
     transport="center",
     host="127.0.0.1",
     port=2049,
-    token="LTtx",
+    token="cfquant",
 )
 ```
 
@@ -119,7 +119,7 @@ configure(
     transport="tcp",
     host="127.0.0.1",
     port=2049,
-    token="LTtx",
+    token="cfquant",
     timeout=15,
 )
 ```

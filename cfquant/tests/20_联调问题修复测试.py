@@ -74,7 +74,7 @@ def test_shared_qmt_context_registers_auto_trade_callback_once():
         tx_trade_bridge_module._AUTO_TRADE_CALLBACK_REGISTRY.pop(id(context), None)
 
 
-def test_web_lttx_route_dedupes_same_trader_event_payload():
+def test_center_route_dedupes_same_trader_event_payload():
     route = web.ApplicationRouteServer()
     client_id = "external_trade_client"
     account_id = "8885060548"
@@ -776,7 +776,7 @@ def test_normal_bridge_dedupes_identical_asset_callbacks_per_client():
         tx_trade_bridge_module._AUTO_TRADE_CALLBACK_REGISTRY.clear()
 
 
-def test_web_lttx_route_accepts_trade_callback_event():
+def test_center_route_accepts_trade_callback_event():
     route = web.ApplicationRouteServer()
     client_id = "external_trade_client"
     account_id = "8885060548"
@@ -1069,7 +1069,7 @@ def test_web_runtime_reports_track_both_channels_not_only_latest(tmp_path):
     now = time.time()
     for channel, module_file in (("trade", str(old)), ("normal", "")):
         runtime = {"reported_at": now, "started_at": now - 60, "module_file": module_file}
-        row = registry._build_report("default", channel, "same-version", "test", "lttx", runtime, {})
+        row = registry._build_report("default", channel, "same-version", "test", "socket", runtime, {})
         registry._remember(row)
         now += 1
     latest = registry.latest("default")
@@ -1125,4 +1125,4 @@ def test_local_query_does_not_swallow_internal_type_error():
     ("xtdata.get_market_data_ex", {"callback_event": "probe"}, "normal"),
 ])
 def test_advanced_route_readonly_trade_callbacks_normal(action, params, expected):
-    assert web.route_channel_for_account("SIM_TEST", mode="lttx", action=action, params=params) == expected
+    assert web.route_channel_for_account("SIM_TEST", mode="socket", action=action, params=params) == expected

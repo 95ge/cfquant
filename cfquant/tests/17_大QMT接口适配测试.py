@@ -479,7 +479,7 @@ def test_ipo_and_purchase_limit_use_exact_qmt_signatures(monkeypatch):
 
 @pytest.mark.parametrize("method", ["get_cb_info", "get_divid_factors", "get_sector_list", "get_stock_list_in_sector", "get_instrument_detail", "call_formula_batch"])
 def test_new_readonly_methods_keep_trade_first_routing(monkeypatch, method):
-    monkeypatch.setattr(web, "default_runtime_client_mode", lambda: "lttx")
+    monkeypatch.setattr(web, "default_runtime_client_mode", lambda: "socket")
     assert web._external_default_channel("xtdata." + method) == "trade"
 
 

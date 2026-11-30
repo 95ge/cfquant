@@ -66,7 +66,7 @@ def test_advanced_trade_entry_binds_credit_account_before_init(monkeypatch, path
     assert bound == [("C123", "CREDIT")]
 
 
-@pytest.mark.parametrize("mode", ["lttx", "ctypes"])
+@pytest.mark.parametrize("mode", ["socket", "ctypes"])
 @pytest.mark.parametrize("requested_channel", [None, "trade"])
 @pytest.mark.parametrize("read_action", [
     "get_local_data", "get_market_data", "get_market_data_ex", "get_financial_data",
@@ -87,7 +87,7 @@ def test_download_then_read_uses_same_qmt_storage(monkeypatch, mode, requested_c
             "get_raw_financial_data": lambda *args: store.get("financial", {}),
         }
 
-    normal_cls, trade_cls = (NormalQmtBridge, TxTradeBridge) if mode == "lttx" else (PipeNormalQmtBridge, PipeTradeBridge)
+    normal_cls, trade_cls = (NormalQmtBridge, TxTradeBridge) if mode == "socket" else (PipeNormalQmtBridge, PipeTradeBridge)
     bridges = {channel: cls(object(), globals_dict=functions(stores[channel]), show=False)
                for channel, cls in (("normal", normal_cls), ("trade", trade_cls))}
     monkeypatch.setattr(web, "WEB_CONFIG", None)
@@ -113,7 +113,7 @@ def test_download_then_read_uses_same_qmt_storage(monkeypatch, mode, requested_c
 @pytest.mark.parametrize("action", ["xtdata.get_market_data", "xtdata.get_market_data_ex"])
 @pytest.mark.parametrize("period", ["l2quote", "l2order", "l2transaction"])
 def test_level2_market_reads_keep_trade_channel(action, period):
-    assert web.route_channel_for_account("C123", mode="lttx", action=action,
+    assert web.route_channel_for_account("C123", mode="socket", action=action,
                                          params={"period": period}) == "trade"
 
 

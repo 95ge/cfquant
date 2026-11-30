@@ -64,7 +64,7 @@ def _pipe_sync_retry_delay(failures):
 
 SCRIPTS = {"ctypes": "CFQUANT_CTYPE_ALL_LOWLAT.py", "lite": "CFQUANT_LITE.py",
            "lite_advanced": "CFQUANT_LITE.py",
-           "lttx": "CFQUANT.py"}
+           "socket": "CFQUANT.py"}
 MODE_ALIASES = {
     "lite_advanced": "lite_advanced",
     "ctypes": "ctypes", "pipe": "ctypes", "named_pipe": "ctypes",
@@ -72,8 +72,8 @@ MODE_ALIASES = {
     "lite_extreme": "lite", "ultimate": "lite",
     "lite_extreme_pipe": "lite", "extreme_pipe": "lite", "cfquant_lite": "lite",
     "named-pipe": "ctypes", "universal": "ctypes", "universal_ctypes": "ctypes",
-    "lttx": "lttx", "socket": "lttx", "normal": "lttx",
-    "default": "lttx",
+    "socket": "socket", "tcp": "socket", "normal": "socket",
+    "default": "socket",
 }
 LEGACY_NAMES = {Path(name).stem for name in SCRIPTS.values()} | {"CFQUANT_TRADE_LOWLAT"}
 LEGACY_NAMES |= {name + "_" + market for name in tuple(LEGACY_NAMES) for market in ("SH", "SZ")}
@@ -127,7 +127,7 @@ def entry_script_for_mode(mode, role="normal", market=""):
     if market and market not in ("SH", "SZ"):
         raise ValueError("unknown QMT entry market: %s" % market)
     filename = SCRIPTS[mode]
-    if mode == "lttx" and (role != "normal" or market):
+    if mode == "socket" and (role != "normal" or market):
         filename = "CFQUANT_TRADE_LOWLAT.py"
     if market:
         return "同账号独立市场/%s_%s.py" % (Path(filename).stem, market)
@@ -169,7 +169,7 @@ def qmt_root(directory, validate=False):
 
 def account_qmt_roots(row):
     paths = [row.get("qmt_dir")]
-    if row.get("mode") in ("lttx", "lite_advanced"):
+    if row.get("mode") in ("socket", "lite_advanced"):
         paths.append(row.get("qmt_trade_dir"))
     if row.get("market_routing_enabled"):
         paths = [route.get("qmt_dir") for route in (row.get("market_bridges") or {}).values()
@@ -511,7 +511,8 @@ class QmtStrategyManager:
         self.load_error = ""
         if self.path.exists():
             try:
-                data = json.loads(self.path.read_text(encoding="utf-8"))
+                from .transport_config import load_transport_config
+                data = load_transport_config(self.path)
                 if data.get("version") != 1 or not isinstance(data.get("jobs"), dict):
                     raise ValueError("unsupported deployment state")
                 self.jobs = data["jobs"]

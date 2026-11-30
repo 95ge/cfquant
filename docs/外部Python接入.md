@@ -12,7 +12,7 @@
 pip install cfquant
 ```
 
-A 的 TCP 分发使用 Python 标准库，不再需要 LTtx、独立 `tx.py` 或 ZMQ。升级时同步更新 A、QMT 脚本和 SDK，详见 [TCP 接入与升级](bridge_center.md)。
+A 的 TCP 分发使用 Python 标准库，无需额外分发服务。升级时同步更新 A、QMT 脚本和 SDK，详见 [TCP 接入与升级](bridge_center.md)。
 
 源码开发或本地调试时，在项目目录执行：
 
@@ -160,7 +160,6 @@ order_id = trader.order_stock(
 - SDK 的基础行情和交易请求直接通过 A 内置 TCP 的 `cfquant.center.request` 进入独立桥接中心 A；`auto` 和 `center` 使用相同入口。
 - A 根据保存的资金账号和桥接配置路由基础查询、交易请求，不需要 Web 进程参与。
 - A 未启动或暂时不可用时，请求会报错或超时，入口保持为 A，不再回退 Web 或直连 PipeHub。A 的登记仅供状态观察，不决定 SDK 的请求入口。
-- 旧配置 `web`、`web_lttx`、`lttx_web`、`web-lttx`、`lttx-web` 兼容映射到 A；`RuntimeManager.configure_client()` 同样配置为 `center`。本段描述当前源码行为；0.2.82/0.2.83 发布包仍有旧回退逻辑，应在创建客户端前显式配置 `transport="center"`。
 - `xtdata.subscribe_whole_quote` 直接订阅 A 的 TCP 频道 `all_gp_hq`，每个订阅有独立内存队列和线程，不再进入通用回调落盘队列。需要同步升级 A、QMT 脚本和 SDK。
 
 频道协议、启动和监控见 [独立桥接中心与 TCP 频道接入](bridge_center.md)。当前源码的算法任务、条件单和通知也统一进入 A，由 A 管理的业务工作进程执行，不依赖页面运行。
@@ -182,7 +181,7 @@ configure(
     transport="center",
     host="127.0.0.1",
     port=2049,
-    token="LTtx",
+    token="cfquant",
 )
 ```
 
@@ -198,16 +197,16 @@ configure(
 )
 ```
 
-直达 A 内已注册的 QMT 请求频道（旧 lttx 配置别名，仅用于排查或特殊部署）：
+直达 A 内已注册的 QMT 请求频道（仅用于排查或特殊部署）：
 
 ```python
 from cfquant import configure
 
 configure(
-    transport="lttx",
+    transport="direct_tcp",
     host="127.0.0.1",
     port=2049,
-    token="LTtx",
+    token="cfquant",
     timeout=15,
 )
 ```
@@ -220,7 +219,7 @@ CFQUANT_DISCOVERY_KEY=cfquant.runtime
 CFQUANT_WEB_REQUEST_CHANNEL=cfquant.web.request
 CFQUANT_SOCKET_HOST=127.0.0.1
 CFQUANT_SOCKET_PORT=2049
-CFQUANT_SOCKET_TOKEN=LTtx
+CFQUANT_SOCKET_TOKEN=cfquant
 ```
 
 ## 排查要点

@@ -11,7 +11,7 @@ def test_cli_settings_reach_center_and_child_environment(monkeypatch, tmp_path):
     from cfquant import cli, config, pipe_hub
     monkeypatch.setattr(config, '_config', dict(config._config, host='old-host', port=1))
     for key in ('CFQUANT_HOME', 'CFQUANT_RUNTIME_DIR', 'CFQUANT_PIPE_NAME',
-                'CFQUANT_LTTX_HOST', 'CFQUANT_LTTX_PORT', 'CFQUANT_WEB_ENABLED'):
+                'CFQUANT_SOCKET_HOST', 'CFQUANT_SOCKET_PORT', 'CFQUANT_WEB_ENABLED'):
         monkeypatch.setenv(key, os.environ.get(key, ''))
     monkeypatch.setattr(cli, '_print_startup_banner', lambda args: None)
     observed = []
@@ -19,8 +19,8 @@ def test_cli_settings_reach_center_and_child_environment(monkeypatch, tmp_path):
         observed.append((kwargs, config.get_config(), dict(os.environ)))
     monkeypatch.setattr(pipe_hub, 'run_pipe_hub', run)
     channel = r'\\.\pipe\cfquant-test-config'
-    cli.main(['center', '--home', str(tmp_path), '--lttx-host', 'new-host',
-              '--lttx-port', '23456', '--pipe-name', channel, '--no-web'])
+    cli.main(['center', '--home', str(tmp_path), '--socket-host', 'new-host',
+              '--socket-port', '23456', '--pipe-name', channel, '--no-web'])
     args, cfg, env = observed[0]
     assert (cfg['host'], cfg['port']) == ('new-host', 23456)
     assert args['pipe_name'] == cfg['pipe_name'] == env['CFQUANT_PIPE_NAME'] == channel
@@ -46,7 +46,7 @@ def test_rejected_duplicate_does_not_overwrite_active_center_status(monkeypatch,
     status.write_text(original, encoding='utf-8')
     monkeypatch.setenv('CFQUANT_PIPE_HUB_STATUS_FILE', str(status))
     def reject(self):
-        raise RuntimeError('another bridge center already owns this LTtx endpoint')
+        raise RuntimeError('another bridge center already owns this TCP endpoint')
     monkeypatch.setattr(BridgeCenter, 'start', reject)
     import uuid
     hub = CfquantPipeHub(pipe_name=r'\\.\pipe\cfquant-rejected-' + uuid.uuid4().hex, show=False)
@@ -59,7 +59,7 @@ def test_rejected_duplicate_does_not_overwrite_active_center_status(monkeypatch,
 
 
 @pytest.mark.skipif(os.name != 'nt', reason='Windows QMT pipes')
-def test_pipe_ownership_is_exclusive_even_with_another_lttx_endpoint(monkeypatch):
+def test_pipe_ownership_is_exclusive_even_with_another_tcp_endpoint(monkeypatch):
     import uuid
     from cfquant import config
     from cfquant.bridge_center import BridgeCenter, _CenterGuard
@@ -69,7 +69,7 @@ def test_pipe_ownership_is_exclusive_even_with_another_lttx_endpoint(monkeypatch
     guard.acquire()
     hub = CfquantPipeHub(pipe_name=name.upper(), show=False)
     monkeypatch.setattr(config, '_config', dict(config._config, port=65432))
-    monkeypatch.setattr(BridgeCenter, 'start', lambda self: pytest.fail('second center reached LTtx startup'))
+    monkeypatch.setattr(BridgeCenter, 'start', lambda self: pytest.fail('second center reached TCP startup'))
     try:
         with pytest.raises(RuntimeError, match='QMT named pipe'):
             hub.start()

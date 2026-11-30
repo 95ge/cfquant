@@ -270,7 +270,7 @@
     renderChart(data);
     $('monitorNodeSummary').textContent = data.live && c.enabled ? `${activeNodes.filter(node => node.online && !node.stale).length} / ${activeNodes.length} 个采集中通道在线` : `${data.nodes.length} 个通道的最后采样`;
     $('monitorNodeNote').textContent = data.live && c.enabled ? '按部署、模式与查询/交易通道展示；无心跳更新超过 3 个采样周期（至少 30 秒）标为过期。未纳入采集的通道仅保留历史采样。通用模式仅判断连接，不提供探测往返耗时。' : '以下状态来自所选日期范围内的最后采样，不表示当前在线状态。';
-    $('monitorNodes').innerHTML = data.nodes.length ? data.nodes.map(node => `<tr><td>${e(node.name || node.bridge_id)}<small>${e(node.bridge_id)}</small></td><td>${e({ctypes:'通用', lttx:'高级', lite:'轻量'}[node.mode] || node.mode)}</td><td>${node.channel === 'normal' ? '查询' : '交易'}</td><td>${nodeState(node, data.live && c.enabled)}</td><td>${n(node.latency_ms, 2)} ms</td><td>${stamp(node.checked_at)}</td><td>${e(node.message) || '—'}</td></tr>`).join('') : '<tr><td colspan="7" class="monitor-empty">所选日期暂无 QMT 通道采样。</td></tr>';
+    $('monitorNodes').innerHTML = data.nodes.length ? data.nodes.map(node => `<tr><td>${e(node.name || node.bridge_id)}<small>${e(node.bridge_id)}</small></td><td>${e({ctypes:'通用', socket:'高级', lite:'轻量'}[node.mode] || node.mode)}</td><td>${node.channel === 'normal' ? '查询' : '交易'}</td><td>${nodeState(node, data.live && c.enabled)}</td><td>${n(node.latency_ms, 2)} ms</td><td>${stamp(node.checked_at)}</td><td>${e(node.message) || '—'}</td></tr>`).join('') : '<tr><td colspan="7" class="monitor-empty">所选日期暂无 QMT 通道采样。</td></tr>';
     $('monitorEvents').innerHTML = data.events.length ? data.events.map(row => `<tr><td>${stamp(row.received_at)}</td><td>${e(row.trade_date)}</td><td>${e(row.bridge_id) || '—'}<small>${e(row.account_id) || '未提供账号'} · ${e(row.account_type)}</small></td><td><span class="${row.failed ? 'monitor-error-text' : ''}">${labels[row.kind] || e(row.kind)}</span></td><td>${e(row.symbol) || '—'}<small>${e(row.order_id) || '—'}</small></td><td>${row.kind === 'order' ? e(statuses[row.status] || row.status) : row.kind === 'trade' ? n(row.volume) : row.failed ? '失败 / 待核实' : '已返回'}${row.latency_ms == null ? '' : `<small>${n(row.latency_ms, 2)} ms</small>`}</td><td>${e(row.message) || '—'}</td></tr>`).join('') : '<tr><td colspan="7" class="monitor-empty">所选条件下没有记录。服务收到回调后会自动保存，可切换日期或事件类型查看。</td></tr>';
     $('monitorPageText').textContent = `共 ${n(data.total)} 条 · 第 ${data.page} / ${Math.max(1, Math.ceil(data.total / data.page_size))} 页`;
     $('monitorPrev').disabled = data.page <= 1;
@@ -321,7 +321,7 @@
         ['QMT 进程 CPU', `${n(proc.cpu_percent, 2)}%`, proc.available ? `PID ${n(proc.pid)} · ${n(proc.threads)} 线程` : `资源暂不可用：${e(proc.reason || '等待进程标识')}`],
         ['QMT 驻留内存', `${n(proc.rss_bytes == null ? null : proc.rss_bytes / 1048576, 1)} MiB`, `${n(proc.memory_percent, 2)}% 物理内存 · ${e(proc.name || '等待进程采样')}`],
       ];
-      return `<article class="monitor-runtime"><div class="monitor-runtime-heading"><strong>${e(node.name || node.bridge_id)} · ${e({ctypes:'通用',lttx:'高级',lite:'轻量'}[node.mode] || node.mode)} · ${node.channel === 'normal' ? '查询/回调' : '交易'}</strong><small>${live && !stale ? '运行采样' : '最后采样'} ${stamp(p.sampled_at || node.checked_at)}</small></div>
+      return `<article class="monitor-runtime"><div class="monitor-runtime-heading"><strong>${e(node.name || node.bridge_id)} · ${e({ctypes:'通用',socket:'高级',lite:'轻量'}[node.mode] || node.mode)} · ${node.channel === 'normal' ? '查询/回调' : '交易'}</strong><small>${live && !stale ? '运行采样' : '最后采样'} ${stamp(p.sampled_at || node.checked_at)}</small></div>
         ${issues.length ? `<p class="monitor-runtime-issue">${issues.map(e).join('；')}</p>` : ''}
         ${!p.available ? '<p class="monitor-note">此实例尚未上报处理指标。更新并重新运行 QMT 桥接脚本后可查看；未采集字段显示 —。</p>' : ''}
         <div class="monitor-stats">${cards.map(([label,value,note]) => `<div class="monitor-stat"><span>${label}</span><strong>${value}</strong><small>${note}</small></div>`).join('')}</div>
@@ -334,7 +334,7 @@
     });
     $('monitorRuntimeTargets').innerHTML = targets.size ? [...targets.entries()].map(([key, node]) => {
       const p = node.performance || {}, proc = p.process || {};
-      return `<button class="monitor-runtime-target" type="button" data-runtime-key="${e(key)}"><strong>${e(node.name || node.bridge_id)}</strong><span>${e(node.bridge_id)} · ${e({ctypes:'通用',lttx:'高级',lite:'轻量'}[node.mode] || node.mode)}</span><small>PID ${proc.pid ? n(proc.pid) : '—'} · CPU ${n(proc.cpu_percent, 2)}% · 内存 ${n(proc.rss_bytes == null ? null : proc.rss_bytes / 1048576, 1)} MiB</small></button>`;
+      return `<button class="monitor-runtime-target" type="button" data-runtime-key="${e(key)}"><strong>${e(node.name || node.bridge_id)}</strong><span>${e(node.bridge_id)} · ${e({ctypes:'通用',socket:'高级',lite:'轻量'}[node.mode] || node.mode)}</span><small>PID ${proc.pid ? n(proc.pid) : '—'} · CPU ${n(proc.cpu_percent, 2)}% · 内存 ${n(proc.rss_bytes == null ? null : proc.rss_bytes / 1048576, 1)} MiB</small></button>`;
     }).join('') : '<p class="monitor-empty">暂无可查看的 QMT 运行实例。</p>';
     $('monitorRuntimeTargets').querySelectorAll('[data-runtime-key]').forEach(button => button.addEventListener('click', () => {
       const [bridgeId, mode] = button.dataset.runtimeKey.split('|');

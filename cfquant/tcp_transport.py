@@ -129,7 +129,7 @@ class SocketTransport:
     A subscription is usable only after its server ACK. A lost stream terminates
     that generation; callers explicitly reconnect, never replay queued orders.
     """
-    def __init__(self, ip='127.0.0.1', port=2049, token='LTtx', show=False,
+    def __init__(self, ip='127.0.0.1', port=2049, token='cfquant', show=False,
                  connect_timeout=5, max_bytes=128 * 1024 * 1024, **kwargs):
         self.ip, self.port, self.token = ip, int(port), token
         self.connect_timeout, self.max_bytes = float(connect_timeout), int(max_bytes)

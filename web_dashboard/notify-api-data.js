@@ -18,7 +18,7 @@ window.CFQUANT_NOTIFY_API = [{
   ], orderFields: [],
   resultRows: [['sent', '平台确认接收后为 True，不表示最终用户已读。'], ['provider / source', '实际平台与 explicit（本次指定）或 account（绑定配置）。'], ['account_key', '使用账号绑定时返回实际匹配的绑定标识。'], ['http_status', 'Webhook HTTP 响应状态。']],
   resultHelp: '同步等待结果。参数无效抛 ValueError，直接投递失败抛 notify.WebhookError，账号路由错误由 SDK 抛 CfquantError / CfquantTimeout。异常中不包含推送地址或密钥。',
-  usage: '在绑定页的“账号消息推送”配置默认地址，已有绑定可“仅保存推送配置”。账号方式需 cfquant Web 和 LTtx 服务在线，QMT 可离线；显式地址由调用程序直接发送。',
+  usage: '在绑定页的“账号消息推送”配置默认地址，已有绑定可“仅保存推送配置”。账号方式需中心 A 的业务服务在线，QMT 可离线；显式地址由调用程序直接发送。',
   note: '优先级：本次同时指定地址和平台 > 资金账号绑定配置。缺失或多个匹配时明确报错。自定义消息不受监控自动通知的开关、交易时段、去重规则影响。',
   example: `from cfquant import notify
 
