@@ -1,4 +1,4 @@
-const FRONTEND_VERSION = 'web_20261130_02';
+const FRONTEND_VERSION = 'web_20261130_03';
 
 const state = {
   accountId: '',

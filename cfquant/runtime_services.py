@@ -11,6 +11,7 @@ import email.policy
 import fnmatch
 import hashlib
 import inspect
+import io
 import itertools
 import json
 import math
@@ -8558,6 +8559,10 @@ def file_content_equal(path_a, path_b):
         return False
 
 
+class UpdateDownloadError(RuntimeError):
+    """A remote source is unavailable; another download source may be tried."""
+
+
 class CfquantUpdater(object):
     BACKUP_KEEP = 2
 
@@ -8714,31 +8719,42 @@ class CfquantUpdater(object):
         site_url = normalize_official_site_url(site_url)
         fallback_repo_url = str(fallback_repo_url or DEFAULT_UPDATE_REPO_URL).strip()
         fallback_ref = str(fallback_ref or DEFAULT_UPDATE_REF).strip()
-        official_error = ""
         with self._lock:
             with tempfile.TemporaryDirectory(prefix="cfquant_update_") as work_dir:
-                source_dir = os.path.join(work_dir, "source")
-                try:
-                    fetched = self._fetch_official_package(site_url, source_dir)
-                    return self._install_source(bridge_id, source_dir, {
-                        "source": "official_site",
-                        "site_url": site_url or DEFAULT_OFFICIAL_SITE_URL,
-                        "fetch": fetched,
-                    })
-                except Exception as e:
-                    official_error = str(e) or repr(e)
-                    safe_print("official site update failed, fallback to GitHub: %s" % official_error)
-                if not fallback_repo_url:
-                    raise RuntimeError("官网下载失败且未配置 GitHub 回退源: %s" % official_error)
-                source_dir = os.path.join(work_dir, "github_source")
-                fetched = self._fetch_github(fallback_repo_url, fallback_ref, source_dir)
-                return self._install_source(bridge_id, source_dir, {
-                    "source": "github_fallback",
-                    "repo_url": fallback_repo_url,
-                    "ref": fallback_ref,
-                    "official_site_error": official_error,
-                    "fetch": fetched,
-                })
+                source_dir, meta = self._fetch_update_source(
+                    site_url, fallback_repo_url, fallback_ref, work_dir,
+                )
+                return self._install_source(bridge_id, source_dir, meta)
+
+    def _fetch_update_source(self, site_url, repo_url, ref, work_dir, on_fallback=None):
+        # Only remote failures trigger fallback. Installation/rollback and local
+        # filesystem errors must never silently switch the selected release.
+        source_dir = os.path.join(work_dir, "source")
+        try:
+            fetched = self._fetch_official_package(site_url, source_dir)
+        except UpdateDownloadError as e:
+            official_error = str(e) or repr(e)
+        else:
+            return source_dir, {
+                "source": "official_site", "site_url": site_url,
+                "fetch": fetched,
+            }
+        if not repo_url:
+            raise UpdateDownloadError("官网下载失败且未配置 GitHub 回退源: %s" % official_error)
+        safe_print("official site download failed, fallback to GitHub: %s" % official_error)
+        if on_fallback is not None:
+            on_fallback(official_error)
+        source_dir = os.path.join(work_dir, "github_source")
+        try:
+            fetched = self._fetch_github(repo_url, ref, source_dir)
+        except Exception as e:
+            raise RuntimeError("官网下载失败: %s；GitHub 回退失败: %s" % (
+                official_error, str(e) or repr(e),
+            )) from e
+        return source_dir, {
+            "source": "github_fallback", "repo_url": repo_url, "ref": ref,
+            "official_site_error": official_error, "fetch": fetched,
+        }
 
     def update_from_zip(self, bridge_id, filename, content):
         content = content or b""
@@ -9791,6 +9807,9 @@ class CfquantUpdater(object):
             message = str(e) or repr(e)
             errors.append("git clone: %s" % message)
             safe_print("git clone unavailable: %s" % message)
+        # This is a dedicated temporary source directory. A failed clone may
+        # leave files behind; do not mix them into the subsequent ZIP source.
+        self._remove_tree(output_dir)
         owner, repo = self._parse_github_repo(repo_url)
         owner_q = urllib.parse.quote(owner)
         repo_q = urllib.parse.quote(repo)
@@ -9812,42 +9831,35 @@ class CfquantUpdater(object):
         for method, archive_url in candidates:
             try:
                 return self._download_github_archive(archive_url, output_dir, method)
-            except Exception as e:
+            except UpdateDownloadError as e:
                 errors.append("%s %s: %s" % (method, archive_url, str(e) or repr(e)))
-        raise RuntimeError("GitHub fetch failed: %s" % "; ".join(errors))
+        raise UpdateDownloadError("GitHub fetch failed: %s" % "; ".join(errors))
 
     def _fetch_official_package(self, site_url, output_dir):
-        release = official_release_info(site_url)
-        download_url = str(release.get("download_url") or "").strip()
-        if not download_url:
-            raise RuntimeError("官网未返回项目包下载地址")
-        os.makedirs(output_dir, exist_ok=True)
-        zip_path = os.path.join(output_dir, "source.zip")
-        request = urllib.request.Request(
-            download_url,
-            headers={"User-Agent": "cfquant-updater/%s" % current_core_version()},
-        )
-        with urllib.request.urlopen(request, timeout=90) as response:
-            data = response.read()
+        try:
+            release = official_release_info(site_url)
+            download_url = str(release.get("download_url") or "").strip()
+            if not download_url:
+                raise RuntimeError("官网未返回项目包下载地址")
+            request = urllib.request.Request(
+                download_url,
+                headers={"User-Agent": "cfquant-updater/%s" % current_core_version()},
+            )
+            with urllib.request.urlopen(request, timeout=90) as response:
+                data = response.read()
+        except Exception as e:
+            raise UpdateDownloadError("官网发布信息或包下载失败: %s" % (str(e) or repr(e))) from e
         if not data:
-            raise RuntimeError("官网下载包为空")
+            raise UpdateDownloadError("官网下载包为空")
         actual_sha256 = hashlib.sha256(data).hexdigest()
         expected_sha256 = str(release.get("sha256") or "").strip().lower()
         if expected_sha256 and actual_sha256.lower() != expected_sha256:
             raise RuntimeError("官网包 SHA256 校验失败")
-        with open(zip_path, "wb") as f:
-            f.write(data)
-        extract_dir = os.path.join(output_dir, "extract")
-        self._safe_extract_zip(zip_path, extract_dir)
-        for name in os.listdir(extract_dir):
-            src = os.path.join(extract_dir, name)
-            dst = os.path.join(output_dir, name)
-            os.replace(src, dst)
-        self._remove_tree(extract_dir)
-        try:
-            os.remove(zip_path)
-        except Exception:
-            pass
+        # Extract directly into the dedicated staging directory. Moving freshly
+        # extracted directories with os.replace can fail on Windows (WinError 5).
+        # The archive stays outside that tree, so names in it cannot overwrite it.
+        with io.BytesIO(data) as archive:
+            self._safe_extract_zip(archive, output_dir)
         return {
             "method": "official-site-zip",
             "site_url": normalize_official_site_url(site_url),
@@ -9884,24 +9896,14 @@ class CfquantUpdater(object):
         return ""
 
     def _download_github_archive(self, url, output_dir, method):
-        os.makedirs(output_dir, exist_ok=True)
-        zip_path = os.path.join(output_dir, "source.zip")
-        req = urllib.request.Request(url, headers={"User-Agent": "cfquant-updater"})
-        with urllib.request.urlopen(req, timeout=60) as response:
-            data = response.read()
-        with open(zip_path, "wb") as f:
-            f.write(data)
-        extract_dir = os.path.join(output_dir, "extract")
-        self._safe_extract_zip(zip_path, extract_dir)
-        for name in os.listdir(extract_dir):
-            src = os.path.join(extract_dir, name)
-            dst = os.path.join(output_dir, name)
-            os.replace(src, dst)
-        self._remove_tree(extract_dir)
         try:
-            os.remove(zip_path)
-        except Exception:
-            pass
+            req = urllib.request.Request(url, headers={"User-Agent": "cfquant-updater"})
+            with urllib.request.urlopen(req, timeout=60) as response:
+                data = response.read()
+        except Exception as e:
+            raise UpdateDownloadError(str(e) or repr(e)) from e
+        with io.BytesIO(data) as archive:
+            self._safe_extract_zip(archive, output_dir)
         return {"method": method, "url": url, "bytes": len(data)}
 
     def _parse_github_repo(self, repo_url):
@@ -10423,32 +10425,15 @@ class CfquantProjectUpdater(object):
         site_url = normalize_official_site_url(site_url)
         fallback_repo_url = str(fallback_repo_url or DEFAULT_UPDATE_REPO_URL).strip()
         fallback_ref = str(fallback_ref or DEFAULT_UPDATE_REF).strip()
-        official_error = ""
         with tempfile.TemporaryDirectory(prefix="cfquant_project_update_") as work_dir:
-            source_dir = os.path.join(work_dir, "source")
             self._set_operation_phase("download", "正在从官网下载完整项目版本")
-            try:
-                fetched = UPDATER._fetch_official_package(site_url, source_dir)
-                return self._install_source(source_dir, {
-                    "source": "official_site",
-                    "site_url": site_url or DEFAULT_OFFICIAL_SITE_URL,
-                    "fetch": fetched,
-                })
-            except Exception as e:
-                official_error = str(e) or repr(e)
-                safe_print("official site project update failed, fallback to GitHub: %s" % official_error)
-            if not fallback_repo_url:
-                raise RuntimeError("官网下载失败且未配置 GitHub 回退源: %s" % official_error)
-            source_dir = os.path.join(work_dir, "github_source")
-            self._set_operation_phase("download", "官网不可用，正在从 GitHub 下载回退版本")
-            fetched = UPDATER._fetch_github(fallback_repo_url, fallback_ref, source_dir)
-            return self._install_source(source_dir, {
-                "source": "github_fallback",
-                "repo_url": fallback_repo_url,
-                "ref": fallback_ref,
-                "official_site_error": official_error,
-                "fetch": fetched,
-            })
+            source_dir, meta = UPDATER._fetch_update_source(
+                site_url, fallback_repo_url, fallback_ref, work_dir,
+                on_fallback=lambda error: self._set_operation_phase(
+                    "download", "官网下载失败，正在从 GitHub 下载回退版本: %s" % error,
+                ),
+            )
+            return self._install_source(source_dir, meta)
 
     def update_from_zip(self, filename, content):
         content = content or b""
