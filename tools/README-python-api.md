@@ -21,7 +21,7 @@ curl.exe -L --fail https://dict.thinktrader.net/nativeApi/start_now.html -o .tmp
 curl.exe -L --fail https://dict.thinktrader.net/nativeApi/xtdata.html -o .tmp_pytest_python_reference/xtdata.html
 curl.exe -L --fail https://dict.thinktrader.net/nativeApi/xttrader.html -o .tmp_pytest_python_reference/xttrader.html
 python -X utf8 tools/build_python_api_reference.py --source-dir .tmp_pytest_python_reference
-python -m pytest -q cfquant/tests/test_python_api_reference.py cfquant/tests/test_tutorial_reader.py
+python -m pytest -q cfquant/tests/test_134_Python接口文档完整性.py cfquant/tests/test_133_教程阅读器与Python接口导航.py
 ```
 
 浏览器回归另需 `playwright` 和 Chromium。测试使用本地静态服务器和模拟 API，
@@ -42,7 +42,7 @@ python -m pytest -q cfquant/tests/test_python_api_reference.py cfquant/tests/tes
 ```powershell
 python -X utf8 tools/build_qmt_inner_reference.py --source-dir runtime/reports/inner_api_docs
 python -X utf8 tools/build_qmt_inner_reference.py --source-dir runtime/reports/inner_api_docs --check
-python -m pytest -q cfquant/tests/test_qmt_inner_reference.py
+python -m pytest -q cfquant/tests/test_135_QMT原生接口文档与导航.py
 ```
 
 生成器仅提取原生函数标题与原型，不保存官方文章正文。网页区分“Python 调用示例”和“能力检查示例”；复杂重载或模型接口的具体调用参数需对照链接的原生文档。目录状态为“原生调用 · 依终端能力”，不把已登记等同于全部实测通过。
@@ -56,6 +56,6 @@ python -m pytest -q cfquant/tests/test_qmt_inner_reference.py
 修改参数时同时更新网页签名、参数帮助、Python 示例和等价 HTTP 请求。`calculate_position` 为静态方法，参数均为关键字；其余条件 / 计划方法通过共享 Web 服务执行。以下测试使用本地假账户、行情和委托，浏览器测试还检查手机布局与复制内容，不向 QMT 下单：
 
 ```powershell
-python -m pytest -q cfquant/tests/test_smart_orders.py cfquant/tests/test_smart_orders_api.py
-python -m pytest -q cfquant/tests/test_smart_orders_docs.py cfquant/tests/test_cftrader_tutorial.py
+python -m pytest -q cfquant/tests/test_118_条件单与仓位计划.py cfquant/tests/test_119_条件单与仓位计划接口.py
+python -m pytest -q cfquant/tests/test_136_批量交易与条件单教程.py
 ```

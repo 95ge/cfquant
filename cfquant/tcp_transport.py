@@ -5,13 +5,13 @@ import threading
 import time
 import uuid
 
-from .flow_control import OrderedSender
+from .flow_control import OrderedSender, transport_frame_limit
 from .tcp_wire import FrameReader, frame, encode, decode
 
 
 class ReceiveQueue(queue.Queue):
-    def __init__(self, max_bytes=128 * 1024 * 1024, max_age=10):
-        super().__init__(maxsize=4096)
+    def __init__(self, max_bytes=128 * 1024 * 1024, max_age=10, max_frames=None):
+        super().__init__(maxsize=transport_frame_limit('CFQUANT_SOCKET_MAX_FRAMES', max_frames))
         self.bytes = 0
         self.max_bytes, self.max_age = max_bytes, max_age
 
@@ -56,7 +56,7 @@ class _Connection:
         finally:
             with owner._lock:
                 owner._connecting.discard(self.sock)
-        self.sender = OrderedSender(self.sock.sendall, self.fail, max_items=4096,
+        self.sender = OrderedSender(self.sock.sendall, self.fail, max_items=owner.max_frames,
                                     max_bytes=owner.max_bytes)
         self.thread = threading.Thread(target=self.run, name='cfquant-tcp-' + lane, daemon=True)
 
@@ -95,7 +95,11 @@ class _Connection:
                 elif meta.get('op') == 'quote_demand':
                     self.owner._set_demand(meta)
                 elif meta.get('op') == 'message':
-                    self.owner.Q.put_nowait(decode(meta.get('encoding'), body))
+                    try:
+                        self.owner.Q.put_nowait(decode(meta.get('encoding'), body))
+                    except queue.Full:
+                        raise BufferError('TCP receive backlog exceeded frame limit (max_frames=%s)'
+                                          % self.owner.Q.maxsize)
                 elif meta.get('op') == 'error':
                     raise ConnectionError(meta.get('error') or 'TCP peer rejected stream')
         except Exception as error:
@@ -130,10 +134,11 @@ class SocketTransport:
     that generation; callers explicitly reconnect, never replay queued orders.
     """
     def __init__(self, ip='127.0.0.1', port=2049, token='cfquant', show=False,
-                 connect_timeout=5, max_bytes=128 * 1024 * 1024, **kwargs):
+                 connect_timeout=5, max_bytes=128 * 1024 * 1024, max_frames=None, **kwargs):
         self.ip, self.port, self.token = ip, int(port), token
         self.connect_timeout, self.max_bytes = float(connect_timeout), int(max_bytes)
-        self.Q = ReceiveQueue(max_bytes)
+        self.max_frames = transport_frame_limit('CFQUANT_SOCKET_MAX_FRAMES', max_frames)
+        self.Q = ReceiveQueue(max_bytes, max_frames=self.max_frames)
         self.txg_dict = {}
         self.run_on = True
         self.tx_running = False

@@ -1,8 +1,21 @@
 """Ordered, bounded background work. No QMT API calls run in these workers."""
 from collections import deque
 from .diagnostic_context import get_logger
+import os
 import threading
 import time
+
+
+def transport_frame_limit(env_name, value=None):
+    """Bound small-message bursts without removing the byte/age budgets."""
+    raw = os.environ.get(env_name, "16384") if value is None else value
+    try:
+        limit = int(str(raw))
+        if limit > 0:
+            return limit
+    except (TypeError, ValueError):
+        pass
+    raise ValueError("%s must be a positive integer (got %r)" % (env_name, raw))
 
 
 class OrderedSender(object):
@@ -26,6 +39,10 @@ class OrderedSender(object):
         self._last_queue_ms = 0.0
         self._last_send_ms = 0.0
         self._error = ""
+        self._peak_frames = 0
+        self._peak_bytes = 0
+        self._rejected_frames = 0
+        self._discarded_frames = 0
 
     def submit(self, payload, size=None):
         size = len(payload) if size is None else int(size)
@@ -35,10 +52,19 @@ class OrderedSender(object):
                 raise RuntimeError("sender is closed: %s" % self._error)
             count = len(self._queue) + (self._inflight is not None)
             if count >= self.max_items or self._bytes + size > self.max_bytes:
-                error = BufferError("send backlog exceeded limits (%s frames, %s bytes)" % (count, self._bytes))
+                self._rejected_frames += 1
+                oldest = (self._inflight or self._queue[0]) if count else None
+                age_ms = (time.monotonic() - oldest[2]) * 1000 if oldest else 0
+                limit = "frames" if count >= self.max_items else "bytes"
+                error = BufferError(
+                    "send backlog exceeded limits (%s frames, %s bytes); "
+                    "limit=%s max_frames=%s max_bytes=%s next_bytes=%s oldest_age_ms=%.1f"
+                    % (count, self._bytes, limit, self.max_items, self.max_bytes, size, age_ms))
             else:
                 self._queue.append((payload, size, time.monotonic()))
                 self._bytes += size
+                self._peak_frames = max(self._peak_frames, count + 1)
+                self._peak_bytes = max(self._peak_bytes, self._bytes)
                 if self._thread is None:
                     self._thread = threading.Thread(target=self._run, name="cfquant-ordered-send")
                     self._thread.daemon = True
@@ -51,6 +77,7 @@ class OrderedSender(object):
     def close(self):
         with self._condition:
             self._closed = True
+            self._discarded_frames += len(self._queue)
             self._queue.clear()
             self._bytes = self._inflight[1] if self._inflight is not None else 0
             self._condition.notify_all()
@@ -91,6 +118,10 @@ class OrderedSender(object):
         with self._condition:
             oldest = self._inflight or (self._queue[0] if self._queue else None)
             return {"queued_frames": len(self._queue), "buffered_bytes": self._bytes,
+                    "buffered_frames": len(self._queue) + (self._inflight is not None),
+                    "max_frames": self.max_items, "max_bytes": self.max_bytes,
+                    "peak_buffered_frames": self._peak_frames, "peak_buffered_bytes": self._peak_bytes,
+                    "rejected_frames": self._rejected_frames, "discarded_frames": self._discarded_frames,
                     "sending": self._inflight is not None, "sent_frames": self._sent,
                     "oldest_age_ms": round((time.monotonic() - oldest[2]) * 1000, 3) if oldest else 0,
                     "last_queue_ms": round(self._last_queue_ms, 3),

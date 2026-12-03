@@ -12,7 +12,7 @@ import uuid
 from ctypes import wintypes
 
 from .logging_i18n import get_log_enabled, translate_log
-from .flow_control import OrderedSender
+from .flow_control import OrderedSender, transport_frame_limit
 
 
 DEFAULT_PIPE_NAME = os.environ.get("CFQUANT_PIPE_NAME", r"\\.\pipe\cfquant_pipe_hub")
@@ -375,9 +375,11 @@ class PipeTxClient(object):
         self.heartbeat_thread = None
         self._sender = None
         self._sender_conn = None
+        self._last_send_failure = None
         self._stop_event = threading.Event()
         self._closed = False
         self._connecting_conns = set()
+        self.send_max_frames = transport_frame_limit("CFQUANT_PIPE_SEND_MAX_FRAMES")
         self.send_max_bytes = int(os.environ.get("CFQUANT_PIPE_SEND_MAX_BYTES", 128 * 1024 * 1024))
         self.send_timeout = float(os.environ.get("CFQUANT_PIPE_SEND_TIMEOUT", "15"))
         # QMT bridge instances may attach a lightweight status provider.  The
@@ -451,7 +453,7 @@ class PipeTxClient(object):
                         conn.write_frame(dumps_pipe_message(envelope))
                     self._sender = OrderedSender(send, lambda error: self._drop_pair(
                         generation, reason="pipe sender failed: %s" % error, conns=(conn,)),
-                        max_bytes=self.send_max_bytes)
+                        max_items=self.send_max_frames, max_bytes=self.send_max_bytes)
                     self._sender_conn = conn
                 sender = self._sender
             sender.submit((key, payload, channel), size=sys.getsizeof(payload) + 1024)
@@ -617,6 +619,8 @@ class PipeTxClient(object):
             if generation is None or self.connection_generation == generation:
                 if self._sender is not None:
                     self._sender.close()
+                    if reason and not self._closed:
+                        self._last_send_failure = dict(self._sender.status(), reason=reason)
                 self._sender = None
                 self._sender_conn = None
                 for conn in (self.rx_conn, self.tx_conn):
@@ -693,6 +697,9 @@ class PipeTxClient(object):
     def send_status(self):
         sender = self._sender
         result = sender.status() if sender is not None else {"queued_frames": 0, "buffered_bytes": 0, "error": self.last_error}
+        result['max_frames'] = self.send_max_frames
+        result['max_bytes'] = self.send_max_bytes
+        result['last_failure'] = self._last_send_failure
         result['quotes'] = self._quote_sender.status() if self._quote_sender else {'error': self.quote_error}
         result['quote_demand'] = self.quote_demand_active()
         return result
@@ -726,7 +733,8 @@ class PipeTxClient(object):
                         # This connection's hello fixes source and channel.
                         # Forward the frozen event without a second JSON envelope.
                         lambda item, target=conn: target.write_frame(item[1]),
-                        lambda error, target=conn: self._drop_quote(str(error), target), max_bytes=self.send_max_bytes)
+                        lambda error, target=conn: self._drop_quote(str(error), target),
+                        max_items=self.send_max_frames, max_bytes=self.send_max_bytes)
                     self.quote_conn = conn
                 while not self._stop_event.wait(.2) and self.quote_conn is conn:
                     sender = self._quote_sender

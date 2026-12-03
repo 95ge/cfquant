@@ -285,10 +285,11 @@ class BridgeCenter:
     def start(self):
         self.guard.acquire()
         from .tcp_server import TcpServer
+        from .tcp_listener import load_settings
         cfg = get_config()
         try:
-            self.tx = TcpServer(os.environ.get('CFQUANT_SOCKET_BIND_HOST') or cfg['host'],
-                                cfg['port'], cfg['token'], on_message=self._on_tcp_message,
+            listener = load_settings(default_port=cfg['port'])
+            self.tx = TcpServer(listener['bind_host'], listener['port'], cfg['token'], on_message=self._on_tcp_message,
                                 on_demand=self._demand_changed.set,
                                 on_source_lost=self.quote_source_lost).start()
         except BaseException:

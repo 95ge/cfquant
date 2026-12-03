@@ -271,15 +271,29 @@ def _model_items(document):
     return section, list(section.getElementsByTagName("item"))
 
 
-def _strategy_slot_name(account_id, mode="ctypes", role="normal"):
+def _strategy_slot_name(account_id, mode="ctypes", role="normal", account_type=""):
     """Return a deterministic, mode-specific name in cfquant's namespace."""
     account = re.sub(r"[^A-Z0-9]+", "_", str(account_id or "").upper()).strip("_") or "ACCOUNT"
     if len(account) > 20:
-        account = account[-5:]
+        account = (account[-5:] + "_" + _digest(str(account_id))[:8].upper()) if account_type else account[-5:]
+    if account_type:
+        account += "_" + str(account_type).upper()
     mode = normalize_strategy_mode(mode).upper()
     market = str(role or "normal").upper()
     suffix = "_%s" % market if market in ("SH", "SZ") else ""
     return ("CFQ_%s_%s%s" % (account, mode, suffix))[:64]
+
+
+def _strategy_runtime_key(job):
+    identity = [os.path.normcase(str(job["root"])), job["account_id"]]
+    if job.get("identity_version", 1) >= 2:
+        identity.append(job["account_type"])
+    return _digest(identity)[:24]
+
+
+def _job_strategy_name(job, role):
+    return _strategy_slot_name(job["account_id"], job["mode"], role,
+                               job["account_type"] if job.get("identity_version", 1) >= 2 else "")
 
 
 def _is_managed_strategy_name(name):
@@ -678,8 +692,17 @@ class QmtStrategyManager:
                     read_entry_source(source_path)
                     for key in ("updated_at", "updated_at_text"):
                         identity.pop(key, None)
-                    group_key = _digest([os.path.normcase(str(root)), row["account_id"]])[:24]
-                    grouped.setdefault(group_key, {"root": str(root), "roles": []})["roles"].append({
+                    group = dict(root=str(root), account_id=row["account_id"],
+                                 account_type=row["account_type"], identity_version=2)
+                    group_key = _strategy_runtime_key(group)
+                    # Keep installed jobs' names, control paths and leases stable.
+                    # Only reuse a legacy slot when its account type also matches.
+                    legacy_key = _strategy_runtime_key(dict(group, identity_version=1))
+                    legacy = self.jobs.get(legacy_key, {})
+                    if group_key not in self.jobs and legacy.get("account_type") == row["account_type"]:
+                        group_key = legacy_key
+                        group["identity_version"] = legacy.get("identity_version", 1)
+                    grouped.setdefault(group_key, dict(group, roles=[]))["roles"].append({
                         "role": role, "source": str(source_path), "entry_script": filename, "identity": identity,
                         "source_sha256": hashlib.sha256(source_path.read_bytes()).hexdigest(),
                         "account_key": settings["account_keys"].get(role, "")})
@@ -719,7 +742,7 @@ class QmtStrategyManager:
                 for role in group["roles"]:
                     old_role = previous_roles.get(role["role"])
                     old_name = old_role.get("name") if isinstance(old_role, dict) else ""
-                    expected_name = _strategy_slot_name(row["account_id"], mode, role["role"])
+                    expected_name = _job_strategy_name(dict(group, mode=mode), role["role"])
                     if old_name == expected_name:
                         role_names[role["role"]] = old_name
                     else:
@@ -755,7 +778,7 @@ class QmtStrategyManager:
                     _write_json(role["identity_path"], role["identity"])
                     role["runtime_status_path"] = str(directory / (role["name"] + ".status.json"))
                     descriptor = {"mode": job["mode"], "generation": generation, "role": role["role"],
-                                  "runtime_key": _digest([os.path.normcase(job["root"]), job["account_id"]])[:24],
+                                  "runtime_key": _strategy_runtime_key(job),
                                   "control_path": job["control_path"], "lease_dir": str(directory / "leases"),
                                   "runtime_status_path": role["runtime_status_path"],
                                   "cfquant_version": __version__}
@@ -792,7 +815,7 @@ class QmtStrategyManager:
                     if item and item != generation]
         if accepted:
             payload["accepted_generations"] = accepted
-        payload["runtime_key"] = _digest([os.path.normcase(job["root"]), job["account_id"]])[:24]
+        payload["runtime_key"] = _strategy_runtime_key(job)
         return payload
 
     def _sync_pipe_runtime(self, job):
@@ -1010,6 +1033,7 @@ class QmtStrategyManager:
         for item in items:
             item_name = item.getAttribute("name")
             if (item.getAttribute("account") == job["account_id"]
+                    and item.getAttribute("accountType") == _ACCOUNT_BINDING_TYPES.get(job["account_type"])
                     and (_is_managed_strategy_name(item_name) or item_name in disabled_names)
                     and (item_name not in {role["name"] for role in job["roles"]}
                          or not job["enabled"])
@@ -1087,10 +1111,12 @@ class QmtStrategyManager:
                     raise ValueError("QMT 中存在重复的托管模型: %s" % name)
                 if matches:
                     item = matches[0]
-                    if item.getAttribute("account") != job["account_id"]:
+                    if (item.getAttribute("account") != job["account_id"]
+                            or item.getAttribute("accountType") != binding[0]):
                         raise ValueError("托管模型被绑定到其他资金账号: %s" % name)
                 else:
                     templates = [item for item in items if item.getAttribute("account") == job["account_id"]
+                                  and item.getAttribute("accountType") == binding[0]
                                  and item.getAttribute("eStrategyType") in ("4", "5")]
                     item = templates[0].cloneNode(deep=True) if templates else document.createElement("item")
                     ids = [int(item.getAttribute("id")) for item in items if item.getAttribute("id").isdigit()]

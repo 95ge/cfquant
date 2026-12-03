@@ -75,7 +75,7 @@
 
 `GET /api/monitor/settings` 返回采集开关、运行状态、`account_keys`、`runtime_retention_days` 与 `accounts` 已绑定账号列表，不依赖数据库可读，不返回路径、密码或其他绑定私密配置。`POST /api/monitor/settings` 接收严格布尔值 `enabled`，可选 `account_keys` 和 `runtime_retention_days`；例如 `{"enabled":true,"account_keys":null,"runtime_retention_days":30}` 表示采集全部账号并保留 30 天，`{"enabled":true,"account_keys":["qmt-one:STOCK:paper"],"runtime_retention_days":7}` 表示指定账号并保留 7 天，`runtime_retention_days:0` 表示全部保留。省略可选字段保留原设置；未知账号、无效类型、无效保留天数或开启时空列表会被拒绝。`GET /api/monitor/runtime?start=2026-11-03&end=2026-11-03&bridge_id=qmt-one&mode=lite` 返回所选 QMT 运行实例的分钟样本，`start=all` 可查询全部历史（最多返回 10000 条样本）。`POST /api/monitor/runtime/cleanup` 接收 `{"scope":"expired"}` 清理已过期时序，或 `{"scope":"all"}` 清空全部时序并尝试压缩数据库。接口均沿用现有鉴权，`enabled`、`running`、`draining` 分别表示采集开启、线程运行、关闭后正在保存队列。
 
-验证：`python -m pytest cfquant/tests/test_trading_monitor.py cfquant/tests/test_trading_monitor_browser.py -q`。浏览器测试使用现有 Playwright/Chromium 环境与独立临时 SQLite 数据库，不连接实际交易服务。
+验证：`python -m pytest cfquant/tests/test_122_交易监控统计与性能采样.py cfquant/tests/test_151_交易监控页面.py -q`。浏览器测试使用现有 Playwright/Chromium 环境与独立临时 SQLite 数据库，不连接实际交易服务。
 
 
 ## Notification settings

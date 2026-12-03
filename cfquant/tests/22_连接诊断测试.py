@@ -47,12 +47,19 @@ def test_connect_exposes_failure_without_changing_return_contract(failure_stage,
 
 
 @pytest.fixture
-def script(monkeypatch):
+def script(monkeypatch, tmp_path):
     directory = Path(__file__).parent
     monkeypatch.syspath_prepend(str(directory))
     spec = importlib.util.spec_from_file_location("real_order_connection_test", directory / "5_真实下单测试.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    config_file = tmp_path / "accounts.json"
+    config_file.write_text(json.dumps({"account_configs": {
+        "default:STOCK:paper-test": {"enabled": True},
+    }}), encoding="utf-8")
+    monkeypatch.setenv("CFQUANT_WEB_CONFIG_FILE", str(config_file))
+    monkeypatch.delenv("CFQUANT_ACCOUNT_ID", raising=False)
+    monkeypatch.setattr(module, "ACCOUNT_ID", "paper-test")
     monkeypatch.setattr(module, "configure_stdout", lambda: None)
     monkeypatch.setattr(module, "configure_cfquant", lambda args: None)
     monkeypatch.setattr(module, "close_trade_client", lambda: None)

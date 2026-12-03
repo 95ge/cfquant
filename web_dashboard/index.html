@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>cfquant 控制台</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-  <link rel="stylesheet" href="/styles.css?v=web_20261130_05">
+  <link rel="stylesheet" href="/styles.css?v=web_20261203_01">
 </head>
 <body>
   <div id="webAuthOverlay" class="auth-overlay hidden" aria-live="polite">
@@ -1065,6 +1065,10 @@
                   <strong>Web 访问</strong>
                   <span>端口和登录</span>
                 </button>
+                <button class="settings-menu-item" type="button" data-settings-tab="tcp-listener">
+                  <strong>SDK TCP 连接</strong>
+                  <span>监听地址和端口</span>
+                </button>
                 <button class="settings-menu-item" type="button" data-settings-tab="log-cleanup">
                   <strong>日志清理</strong>
                   <span>过期日志</span>
@@ -1294,6 +1298,31 @@
                       </div>
                     </div>
                   </div>
+                </form>
+              </section>
+              <section class="settings-section" data-settings-tab="tcp-listener">
+                <h3>SDK TCP 连接</h3>
+                <p class="metric-note">设置 Python SDK 连接的中心 A。默认监听全部 IPv4 网卡，远程程序使用服务器的实际 IP 连接。</p>
+                <form id="tcpListenerForm" class="server-settings-form">
+                  <div class="server-access-summary">
+                    <div><span>当前实际监听</span><strong id="tcpBoundAddress">--</strong></div>
+                    <div><span>本机 SDK 地址</span><strong id="tcpLocalAddress">--</strong></div>
+                  </div>
+                  <div class="server-settings-grid">
+                    <label class="field"><span>TCP 监听地址</span>
+                      <input id="tcpBindHostInput" type="text" required autocomplete="off" spellcheck="false" value="0.0.0.0" aria-describedby="tcpBindHostHint">
+                    </label>
+                    <label class="field"><span>TCP 端口</span>
+                      <input id="tcpListenPortInput" type="number" required min="1" max="65535" step="1" value="2049">
+                    </label>
+                  </div>
+                  <p id="tcpBindHostHint" class="metric-note">0.0.0.0：全部 IPv4 网卡；127.0.0.1：仅本机；也可填写本机指定网卡的 IP。客户端 configure(host=...) 应填写可访问的实际 IP。</p>
+                  <p class="metric-note">保存后自动重启 A，连接会短暂中断，运行中的 QMT 保留。修改端口后，外部 SDK 和 TCP 模式 QMT 也需使用新端口；网页 HTTP 端口保持原值。</p>
+                  <div class="form-actions">
+                    <button id="saveTcpListenerBtn" class="primary" type="submit" disabled>保存并重启 A</button>
+                    <button id="refreshTcpListenerBtn" type="button">刷新状态</button>
+                  </div>
+                  <p id="tcpListenerStatus" class="metric-note" role="status" aria-live="polite">正在读取 TCP 设置…</p>
                 </form>
               </section>
               <section class="settings-section" data-settings-tab="log-cleanup">
@@ -3376,12 +3405,12 @@ else:
           </div>
           <div id="bindingQmtRestartTimes" class="binding-qmt-restart-times"></div>
           <button id="addBindingQmtRestartTimeBtn" type="button">添加重启时间</button>
-          <label>国信 iQuant 登录环境
+          <label class="field"><span>国信 iQuant 登录环境</span>
             <select id="bindingQmtLoginEnvironment">
               <option value="live">实盘</option>
               <option value="simulation">仿真</option>
             </select>
-            <span class="metric-note">自动识别国信版本后生效；默认实盘，可切换为仿真。平台登录后只检查并登录本绑定的资金账号。</span>
+            <small class="metric-note">自动识别国信版本后生效；默认实盘，可切换为仿真。共用 QMT 时沿用该终端的登录账号。</small>
           </label>
         </div>
         <div class="qmt-login-prerequisite wide" role="note">
@@ -3733,7 +3762,7 @@ else:
   <script src="/trading-monitor.js?v=20261111_runtime_window_01"></script>
   <script src="/navigation.js?v=web_20261108_nav_03"></script>
   <script src="/activity-log.js?v=web_20261108_logs_01"></script>
-  <script src="/app.js?v=web_20261130_05"></script>
+  <script src="/app.js?v=web_20261203_01"></script>
   <script src="/remote-management.js?v=20261103"></script>
 </body>
 </html>

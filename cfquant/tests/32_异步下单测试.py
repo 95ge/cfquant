@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""default 账号多笔并发异步下单及回调数量核对。
+"""指定资金账号（留空使用默认账号）的多笔并发异步下单及回调数量核对。
 
 运行：python -X utf8 "cfquant/tests/32_异步下单测试.py"
 """
@@ -11,19 +11,22 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-from _helpers import PROJECT_ROOT, configure_stdout
+from _helpers import PROJECT_ROOT, configure_stdout, resolve_account, validate_order_account
 from cfquant import configure, xtconstant
 from cfquant.xttrader import XtQuantTrader, XtQuantTraderCallback
 from cfquant.xttype import StockAccount
 
 
-CONFIG_FILE = PROJECT_ROOT / "runtime/config/cfquant_web_config.json"
-BRIDGE_ID = "default"
+# ======================== 用户配置区 ========================
+ACCOUNT_ID = ""           # 优先使用此账号；留空读取环境变量或 Web 默认账号
+ACCOUNT_TYPE = ""         # 留空自动识别实际类型
+CONFIG_FILE = None        # None 使用环境变量或本机默认配置路径
+BRIDGE_ID = ""            # 留空从资金账号绑定自动识别
 TRANSPORT = "auto"
 ORDER_COUNT = 10
 MAX_WORKERS = 5
 STOCK_CODE = "000001.SZ"
-ORDER_TYPE = xtconstant.STOCK_BUY
+ORDER_TYPE = xtconstant.STOCK_BUY  # 期货须同时配置期货合约及 FUTURE_* 开平仓类型
 ORDER_VOLUME = 100
 PRICE_TYPE = xtconstant.FIX_PRICE
 PRICE = 10.0
@@ -53,19 +56,8 @@ def value_of(value, *names):
     return None
 
 
-def load_default_account():
-    data = json.loads(CONFIG_FILE.read_text(encoding="utf-8-sig"))
-    key = str(data.get("default_account_key") or "default:STOCK:").strip()
-    configs = data.get("account_configs") or {}
-    row = configs.get(key)
-    if not row:
-        matches = [item for item in configs.values() if item.get("bridge_id") == BRIDGE_ID and item.get("enabled") is not False]
-        if len(matches) != 1:
-            raise RuntimeError("无法唯一确定 default 启用账号")
-        row = matches[0]
-    if row.get("bridge_id") != BRIDGE_ID or row.get("account_type", "").upper() != "STOCK":
-        raise RuntimeError("default 配置不是启用的 STOCK 账号")
-    return row
+def load_account(account_id=None):
+    return resolve_account(ACCOUNT_ID if account_id is None else account_id, ACCOUNT_TYPE, BRIDGE_ID, CONFIG_FILE)
 
 
 class Callback(XtQuantTraderCallback):
@@ -92,18 +84,19 @@ class Callback(XtQuantTraderCallback):
             return list(self.responses), list(self.errors)
 
 
-def main():
+def main(account_id=None):
     configure_stdout()
-    account_row = load_default_account()
+    account_row = load_account(account_id)
+    validate_order_account(account_row["account_type"], ORDER_TYPE)
     account_id = str(account_row["account_id"])
     remarks = ["async32_%s_%02d" % (uuid.uuid4().hex[:8], index + 1) for index in range(ORDER_COUNT)]
-    emit("测试配置", account_id=account_id, account_type=account_row.get("account_type"), bridge_id=BRIDGE_ID,
+    emit("测试配置", account_id=account_id, account_type=account_row.get("account_type"), bridge_id=account_row["bridge_id"],
          order_count=ORDER_COUNT, stock_code=STOCK_CODE, order_volume=ORDER_VOLUME, price=PRICE, dry_run=DRY_RUN)
     if DRY_RUN:
         return 0
 
-    configure(transport=TRANSPORT, bridge_id=BRIDGE_ID, timeout=REQUEST_TIMEOUT)
-    account = StockAccount(account_id, account_row["account_type"], BRIDGE_ID)
+    configure(transport=TRANSPORT, bridge_id=account_row["bridge_id"], timeout=REQUEST_TIMEOUT)
+    account = StockAccount(account_id, account_row["account_type"], account_row["bridge_id"])
     callback = Callback(account_id)
     trader = XtQuantTrader(callback=callback, account=account)
     trader.set_timeout(REQUEST_TIMEOUT)

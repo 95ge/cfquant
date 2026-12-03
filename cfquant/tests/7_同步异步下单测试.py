@@ -6,7 +6,7 @@ import threading
 import time
 from datetime import datetime
 
-from _helpers import configure_stdout
+from _helpers import configure_stdout, resolve_account, validate_order_account
 
 from cfquant import configure, xtconstant
 from cfquant.xttrader import XtQuantTrader, XtQuantTraderCallback, close_trade_client
@@ -15,9 +15,9 @@ from cfquant.xttype import StockAccount, is_cancelable_order
 
 # ======================== 用户配置区 ========================
 # 直接修改以下参数，运行脚本后会立即按这些配置执行下单测试。
-ACCOUNT_ID = "8885060548"
-ACCOUNT_TYPE = "STOCK"
-BRIDGE_ID = "default"
+ACCOUNT_ID = ""           # 优先使用此账号；留空读取环境变量或 Web 默认账号
+ACCOUNT_TYPE = ""         # 留空自动识别实际类型
+BRIDGE_ID = ""            # 留空从资金账号绑定自动识别
 TRANSPORT = "auto"
 
 STOCK_CODE = "002649.SZ"
@@ -408,15 +408,17 @@ def submit_async(trader, account, config, callback):
     return seq, order_id, order
 
 
-def main():
+def main(account_id=None):
     configure_stdout()
     stock_code = normalize_stock_code(STOCK_CODE)
     side = str(SIDE).strip().lower()
     mode = str(ORDER_MODE).strip().lower()
+    account_row = resolve_account(ACCOUNT_ID if account_id is None else account_id, ACCOUNT_TYPE, BRIDGE_ID)
+    validate_order_account(account_row["account_type"], xtconstant.STOCK_BUY)
     config = {
-        "account_id": str(ACCOUNT_ID).strip(),
-        "account_type": str(ACCOUNT_TYPE).strip().upper(),
-        "bridge_id": str(BRIDGE_ID).strip(),
+        "account_id": account_row["account_id"],
+        "account_type": account_row["account_type"],
+        "bridge_id": account_row["bridge_id"],
         "transport": str(TRANSPORT).strip(),
         "stock_code": stock_code,
         "side": side,

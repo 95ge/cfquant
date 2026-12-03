@@ -412,7 +412,7 @@ def test_legacy_single_quote_is_not_broken_by_whole_quote(bridge):
 
 
 def test_sdk_passes_list_and_registers_callback(monkeypatch, bridge):
-    from cfquant.tests.test_bridge_center import FakeTx, eventually
+    from cfquant.tests.test_081_独立中心路由与转发 import FakeTx, eventually
     from cfquant import client
     from cfquant.protocol import pack_whole_quote_event
     transport = FakeTx()

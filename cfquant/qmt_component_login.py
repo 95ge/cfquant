@@ -371,6 +371,7 @@ class QtLoginBackend:
         self.login_environment = environment
         self.trading_account = str(trading_account or "")
         self.trading_account_type = str(account_type or "STOCK")
+        self.trading_accounts = []
 
     def complete_login(self):
         if self.api.broker() != "guosen":
@@ -379,14 +380,20 @@ class QtLoginBackend:
         if self.api.environment(str(self.main_hwnd), False) != expected:
             return {"ready": False, "outcome": "login_environment_unverified"}
         deadline = time.monotonic() + self.timeout
-        while True:
-            if self.should_cancel():
-                return {"ready": False, "outcome": "cancelled"}
-            result = self.api.completeaccount(str(self.main_hwnd), self.trading_account,
-                                              self.trading_account_type)["result"]
-            if result.get("outcome") != "trading_account_pending" or time.monotonic() >= deadline:
-                return result
-            time.sleep(0.5)
+        accounts = getattr(self, "trading_accounts", None) or [
+            {"account_id": self.trading_account, "account_type": self.trading_account_type}]
+        for account in accounts:
+            while True:
+                if self.should_cancel():
+                    return {"ready": False, "outcome": "cancelled"}
+                result = self.api.completeaccount(str(self.main_hwnd), account["account_id"],
+                                                 account["account_type"])["result"]
+                if result.get("ready"):
+                    break
+                if result.get("outcome") != "trading_account_pending" or time.monotonic() >= deadline:
+                    return dict(result, account_id=account["account_id"], account_type=account["account_type"])
+                time.sleep(0.5)
+        return result
 
     def solve_captcha(self):
         """Fill a captcha only when the native agent can read it exactly."""
@@ -531,7 +538,7 @@ def login_running_qmt(directory, login_account="", password_provider=lambda: "",
                       startup_timeout=60, timeout=40, *, should_cancel=lambda: False,
                       on_wait=lambda phase: None, before_poll=lambda: None, executable_path=None,
                       on_challenge=None, challenge_retries=1, login_environment=None,
-                      trading_account="", account_type="STOCK"):
+                      trading_account="", account_type="STOCK", trading_accounts=None):
     """Wait for QMT startup/updates and observe login until success or rejection.
 
     The web worker uses startup_timeout=None to wait while its process is alive.
@@ -577,6 +584,8 @@ def login_running_qmt(directory, login_account="", password_provider=lambda: "",
             backend.should_cancel = should_cancel
             if login_environment is not None or trading_account:
                 backend.configure_login("live" if login_environment is None else login_environment, trading_account, account_type)
+            if trading_accounts:
+                backend.trading_accounts = trading_accounts
             result = auto_login(backend, password_provider, retry_not_ready=True, login_account=login_account,
                                 should_cancel=should_cancel, on_wait=on_wait)
         except QmtAutomationCancelled:

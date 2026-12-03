@@ -15,6 +15,8 @@ if str(ROOT) not in sys.path:
 
 from cfquant import configure, get_client, xtconstant, xtdata
 from cfquant.client import SocketRpcClient
+from cfquant.channels import channels_for_bridge
+from cfquant.tests._helpers import configure_stdout, resolve_account, validate_order_account
 from cfquant.protocol import encode_value
 from cfquant.xttrader import XtQuantTrader, XtQuantTraderCallback
 from cfquant.xttype import StockAccount, XtAsset, XtOrder, XtPosition, XtTrade
@@ -22,7 +24,9 @@ from cfquant.xttype import StockAccount, XtAsset, XtOrder, XtPosition, XtTrade
 
 # ======================== 用户配置区 ========================
 # 直接修改下面的配置，然后运行本文件；不读取命令行参数。
-ACCOUNT_ID = ""          # 必填，须与 Web 中默认启用的高级模式账号一致
+ACCOUNT_ID = ""          # 优先使用此账号；留空读取环境变量或 Web 默认账号
+ACCOUNT_TYPE = ""        # 留空自动识别实际类型
+BRIDGE_ID = ""           # 留空从资金账号绑定自动识别
 SKIP_ORDER = True        # 默认仅查询、订阅和下载，不下单、不撤单
 CONFIRM_SIMULATION = ""  # 下单前确认是模拟账号，并在这里填写同一个 ACCOUNT_ID
 OUTPUT_DIR = ""          # 留空在 private_docs 下自动创建唯一报告目录
@@ -348,9 +352,10 @@ def readonly_checks(run, trader, account):
         run.note(method + "_callback_semantics", status, detail)
 
 
-def main():
+def main(account_id=None):
+    selected = resolve_account(ACCOUNT_ID if account_id is None else account_id, ACCOUNT_TYPE, BRIDGE_ID)
     settings = SimpleNamespace(
-        account_id=str(ACCOUNT_ID or "").strip(),
+        account_id=selected["account_id"],
         skip_order=SKIP_ORDER,
         confirm_simulation=str(CONFIRM_SIMULATION or "").strip(),
         output_dir=OUTPUT_DIR,
@@ -359,11 +364,11 @@ def main():
         raise ValueError("请在顶部用户配置区填写 ACCOUNT_ID")
     if not settings.skip_order and settings.confirm_simulation != settings.account_id:
         raise ValueError("下单测试须确认模拟账号，并将 CONFIRM_SIMULATION 设置为同一个 ACCOUNT_ID")
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    config = json.loads((ROOT / "runtime/config/cfquant_web_config.json").read_text(encoding="utf-8"))
-    selected = (config.get("account_configs") or {}).get("default:STOCK:" + settings.account_id, {})
-    if settings.account_id != config.get("default_account_id") or selected.get("mode") != "socket" or not selected.get("enabled"):
-        raise RuntimeError("Default enabled account and advanced mode do not match the explicit test target")
+    if not settings.skip_order:
+        validate_order_account(selected["account_type"], xtconstant.STOCK_BUY)
+    configure_stdout()
+    if selected.get("mode") != "socket":
+        raise RuntimeError("所选资金账号未启用高级模式")
     output_dir = str(settings.output_dir or "").strip()
     directory = Path(output_dir).expanduser() if output_dir else ROOT / "private_docs" / (
         "高级模式联调_" + dt.datetime.now().strftime("%Y%m%d_%H%M%S") + "_" + uuid.uuid4().hex[:8]
@@ -371,12 +376,13 @@ def main():
     check_output_directory(directory)
     run = Run(directory, settings.account_id)
     run.order["simulation_confirmed"] = settings.confirm_simulation == settings.account_id
-    configure(transport="auto", bridge_id="default", timeout=12)
-    account = StockAccount(settings.account_id, "STOCK", bridge_id="default")
+    configure(transport="auto", bridge_id=selected["bridge_id"], timeout=12)
+    account = StockAccount(settings.account_id, selected["account_type"], bridge_id=selected["bridge_id"])
     trader = XtQuantTrader(account=account, callback=make_trader_callback(run))
     trader.set_timeout(8)
-    direct = SocketRpcClient(request_channel="cfquant.trade.request", timeout=6)
-    normal = SocketRpcClient(request_channel="cfquant.normal.request", timeout=6)
+    channels = channels_for_bridge(selected["bridge_id"])
+    direct = SocketRpcClient(request_channel=channels["trade"], timeout=6)
+    normal = SocketRpcClient(request_channel=channels["normal"], timeout=6)
     quote_subscriptions = []
     formula_subscription = None
     try:

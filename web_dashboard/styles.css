@@ -4959,11 +4959,18 @@ th.num .sort-header {
 
 .binding-qmt-autostart-settings {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 10px;
   padding: 12px;
   border: 1px solid #d7dee8;
   border-radius: 6px;
   background: #fbfcfd;
+}
+
+.binding-qmt-autostart-settings > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .binding-qmt-autostart-settings.hidden {

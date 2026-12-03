@@ -1,6 +1,6 @@
 """Browser-only account-cache checks with mocked API calls, never a QMT server."""
 
-from cfquant.tests.test_tutorial_reader import browser, frontend_url, open_app, page
+from cfquant.tests.test_133_教程阅读器与Python接口导航 import browser, frontend_url, open_app, page
 
 
 def test_visible_account_views_read_cache_without_forcing_qmt(page, frontend_url, tmp_path):

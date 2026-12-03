@@ -11,7 +11,18 @@ import pytest
 
 
 DIRECTORY = Path(__file__).parent
-MANUAL_NUMBERS = (1, 2, 3, 4, 5, 6, 7, 8, 18, 21, 29)
+MANUAL_NUMBERS = (1, 2, 3, 4, 5, 6, 7, 8, 18, 21, 29, 31, 32, 33)
+
+
+@pytest.fixture(autouse=True)
+def isolated_account_config(monkeypatch, tmp_path):
+    path = tmp_path / "accounts.json"
+    path.write_text(json.dumps({"account_configs": {
+        "default:STOCK:paper-test": {"enabled": True},
+        "test_bridge:STOCK:test_account": {"enabled": True},
+    }}), encoding="utf-8")
+    monkeypatch.setenv("CFQUANT_WEB_CONFIG_FILE", str(path))
+    monkeypatch.delenv("CFQUANT_ACCOUNT_ID", raising=False)
 
 
 def source_path(number):
@@ -77,7 +88,10 @@ def test_main_uses_edited_configuration_and_ignores_argv(number, monkeypatch):
         main = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "main")
         snapshot = next(node for node in ast.walk(main) if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "SimpleNamespace")
         for keyword in snapshot.keywords:
-            assert captured[keyword.arg] == getattr(module, keyword.value.id)
+            expected = getattr(module, keyword.value.id)
+            if keyword.arg == "account_type" and not expected:
+                expected = "STOCK"
+            assert captured[keyword.arg] == expected
 
 
 def test_order_preview_reflects_code_values_without_connecting(monkeypatch, capsys):
@@ -103,6 +117,7 @@ def test_order_preview_reflects_code_values_without_connecting(monkeypatch, caps
 ])
 def test_order_validation_and_confirmation_prevent_connection(overrides, monkeypatch):
     module = load_script(5, monkeypatch)
+    monkeypatch.setattr(module, "ACCOUNT_ID", "paper-test")
     for name, value in overrides.items():
         monkeypatch.setattr(module, name, value)
     monkeypatch.setattr(module, "configure_cfquant", lambda config: pytest.fail("invalid config must not connect"))
@@ -163,7 +178,7 @@ def test_negative_query_row_limit_is_rejected_without_connecting(monkeypatch):
 
 
 @pytest.mark.parametrize("account,skip,confirmation", [("", True, ""), ("paper-test", False, "mismatch")])
-def test_integration_requires_explicit_account_and_paper_confirmation(account, skip, confirmation, monkeypatch):
+def test_integration_requires_resolvable_account_and_paper_confirmation(account, skip, confirmation, monkeypatch):
     module = load_script(18, monkeypatch)
     assert module.SKIP_ORDER is True
     monkeypatch.setattr(module, "ACCOUNT_ID", account)
@@ -185,6 +200,7 @@ def test_integration_auto_report_directories_are_unique_and_preserved(monkeypatc
         "default_account_id": "paper-test",
         "account_configs": {"default:STOCK:paper-test": {"mode": "socket", "enabled": True}},
     }), encoding="utf-8")
+    monkeypatch.setenv("CFQUANT_WEB_CONFIG_FILE", str(path))
     runs = []
     original_run = module.Run
 

@@ -1,4 +1,4 @@
-const FRONTEND_VERSION = 'web_20261130_05';
+const FRONTEND_VERSION = 'web_20261203_01';
 
 const state = {
   accountId: '',
@@ -179,6 +179,7 @@ const state = {
   bindingQmtProcessCountdownTimer: null,
   bindingQmtProcessAutoCloseDeadline: 0,
   bindingQmtProcessStopping: false,
+  bindingQmtProcessDeferStop: false,
   bindingQmtProcessStatusOverride: false,
   bindingQmtRestartTargets: [],
   updateQmtRestartTargets: [],
@@ -2829,6 +2830,7 @@ function setBindingNotice(message = '', level = 'info', options = {}) {
 }
 
 function setBindingSaveBusy(isBusy, text = '保存中...') {
+  state.bindingSaveBusy = !!isBusy;
   const form = $('bindingForm');
   const submitBtn = form ? form.querySelector('button[type="submit"]') : null;
   if (submitBtn) {
@@ -3013,6 +3015,28 @@ function fillBindingQmtLoginCredentials(settings = {}) {
   if (environment) environment.value = settings.login_environment || 'live';
   form.dataset.qmtLoginAccount = settings.login_account || '';
   fillQmtLoginCredentials('binding', settings, form.qmt_dir ? form.qmt_dir.value : '', form.dataset.accountKey);
+}
+
+function inheritSharedQmtLogin() {
+  const form = $('bindingForm');
+  if (!form?.qmt_dir?.value) return;
+  const directory = form.qmt_dir.value;
+  const rows = Object.values(state.accountConfigs || {});
+  const existing = rows.find(row => row.account_id === form.account_id.value.trim()
+    && normalizeAccountType(row.account_type) === normalizeAccountType(form.account_type.value)
+    && row.qmt_dir && qmtDirsAreSame(row.qmt_dir, directory));
+  if (existing) return;
+  const peers = rows.filter(row => configBool(row.enabled, true) && row.qmt_dir && qmtDirsAreSame(row.qmt_dir, directory));
+  const owner = peers.find(row => peers.some(peer => peer.qmt_terminal_owner_key === row.account_key)) || peers[0];
+  if (!owner) return;
+  const settings = normalizeQmtAutoLoginSettings(owner.qmt_auto_login || {});
+  form.qmt_auto_login.checked = settings.enabled;
+  renderBindingQmtRestartTimes(settings.restart_times);
+  fillBindingQmtLoginCredentials(settings);
+  fillBindingVmSettings(owner.qmt_vm);
+  syncBindingQmtAutoLoginSettingsVisibility();
+  const hint = $('bindingQmtAutoLoginHint');
+  if (hint) hint.textContent = '共用已有 QMT 的登录和重启设置。保存后统一重启，该目录下所有账号会短暂断开。';
 }
 
 function fillQmtLoginCredentials(prefix, settings = {}, directory = '', accountKey = '') {
@@ -6181,10 +6205,12 @@ async function submitSetupForm(event) {
         ? [{ label: '交易端 QMT', path: body.qmt_trade_dir }] : []),
     ].filter((item) => item.path);
     if (status) status.textContent = '正在检测 QMT...';
-    if (!await ensureBindingQmtStopped(processTargets, { failOnError: true })) {
+    const confirmation = await ensureBindingQmtStopped(processTargets, { failOnError: true, deferStop: true });
+    if (!confirmation) {
       if (status) status.textContent = '已取消保存';
       return;
     }
+    body.auto_close_qmt = !!confirmation.auto_close_qmt;
     if (status) status.textContent = '正在保存...';
     updateSetupSteps('identity');
     const data = await api('/api/setup/initialize', {
@@ -7128,7 +7154,7 @@ async function waitForProjectReloadHealth(reloadInfo, options = {}) {
   if (initialDelayMs) await wait(initialDelayMs);
   while (Date.now() < deadline) {
     attempts += 1;
-    setQmtUpdateProgressStep('restart', `Web 服务正在重启，正在第 ${attempts} 次确认服务恢复...`, 94);
+    if (!options.quiet) setQmtUpdateProgressStep('restart', `Web 服务正在重启，正在第 ${attempts} 次确认服务恢复...`, 94);
     try {
       const controller = typeof AbortController === 'function' ? new AbortController() : null;
       const requestTimer = controller ? window.setTimeout(() => controller.abort(), requestTimeoutMs) : null;
@@ -7157,6 +7183,11 @@ async function waitForProjectReloadHealth(reloadInfo, options = {}) {
         } else if (expectedVersion && (health.running_core_version !== expectedVersion ||
                    health.running_center_version !== expectedVersion)) {
           lastError = '中心和业务进程的运行版本尚未与更新目标一致';
+        } else if (reloadInfo && reloadInfo.expected_tcp_listener && (
+                   !health.tcp_listener || !health.tcp_listener.connected ||
+                   health.tcp_listener.bind_host !== reloadInfo.expected_tcp_listener.bind_host ||
+                   Number(health.tcp_listener.port) !== Number(reloadInfo.expected_tcp_listener.port))) {
+          lastError = '新中心的 TCP 监听地址或端口尚未与保存设置一致';
         } else {
           return { ok: true, attempts };
         }
@@ -11179,6 +11210,7 @@ function closeBindingQmtProcessPrompt(result) {
 function showBindingQmtProcessPrompt(results, options = {}) {
   clearBindingQmtProcessAutoClose();
   state.bindingQmtProcessStopping = false;
+  state.bindingQmtProcessDeferStop = !!options.deferStop;
   const overlay = $('bindingQmtProcessOverlay');
   const title = $('bindingQmtProcessTitle');
   const subtitle = overlay && overlay.querySelector('.binding-dialog-head span');
@@ -11190,16 +11222,19 @@ function showBindingQmtProcessPrompt(results, options = {}) {
   if (title) title.textContent = updating ? '更新前检测到 QMT 正在运行' : '检测到 QMT 正在运行';
   if (subtitle) subtitle.textContent = updating
     ? '完整版本更新会替换 QMT 核心和托管策略，请先关闭对应目录的 QMT。'
-    : '策略部署需要先关闭对应目录启动的 QMT。';
-  if (stopButton) stopButton.textContent = updating ? '关闭 QMT 并继续更新' : '关闭 QMT 并继续';
+    : '保存后统一部署并重启 QMT，该目录下所有账号和策略会短暂断开。';
+  if (stopButton) stopButton.textContent = updating ? '关闭 QMT 并继续更新' : options.deferStop ? '保存并重启 QMT' : '关闭 QMT 并继续';
   if (cancelButton) cancelButton.textContent = updating ? '取消更新' : '取消保存';
   state.bindingQmtProcessPromptResults = results || [];
   const running = results.filter((item) => item.running);
   const renderCountdown = () => {
     if (!status || state.bindingQmtProcessStopping || state.bindingQmtProcessStatusOverride) return;
     const seconds = Math.max(0, Math.ceil((state.bindingQmtProcessAutoCloseDeadline - Date.now()) / 1000));
-    const details = running.map((item) => `${item.label || 'QMT'} PID ${item.pids.join(', ')}`).join('；');
-    status.textContent = `${details}${details ? '；' : ''}${seconds} 秒后自动关闭 QMT 并继续，可提前点击“关闭 QMT 并继续”`;
+    const details = running.map((item) => {
+      const accounts = (item.affected_accounts || []).map(row => `${row.display_name || row.account_id}（${row.account_type || 'STOCK'}）`).join('、');
+      return `${item.label || 'QMT'} PID ${item.pids.join(', ')}${accounts ? `，受影响账号：${accounts}` : ''}`;
+    }).join('；');
+    status.textContent = `${details}${details ? '；' : ''}${seconds} 秒后${options.deferStop ? '自动保存并重启 QMT' : '自动关闭 QMT 并继续'}`;
   };
   state.bindingQmtProcessAutoCloseDeadline = Date.now() + 20000;
   renderCountdown();
@@ -11216,6 +11251,10 @@ function showBindingQmtProcessPrompt(results, options = {}) {
 
 async function stopBindingQmtProcessesAndContinue() {
   if (state.bindingQmtProcessStopping) return;
+  if (state.bindingQmtProcessDeferStop) {
+    closeBindingQmtProcessPrompt({ auto_close_qmt: true });
+    return;
+  }
   state.bindingQmtProcessStopping = true;
   state.bindingQmtProcessStatusOverride = false;
   clearBindingQmtProcessAutoClose();
@@ -11293,7 +11332,7 @@ async function ensureBindingQmtStopped(targets, options = {}) {
   if (!results.some((item) => item.running)) return true;
   return showBindingQmtProcessPrompt(results.map((item, index) => ({
     ...item, qmt_dir: item.qmt_dir || targets[index].path,
-  })));
+  })), options);
 }
 
 function bindingPythonRuntimeTargets() {
@@ -11762,6 +11801,8 @@ async function downloadBindingPythonRuntime() {
 
 async function submitBindingForm(event) {
   event.preventDefault();
+  if (state.bindingQmtProcessResolver || state.bindingSaveBusy) return;
+  inheritSharedQmtLogin();
   event.currentTarget.dataset.validationAttempted = 'true';
   if (!validateBindingFields()) return;
   const notificationWebhook = readBindingWebhookSettings();
@@ -11860,14 +11901,25 @@ async function submitBindingForm(event) {
     { label: 'SH QMT', path: marketBridges.SH.qmt_dir },
     { label: 'SZ QMT', path: marketBridges.SZ.qmt_dir },
   ].filter((item) => item.path);
-  if (enabled && processTargets.length) {
-    if (!await ensureBindingQmtStopped(processTargets)) return;
+  let confirmation = true;
+  setBindingSaveBusy(true, '正在检测 QMT...');
+  try {
+    if (enabled && processTargets.length) {
+      confirmation = await ensureBindingQmtStopped(processTargets, { failOnError: true, deferStop: true });
+    }
+  } catch (error) {
+    setBindingNotice(`保存前检测失败：${error.message}`, 'error', { autoHide: false });
+    return;
+  } finally {
+    setBindingSaveBusy(false);
   }
+  if (!confirmation) return;
   setBindingSaveBusy(true);
   setBindingNotice('正在保存绑定并刷新连接状态...', 'busy', { autoHide: false });
   try {
     const data = await saveAccountConfigRequest({
       account_id: accountId,
+      auto_close_qmt: !!confirmation.auto_close_qmt,
       display_name: displayName,
       account_type: accountType,
       bridge_id: bridgeId || undefined,
@@ -12608,7 +12660,7 @@ function renderBridgeSelect(bridges) {
 function renderTcpStatus(data) {
   state.tcpStatus = data || null;
   const running = !!(data && data.running);
-  const address = data ? `${data.host}:${data.port}` : '--';
+  const address = data ? `${data.bind_host || data.host}:${data.port}` : '--';
   setStatus('tcpStatus', running, [`A TCP：${running ? '运行中' : '未连接'}`, `地址：${address}`, '随中心 A 启停']);
   const fields = { tcpAddress: address, tcpPid: running ? '中心 A 内置' : '--',
     tcpLibraryStatus: running ? 'TCP 直连' : '不可用', tcpRestartPolicy: '随 A 启停' };
@@ -12620,9 +12672,65 @@ function renderTcpStatus(data) {
   }
   const runtime = $('tcpRuntime');
   if (runtime) runtime.textContent = running
-    ? `SDK 通过 ${address} 直连中心 A；行情、交易和算法服务不依赖网页。`
+    ? `中心 A 监听 ${address}；远程 SDK 请使用服务器实际 IP，端口 ${data.port}。`
     : '中心 A 的 TCP 入口未连接，请检查中心服务状态与端口配置。';
   refreshTestsIfVisible();
+}
+
+function renderTcpListener(data) {
+  const configured = data.configured || {};
+  const current = data.current || {};
+  $('tcpBindHostInput').value = configured.bind_host || '0.0.0.0';
+  $('tcpListenPortInput').value = String(configured.port || 2049);
+  $('tcpBoundAddress').textContent = current.running && current.bind_host
+    ? `${current.bind_host}:${current.port}` : '尚未确认监听';
+  $('tcpLocalAddress').textContent = current.connect_host ? `${current.connect_host}:${current.port}` : '--';
+  $('tcpListenerStatus').textContent = data.requires_restart
+    ? '保存的设置尚未生效，点击“保存并重启 A”应用。' : '当前监听与保存设置一致。';
+}
+
+let tcpListenerBusy = false;
+
+async function refreshTcpListener() {
+  if (tcpListenerBusy) return;
+  try {
+    const data = await api('/api/tcp-listener');
+    if (tcpListenerBusy) return;
+    renderTcpListener(data);
+    $('saveTcpListenerBtn').disabled = false;
+  } catch (error) {
+    $('tcpListenerStatus').textContent = `读取 TCP 设置失败：${error.message}`;
+  }
+}
+
+async function saveTcpListener(options = {}) {
+  if (tcpListenerBusy || !$('tcpListenerForm').reportValidity()) return;
+  tcpListenerBusy = true;
+  const controls = [...$('tcpListenerForm').querySelectorAll('input, button')];
+  controls.forEach(node => { node.disabled = true; });
+  const status = $('tcpListenerStatus');
+  status.textContent = '正在保存 TCP 设置并重启 A，请保持页面打开…';
+  try {
+    const data = await api('/api/tcp-listener', { method: 'POST', body: JSON.stringify({
+      bind_host: $('tcpBindHostInput').value.trim(), port: Number($('tcpListenPortInput').value),
+    }) });
+    if (!data.reload || data.reload.restart_scope !== 'center' || !data.reload.expected_tcp_listener) {
+      throw new Error('服务端未返回完整的 A 重启确认信息');
+    }
+    status.textContent = '设置已保存，正在确认新的 A 进程和 TCP 监听…';
+    const result = await waitForProjectReloadHealth(data.reload, { ...options, quiet: true });
+    if (!result.ok) throw new Error(`设置已保存，但 A 重启未确认：${result.error || '等待超时'}`);
+    const actual = await api('/api/tcp-listener');
+    if (actual.requires_restart) throw new Error('A 已恢复，但保存的 TCP 设置尚未生效');
+    renderTcpListener(actual);
+    await refreshTcpStatus();
+    status.textContent = 'A 已重启，新的 TCP 监听设置已生效。';
+  } catch (error) {
+    status.textContent = `TCP 设置未完成：${error.message}`;
+  } finally {
+    tcpListenerBusy = false;
+    controls.forEach(node => { node.disabled = false; });
+  }
 }
 
 async function refreshTcpStatus(options = {}) {
@@ -15280,7 +15388,14 @@ async function saveOnboardingConfig(event) {
   // if managed strategy import is disabled, so always run the same interactive
   // preflight whenever the user supplied a QMT target.
   if (processTargets.length) {
-    if (!await ensureBindingQmtStopped(processTargets)) return;
+    try {
+      const confirmation = await ensureBindingQmtStopped(processTargets, { failOnError: true, deferStop: true });
+      if (!confirmation) return;
+      values.auto_close_qmt = !!confirmation.auto_close_qmt;
+    } catch (error) {
+      setOnboardingStatus('onboardingConfigStatus', `保存前检测失败：${error.message}`, 'error');
+      return;
+    }
   }
   setOnboardingStatus('onboardingConfigStatus', '正在保存账号配置...', 'busy');
   if (values.qmt_auto_login.enabled && values.qmt_auto_login.auto_fill_credentials && enteredQmtLoginPassword('onboarding')) {
@@ -16080,6 +16195,7 @@ function setSettingsTab(name, shouldPersist = true) {
   if (name === 'api-key' && state.appStarted) {
     refreshAccessKeys().then(() => refreshAccessAudit(true)).catch(error => accessKeyMessage(error.message));
   }
+  if (name === 'tcp-listener' && state.appStarted) refreshTcpListener();
 }
 
 function openTutorialReader(opener) {
@@ -16408,7 +16524,9 @@ async function boot() {
   });
   $('switchAccountBtn').addEventListener('click', switchAccountFromToolbar);
   $('statusBtn').addEventListener('click', refreshStatus);
-  $('openAccessSettingsBtn').addEventListener('click', () => setView('settings'));
+  $('openAccessSettingsBtn').addEventListener('click', () => { setView('settings'); setSettingsTab('tcp-listener'); });
+  $('tcpListenerForm').addEventListener('submit', event => { event.preventDefault(); saveTcpListener(); });
+  $('refreshTcpListenerBtn').addEventListener('click', () => refreshTcpListener());
   const openOnboardingGlobalBtn = $('openOnboardingGlobalBtn');
   if (openOnboardingGlobalBtn) {
     openOnboardingGlobalBtn.addEventListener('click', () => openOnboardingGuide({ manual: true }));
@@ -16475,7 +16593,10 @@ async function boot() {
       input.addEventListener('blur', () => normalizeQmtDirInput(input));
       input.addEventListener('input', () => {
         clearTimeout(input._qmtProcessTimer);
-        input._qmtProcessTimer = setTimeout(() => checkBindingQmtProcesses(bindingQmtProcessTargetsFromForm()), 350);
+        input._qmtProcessTimer = setTimeout(() => {
+          if (id === 'bindingQmtDir') inheritSharedQmtLogin();
+          checkBindingQmtProcesses(bindingQmtProcessTargetsFromForm());
+        }, 350);
       });
     }
   });

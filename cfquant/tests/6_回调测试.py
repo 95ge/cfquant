@@ -8,7 +8,7 @@ import threading
 import time
 from datetime import datetime
 
-from _helpers import configure_cfquant, configure_stdout, default_account_id, print_json as _print_json
+from _helpers import configure_cfquant, configure_stdout, resolve_account_config, print_json as _print_json
 
 from cfquant.xttrader import XtQuantTrader, XtQuantTraderCallback, close_trade_client
 from cfquant.xttype import StockAccount
@@ -17,10 +17,10 @@ from cfquant.xttype import StockAccount
 # ======================== 用户配置区 ========================
 # 直接修改下面的配置，然后运行本文件；不读取命令行参数。
 TRANSPORT = "auto"       # auto 自动发现；也可填写 ctypes、center 或 tcp
-BRIDGE_ID = "default"
+BRIDGE_ID = ""            # 留空从资金账号绑定自动识别
 REQUEST_TIMEOUT = 15.0    # 请求超时，单位秒
 ACCOUNT_ID = ""           # 留空读取 CFQUANT_ACCOUNT_ID 或 Web 默认账号
-ACCOUNT_TYPE = "STOCK"
+ACCOUNT_TYPE = ""         # 留空自动识别实际类型
 HEARTBEAT_INTERVAL = 30.0 # 单位秒，0 关闭心跳日志
 DURATION = 0.0            # 单位秒，0 持续监听直到 Ctrl+C
 PAYLOAD_LIMIT = 0         # 回调内容最大字符数，0 不截断
@@ -473,7 +473,7 @@ def wait_forever(stop_event, callback, heartbeat_interval=30.0, duration=0.0):
         stop_event.wait(max(wait_timeout, 0.01))
 
 
-def main():
+def main(account_id=None):
     configure_stdout()
     config = SimpleNamespace(
         transport=TRANSPORT,
@@ -488,15 +488,20 @@ def main():
         show_transport_log=SHOW_TRANSPORT_LOG,
         dry_run=DRY_RUN,
     )
-    config.account_id = str(config.account_id or "").strip() or default_account_id()
-
     global JSON_OUTPUT_ENABLED
     JSON_OUTPUT_ENABLED = bool(config.json)
+
+    try:
+        resolve_account_config(config, account_id)
+    except ValueError as error:
+        print_info("配置校验失败：%s" % error)
+        print_json({"case": "validate", "ok": False, "error": str(error)})
+        return 2
 
     requested_transport = str(config.transport or "").strip().lower() or "auto"
     config.transport = requested_transport
     account_id = str(config.account_id or "").strip()
-    account_type = str(config.account_type or "STOCK").strip().upper()
+    account_type = config.account_type
 
     print_json({
         "type": "start",

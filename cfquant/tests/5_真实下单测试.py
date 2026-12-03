@@ -6,7 +6,7 @@ import json
 import threading
 import time
 
-from _helpers import configure_cfquant, configure_stdout, print_json as _print_json, summarize
+from _helpers import configure_cfquant, configure_stdout, print_json as _print_json, summarize, resolve_account_config, validate_order_account
 
 from cfquant.xtconstant import FIX_PRICE, STOCK_BUY, STOCK_SELL
 from cfquant.xttrader import XtQuantTrader, XtQuantTraderCallback, close_trade_client
@@ -16,10 +16,10 @@ from cfquant.xttype import StockAccount
 # ======================== 用户配置区 ========================
 # 直接修改下面的配置，然后运行本文件；不读取命令行参数。
 TRANSPORT = "auto"       # auto 自动发现；也可填写 ctypes、center 或 tcp
-BRIDGE_ID = "default"
+BRIDGE_ID = ""            # 留空从资金账号绑定自动识别
 REQUEST_TIMEOUT = 15.0    # 请求超时，单位秒
-ACCOUNT_ID = "8885060548"
-ACCOUNT_TYPE = "STOCK"
+ACCOUNT_ID = ""           # 优先使用此账号；留空读取环境变量或 Web 默认账号
+ACCOUNT_TYPE = ""         # 留空自动识别实际类型
 STOCK_CODE = "000001.SZ"
 SIDE = "buy"              # buy=买入，sell=卖出
 PRICE = 11.5
@@ -515,7 +515,7 @@ def print_callback_result(callback, event_name, deadline_perf):
     return event
 
 
-def main():
+def main(account_id=None):
     configure_stdout()
     config = SimpleNamespace(
         transport=TRANSPORT,
@@ -544,11 +544,20 @@ def main():
     global JSON_OUTPUT_ENABLED
     JSON_OUTPUT_ENABLED = bool(config.json)
 
+    try:
+        resolve_account_config(config, account_id)
+        if not config.connect_only:
+            validate_order_account(config.account_type, STOCK_BUY)
+    except ValueError as error:
+        print_info("配置校验失败：%s" % error)
+        print_json({"case": "validate", "ok": False, "error": str(error)})
+        return 2
+
     requested_transport = str(config.transport or "").strip().lower() or "auto"
     config.transport = requested_transport
 
     account_id = str(config.account_id or "").strip()
-    account_type = str(config.account_type or "STOCK").strip().upper()
+    account_type = config.account_type
     side = str(config.side or "buy").strip().lower()
     stock_code = normalize_stock_code(config.stock_code)
     price = float(config.price or 0)

@@ -767,7 +767,7 @@ def _resolve_batch_order_ids(bridge, account, pending, before_ids):
         time.sleep(min(0.05, remaining))
 # END GENERATED CFTRADER BATCH
 
-CORE_VERSION = "0.2.90"
+CORE_VERSION = "0.2.91"
 
 # BEGIN GENERATED DIAGNOSTIC CONTEXT
 """Version context for cfquant diagnostics without changing application logging."""
@@ -1381,6 +1381,10 @@ class OrderedSender(object):
         self._last_queue_ms = 0.0
         self._last_send_ms = 0.0
         self._error = ""
+        self._peak_frames = 0
+        self._peak_bytes = 0
+        self._rejected_frames = 0
+        self._discarded_frames = 0
 
     def submit(self, payload, size=None):
         size = len(payload) if size is None else int(size)
@@ -1390,10 +1394,19 @@ class OrderedSender(object):
                 raise RuntimeError("sender is closed: %s" % self._error)
             count = len(self._queue) + (self._inflight is not None)
             if count >= self.max_items or self._bytes + size > self.max_bytes:
-                error = BufferError("send backlog exceeded limits (%s frames, %s bytes)" % (count, self._bytes))
+                self._rejected_frames += 1
+                oldest = (self._inflight or self._queue[0]) if count else None
+                age_ms = (time.monotonic() - oldest[2]) * 1000 if oldest else 0
+                limit = "frames" if count >= self.max_items else "bytes"
+                error = BufferError(
+                    "send backlog exceeded limits (%s frames, %s bytes); "
+                    "limit=%s max_frames=%s max_bytes=%s next_bytes=%s oldest_age_ms=%.1f"
+                    % (count, self._bytes, limit, self.max_items, self.max_bytes, size, age_ms))
             else:
                 self._queue.append((payload, size, time.monotonic()))
                 self._bytes += size
+                self._peak_frames = max(self._peak_frames, count + 1)
+                self._peak_bytes = max(self._peak_bytes, self._bytes)
                 if self._thread is None:
                     self._thread = threading.Thread(target=self._run, name="cfquant-ordered-send")
                     self._thread.daemon = True
@@ -1406,6 +1419,7 @@ class OrderedSender(object):
     def close(self):
         with self._condition:
             self._closed = True
+            self._discarded_frames += len(self._queue)
             self._queue.clear()
             self._bytes = self._inflight[1] if self._inflight is not None else 0
             self._condition.notify_all()
@@ -1446,10 +1460,26 @@ class OrderedSender(object):
         with self._condition:
             oldest = self._inflight or (self._queue[0] if self._queue else None)
             return {"queued_frames": len(self._queue), "buffered_bytes": self._bytes,
+                    "buffered_frames": len(self._queue) + (self._inflight is not None),
+                    "max_frames": self.max_items, "max_bytes": self.max_bytes,
+                    "peak_buffered_frames": self._peak_frames, "peak_buffered_bytes": self._peak_bytes,
+                    "rejected_frames": self._rejected_frames, "discarded_frames": self._discarded_frames,
                     "sending": self._inflight is not None, "sent_frames": self._sent,
                     "oldest_age_ms": round((time.monotonic() - oldest[2]) * 1000, 3) if oldest else 0,
                     "last_queue_ms": round(self._last_queue_ms, 3),
                     "last_send_ms": round(self._last_send_ms, 3), "error": self._error}
+
+
+def transport_frame_limit(env_name, value=None):
+    """Bound small-message bursts without removing the byte/age budgets."""
+    raw = os.environ.get(env_name, "16384") if value is None else value
+    try:
+        limit = int(str(raw))
+        if limit > 0:
+            return limit
+    except (TypeError, ValueError):
+        pass
+    raise ValueError("%s must be a positive integer (got %r)" % (env_name, raw))
 
 
 def dumps_message(payload):
@@ -8567,9 +8597,11 @@ class PipeTxClient(object):
         self.heartbeat_thread = None
         self._sender = None
         self._sender_conn = None
+        self._last_send_failure = None
         self._stop_event = threading.Event()
         self._closed = False
         self._connecting_conns = set()
+        self.send_max_frames = transport_frame_limit("CFQUANT_PIPE_SEND_MAX_FRAMES")
         self.send_max_bytes = int(os.environ.get("CFQUANT_PIPE_SEND_MAX_BYTES", 128 * 1024 * 1024))
         self.send_timeout = float(os.environ.get("CFQUANT_PIPE_SEND_TIMEOUT", "15"))
         # QMT bridge instances may attach a lightweight status provider.  The
@@ -8643,7 +8675,7 @@ class PipeTxClient(object):
                         conn.write_frame(dumps_pipe_message(envelope))
                     self._sender = OrderedSender(send, lambda error: self._drop_pair(
                         generation, reason="pipe sender failed: %s" % error, conns=(conn,)),
-                        max_bytes=self.send_max_bytes)
+                        max_items=self.send_max_frames, max_bytes=self.send_max_bytes)
                     self._sender_conn = conn
                 sender = self._sender
             sender.submit((key, payload, channel), size=sys.getsizeof(payload) + 1024)
@@ -8809,6 +8841,8 @@ class PipeTxClient(object):
             if generation is None or self.connection_generation == generation:
                 if self._sender is not None:
                     self._sender.close()
+                    if reason and not self._closed:
+                        self._last_send_failure = dict(self._sender.status(), reason=reason)
                 self._sender = None
                 self._sender_conn = None
                 for conn in (self.rx_conn, self.tx_conn):
@@ -8885,6 +8919,9 @@ class PipeTxClient(object):
     def send_status(self):
         sender = self._sender
         result = sender.status() if sender is not None else {"queued_frames": 0, "buffered_bytes": 0, "error": self.last_error}
+        result['max_frames'] = self.send_max_frames
+        result['max_bytes'] = self.send_max_bytes
+        result['last_failure'] = self._last_send_failure
         result['quotes'] = self._quote_sender.status() if self._quote_sender else {'error': self.quote_error}
         result['quote_demand'] = self.quote_demand_active()
         return result
@@ -8918,7 +8955,8 @@ class PipeTxClient(object):
                         # This connection's hello fixes source and channel.
                         # Forward the frozen event without a second JSON envelope.
                         lambda item, target=conn: target.write_frame(item[1]),
-                        lambda error, target=conn: self._drop_quote(str(error), target), max_bytes=self.send_max_bytes)
+                        lambda error, target=conn: self._drop_quote(str(error), target),
+                        max_items=self.send_max_frames, max_bytes=self.send_max_bytes)
                     self.quote_conn = conn
                 while not self._stop_event.wait(.2) and self.quote_conn is conn:
                     sender = self._quote_sender

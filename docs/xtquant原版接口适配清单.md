@@ -246,7 +246,7 @@
 - [大 QMT 缓存信用结构](https://dict.thinktrader.net/innerApi/data_structure.html)的 `m_dTotalDebit`、`m_dInstrumentValue` 分别映射为 `m_dTotalDebt`、`m_dMarketValue`。缓存 `m_dFinUsedQuota`、`m_dSloUsedQuota` 表示已用额度，官网同名字段定义为冻结额度，因此缓存值放入 `cfquant_qmt_fields`，不直接充当官网字段。
 - [大 QMT 交易函数](https://dict.thinktrader.net/innerApi/trading_function.html)的 `get_unclosed_compacts` 用于未了结负债；旧 `get_debt_contract` 缺少的息费字段不通过本金或利息猜算。`query_credit_account` 的柜台刷新及其回调尚未接入，当前资金明细来自终端缓存。
 - 约券申请、撤销、提前归还和展期统一使用上述结果校验。未提供对应扩展 callable 的终端会明确报未支持；整数受理编号不能证明成功，结果未知时需先核对柜台记录再决定是否重试。
-- 信用回归见 [信用兼容测试](../cfquant/tests/test_credit_compat.py)，覆盖四类共用桥、同步及异步对象、空结果、账号校验和模拟约券业务回报；不执行真实约券、撤销或还款。2026-09-10 在本机信用模拟终端重启后，五类 Web 查询及 SDK 同步、异步共十项调用通过；全部记录账号和字段标记校验通过，负债编号及息费映射核验通过。信用资金仍有十个官网字段因缓存缺失或语义不同而保持缺失；本次结果不保证其他券商的范围及权限。
+- 信用回归见 [信用兼容测试](../cfquant/tests/test_114_信用交易接口兼容.py)，覆盖四类共用桥、同步及异步对象、空结果、账号校验和模拟约券业务回报；不执行真实约券、撤销或还款。2026-09-10 在本机信用模拟终端重启后，五类 Web 查询及 SDK 同步、异步共十项调用通过；全部记录账号和字段标记校验通过，负债编号及息费映射核验通过。信用资金仍有十个官网字段因缓存缺失或语义不同而保持缺失；本次结果不保证其他券商的范围及权限。
 
 ## 使用边界与维护依据
 

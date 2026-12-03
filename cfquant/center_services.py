@@ -40,9 +40,17 @@ def configure_center_paths():
 
 def configure_center_transport():
     """Apply CLI environment changes after the package's eager SDK imports."""
-    from .config import configure
-    configure(host=os.environ.get('CFQUANT_SOCKET_HOST') or None,
-              port=os.environ.get('CFQUANT_SOCKET_PORT') or None,
+    from .config import configure, get_config
+    from .tcp_listener import load_settings, settings_path
+    listener = load_settings(default_port=get_config()['port'])
+    connect_host = listener['connect_host']
+    if not settings_path().exists() and not os.environ.get('CFQUANT_SOCKET_BIND_HOST'):
+        # Retain explicit CLI/SDK destinations until a listener is configured.
+        connect_host = os.environ.get('CFQUANT_SOCKET_HOST') or get_config()['host']
+        connect_host = {'0.0.0.0': '127.0.0.1', '::': '::1'}.get(connect_host, connect_host)
+    os.environ['CFQUANT_SOCKET_HOST'] = connect_host
+    os.environ['CFQUANT_SOCKET_PORT'] = str(listener['port'])
+    configure(host=connect_host, port=listener['port'],
               token=os.environ.get('CFQUANT_SOCKET_TOKEN') or None,
               pipe_name=os.environ.get('CFQUANT_PIPE_NAME') or None)
 

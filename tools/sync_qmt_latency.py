@@ -17,7 +17,7 @@ def updated_source(source):
     replacements = {}
     wanted = {
         'protocol.py': {'encode_response_result', 'pack_response', 'is_readonly_request', 'request_expired'},
-        'flow_control.py': {'OrderedSender'},
+        'flow_control.py': {'transport_frame_limit', 'OrderedSender'},
         'pipe_transport.py': {'PipeTxClient', 'connect_pipe'},
     }
     for filename, names in wanted.items():

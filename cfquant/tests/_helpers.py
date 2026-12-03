@@ -232,23 +232,153 @@ def configure_cfquant(config):
     )
 
 
-def default_account_id():
-    value = os.environ.get("CFQUANT_ACCOUNT_ID", "").strip()
-    if value:
-        return value
-    paths = [
-        PROJECT_ROOT / "runtime" / "config" / "cfquant_web_config.json",
-        PROJECT_ROOT / "cfquant_web_config.json",
-    ]
-    for config_path in paths:
+def _account_config_paths():
+    configured = str(os.environ.get("CFQUANT_WEB_CONFIG_FILE") or "").strip()
+    if configured:
+        return [Path(configured).expanduser()]
+    paths = []
+    runtime = str(os.environ.get("CFQUANT_RUNTIME_DIR") or "").strip()
+    state = str(os.environ.get("CFQUANT_HOME") or os.environ.get("CFQUANT_STATE_DIR") or "").strip()
+    if runtime:
+        paths.append(Path(runtime).expanduser() / "config" / "cfquant_web_config.json")
+    if state:
+        paths.append(Path(state).expanduser() / "runtime" / "config" / "cfquant_web_config.json")
+    for root in (PROJECT_ROOT, Path.cwd()):
+        paths.append(root / "runtime" / "config" / "cfquant_web_config.json")
+        paths.append(root / "cfquant_web_config.json")
+    return paths
+
+
+def _read_account_config(config_file=None):
+    paths = [Path(config_file).expanduser()] if config_file else _account_config_paths()
+    for path in paths:
         try:
-            data = json.loads(config_path.read_text(encoding="utf-8"))
-        except Exception:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+        except FileNotFoundError:
             continue
-        account_id = str(data.get("default_account_id") or data.get("data_provider_account_id") or "").strip()
-        if account_id:
-            return account_id
-    return ""
+        except (OSError, ValueError) as error:
+            raise ValueError("无法读取账号绑定配置：%s" % path) from error
+        if not isinstance(data, dict):
+            raise ValueError("账号绑定配置必须是 JSON 对象：%s" % path)
+        return data
+    return {}
+
+
+def normalize_account_type(value):
+    from cfquant.xtconstant import ACCOUNT_TYPE_DICT
+    from cfquant.xttrader import _account_type_name
+
+    if value is None or str(value).strip().upper() in ("", "AUTO"):
+        return ""
+    # 先转字符串，避免未知整数被 SDK 的兼容逻辑回退为 STOCK。
+    name = _account_type_name(str(value).strip())
+    if name not in ACCOUNT_TYPE_DICT.values():
+        raise ValueError("不支持的账号类型：%s" % value)
+    return name
+
+
+def _account_rows(data):
+    configs = data.get("account_configs") or data.get("account_pairs") or {}
+    entries = configs.items() if isinstance(configs, dict) else (("", row) for row in configs)
+    rows = []
+    for key, value in entries:
+        if not isinstance(value, dict):
+            continue
+        parts = str(value.get("account_key") or key).split(":", 2)
+        bridge, kind, account_id = parts if len(parts) == 3 else ("", "", "")
+        account_id = str(value.get("account_id") or account_id).strip()
+        if not account_id:
+            continue
+        rows.append({
+            "account_id": account_id,
+            "account_type": value.get("account_type") or kind,
+            "bridge_id": str(value.get("bridge_id") or bridge or "default").strip(),
+            "account_key": str(value.get("account_key") or key),
+            "enabled": value.get("enabled") is not False,
+            "mode": value.get("mode", ""),
+        })
+    return rows
+
+
+def resolve_account(account_id="", account_type="", bridge_id="", config_file=None):
+    """只读解析测试账号。显式账号 > 环境变量 > 默认账号；不连接 QMT。"""
+    account_id = str(account_id or "").strip() or os.environ.get("CFQUANT_ACCOUNT_ID", "").strip()
+    account_type = normalize_account_type(account_type)
+    bridge_id = str(bridge_id or "").strip()
+    data = _read_account_config(config_file)
+    rows = _account_rows(data)
+    default_key = ""
+    if not account_id:
+        # 指定账号时不使用 default 的类型或桥接，防止串到另一个账号。
+        default_key = str(data.get("default_account_key") or "").strip()
+        parts = default_key.split(":", 2)
+        if len(parts) == 3 and parts[2]:
+            account_id = parts[2]
+        else:
+            default_key = ""
+            account_id = str(data.get("default_account_id") or "").strip()
+        if not rows and account_id:
+            rows = [{
+                "account_id": account_id,
+                "account_type": parts[1] if default_key else data.get("default_account_type"),
+                "bridge_id": parts[0] if default_key else "default",
+                "account_key": default_key,
+                "enabled": True,
+                "mode": "",
+            }]
+    matches = [row for row in rows if not account_id or row["account_id"] == account_id]
+    if default_key:
+        matches = [row for row in matches if row["account_key"] == default_key]
+        if not matches:
+            raise ValueError("默认账号绑定不存在，请检查 default_account_key 或直接填写 ACCOUNT_ID")
+    if bridge_id:
+        matches = [row for row in matches if row["bridge_id"] == bridge_id]
+    for row in matches:
+        row["account_type"] = normalize_account_type(row["account_type"])
+    if account_type:
+        matches = [row for row in matches if row["account_type"] in ("", account_type)]
+    enabled = [row for row in matches if row["enabled"]]
+    if len(enabled) > 1:
+        raise ValueError("资金账号对应多个绑定，请填写 ACCOUNT_TYPE 或 BRIDGE_ID 明确测试目标")
+    if enabled:
+        row = dict(enabled[0])
+        row["account_type"] = row["account_type"] or account_type
+        if not row["account_type"]:
+            raise ValueError("账号绑定缺少类型，请修复绑定或填写 ACCOUNT_TYPE")
+        return row
+    if matches:
+        raise ValueError("目标资金账号已停用，请启用该绑定后再运行测试")
+    if account_id and any(row["account_id"] == account_id for row in rows):
+        raise ValueError("ACCOUNT_TYPE 或 BRIDGE_ID 与资金账号绑定不一致，请留空自动识别")
+    if account_id and account_type:
+        return {"account_id": account_id, "account_type": account_type,
+                "bridge_id": bridge_id or "default", "account_key": "", "enabled": True, "mode": ""}
+    if account_id:
+        raise ValueError("未找到资金账号绑定，无法识别类型；请配置 CFQUANT_WEB_CONFIG_FILE，或填写 ACCOUNT_TYPE 和 BRIDGE_ID")
+    raise ValueError("无法确定测试账号，请填写 ACCOUNT_ID 或在 Web 中设置默认账号")
+
+
+def resolve_account_config(config, account_id=None, config_file=None):
+    row = resolve_account(
+        config.account_id if account_id is None else account_id,
+        config.account_type, config.bridge_id, config_file,
+    )
+    for name in ("account_id", "account_type", "bridge_id"):
+        setattr(config, name, row[name])
+    return row
+
+
+def validate_order_account(account_type, order_type):
+    from cfquant import xtconstant
+
+    if (normalize_account_type(account_type) not in ("STOCK", "CREDIT")
+            and order_type in (xtconstant.STOCK_BUY, xtconstant.STOCK_SELL)):
+        raise ValueError("当前账号不是股票或信用类型，不能使用股票买卖参数；期货下单请在 32/33 号示例配置期货合约和 FUTURE_* 开平仓 ORDER_TYPE")
+
+
+def default_account_id():
+    """兼容旧调用；新示例应一次解析账号、类型和桥接。"""
+    return resolve_account()["account_id"]
 
 
 def close_default_client():

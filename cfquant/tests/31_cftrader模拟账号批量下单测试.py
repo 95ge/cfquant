@@ -17,6 +17,7 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
+from _helpers import resolve_account, normalize_account_type, validate_order_account
 from cfquant import configure, xtconstant, xtdata
 from cfquant.cftrader import CfQuantTrader
 from cfquant.xttrader import XtQuantTrader, XtQuantTraderCallback, close_trade_client
@@ -25,11 +26,11 @@ from cfquant.xttype import StockAccount, is_cancelable_order
 
 # ======================== 用户配置区 ========================
 # 会直接向模拟账号提交委托。运行前核对账号、标的、买卖方向、数量和价格。
-ACCOUNT_ID = "900010001595"
-ACCOUNT_TYPE = "CREDIT"
-BRIDGE_ID = "acct_4b2b38c167"
+ACCOUNT_ID = ""           # 优先使用此账号；留空读取环境变量或 Web 默认账号
+ACCOUNT_TYPE = ""         # 留空自动识别实际类型
+BRIDGE_ID = ""            # 留空从资金账号绑定自动识别
 TRANSPORT = "auto"
-CONFIRM_SIMULATION_ACCOUNT = "900010001595"
+CONFIRM_SIMULATION_ACCOUNT = ""  # 确认是模拟账号后，填写解析得到的资金账号
 
 STOCK_CODE = "600000.SH"
 SIDE = "buy"                         # buy=买入，sell=卖出
@@ -512,9 +513,9 @@ def run_case(mode_key, api, trader, account, callback, run_id, order_type, price
     case_result = {
         "mode": mode_key,
         "label": label_map.get(mode_key, mode_key),
-        "account_id": ACCOUNT_ID,
-        "account_type": ACCOUNT_TYPE,
-        "bridge_id": BRIDGE_ID,
+        "account_id": account.account_id,
+        "account_type": normalize_account_type(account.account_type),
+        "bridge_id": account.bridge_id,
         "stock_code": normalize_stock_code(STOCK_CODE),
         "side": SIDE,
         "price": price,
@@ -589,32 +590,31 @@ def write_reports(payload):
     return json_path, md_path
 
 
-def validate_config():
-    if str(CONFIRM_SIMULATION_ACCOUNT).strip() != str(ACCOUNT_ID).strip():
-        raise ValueError("CONFIRM_SIMULATION_ACCOUNT 必须等于 ACCOUNT_ID，避免误下单")
-    if str(ACCOUNT_ID).strip() != "900010001595":
-        raise ValueError("本脚本仅用于模拟账号 900010001595")
-    if str(ACCOUNT_TYPE).strip().upper() != "CREDIT":
-        raise ValueError("本机配置中 900010001595 是 CREDIT 信用账号")
+def validate_config(account_id=None):
+    row = resolve_account(ACCOUNT_ID if account_id is None else account_id, ACCOUNT_TYPE, BRIDGE_ID)
+    if str(CONFIRM_SIMULATION_ACCOUNT).strip() != row["account_id"]:
+        raise ValueError("CONFIRM_SIMULATION_ACCOUNT 必须等于实际解析的资金账号，避免误下单")
+    validate_order_account(row["account_type"], xtconstant.STOCK_BUY)
     if int(ORDER_COUNT) <= 0 or int(VOLUME) <= 0:
         raise ValueError("ORDER_COUNT 和 VOLUME 必须大于 0")
     if not RUN_MODES:
         raise ValueError("RUN_MODES 不能为空")
+    return row
 
 
-def main():
+def main(account_id=None):
     configure_stdout()
-    validate_config()
+    row = validate_config(account_id)
     stock_code = normalize_stock_code(STOCK_CODE)
-    configure(transport=TRANSPORT, bridge_id=BRIDGE_ID, timeout=REQUEST_TIMEOUT)
+    configure(transport=TRANSPORT, bridge_id=row["bridge_id"], timeout=REQUEST_TIMEOUT)
     price, price_info = calc_order_price(stock_code, SIDE)
-    order_type = order_type_for_side(SIDE, ACCOUNT_TYPE)
+    order_type = order_type_for_side(SIDE, row["account_type"])
     run_id = "%s_%s" % (ORDER_REMARK_PREFIX, datetime.now().strftime("%H%M%S"))
     payload = {
         "started_at": datetime.now().isoformat(timespec="milliseconds"),
-        "account_id": ACCOUNT_ID,
-        "account_type": ACCOUNT_TYPE,
-        "bridge_id": BRIDGE_ID,
+        "account_id": row["account_id"],
+        "account_type": row["account_type"],
+        "bridge_id": row["bridge_id"],
         "transport": TRANSPORT,
         "stock_code": stock_code,
         "side": SIDE,
@@ -627,7 +627,7 @@ def main():
         "results": [],
     }
     print_info("测试启动", config=payload)
-    account = StockAccount(ACCOUNT_ID, ACCOUNT_TYPE, BRIDGE_ID)
+    account = StockAccount(row["account_id"], row["account_type"], row["bridge_id"])
     callback = BenchmarkCallback()
     trader = XtQuantTrader(callback=callback, account=account)
     trader.set_timeout(REQUEST_TIMEOUT)

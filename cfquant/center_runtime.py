@@ -220,10 +220,10 @@ def worker_main(runtime, argv=None):
             if not request:
                 break
             reason = str(request.get('reason') or '')
-            if reason in ('management', 'project-update', 'project-rollback', 'project-update-upload', 'ensure-latest'):
+            if reason in ('management', 'tcp-listener', 'project-update', 'project-rollback', 'project-update-upload', 'ensure-latest'):
                 path = runtime_root() / 'status/center-services-restart.json'
                 write_runtime_json(path, dict(parent_pid=parent_pid, restart_center=True,
-                    preserve_qmt=reason == 'management',
+                    preserve_qmt=reason in ('management', 'tcp-listener'),
                     apply_qmt_start_policy=bool(request.get('apply_qmt_start_policy')),
                     CFQUANT_WEB_HOST=request.get('host') or r.WEB_BOUND_HOST,
                     CFQUANT_WEB_PORT=request.get('port') or r.WEB_BOUND_PORT,

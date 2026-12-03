@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from _helpers import (
     configure_cfquant,
     configure_stdout,
-    default_account_id,
+    resolve_account_config,
     print_json,
 )
 
@@ -17,10 +17,10 @@ from cfquant.xttype import StockAccount
 # ======================== 用户配置区 ========================
 # 直接修改下面的配置，然后运行本文件；不读取命令行参数。
 TRANSPORT = "auto"       # auto 自动发现；也可填写 ctypes、center 或 tcp
-BRIDGE_ID = "default"
+BRIDGE_ID = ""            # 留空从资金账号绑定自动识别
 REQUEST_TIMEOUT = 15.0    # 请求超时，单位秒
 ACCOUNT_ID = ""           # 留空读取 CFQUANT_ACCOUNT_ID 或 Web 默认账号
-ACCOUNT_TYPE = "STOCK"
+ACCOUNT_TYPE = ""         # 留空自动识别实际类型
 ORDER_ID = ""             # 留空显示全部，否则按委托号或系统编号筛选
 CANCELABLE_ONLY = False
 MAX_ROWS = 100            # 每类显示条数，0 不显示明细
@@ -151,7 +151,7 @@ def query_and_print(name, query, order_id_filter="", max_rows=100):
         return {"ok": False, "records": []}
 
 
-def main():
+def main(account_id=None):
     configure_stdout()
     config = SimpleNamespace(
         transport=TRANSPORT,
@@ -163,9 +163,14 @@ def main():
         cancelable_only=CANCELABLE_ONLY,
         max_rows=MAX_ROWS,
     )
-    config.account_id = str(config.account_id or "").strip() or default_account_id()
     if config.max_rows < 0:
         print_json({"case": "配置检查", "ok": False, "error": "MAX_ROWS 不能小于 0"})
+        return 2
+
+    try:
+        resolve_account_config(config, account_id)
+    except ValueError as error:
+        print_json({"case": "配置检查", "ok": False, "error": str(error)})
         return 2
 
     account_id = str(config.account_id or "").strip()
@@ -178,7 +183,7 @@ def main():
         return 2
 
     configure_cfquant(config)
-    account_type = str(config.account_type or "STOCK").strip().upper()
+    account_type = config.account_type
     account = StockAccount(account_id, account_type, config.bridge_id)
     trader = XtQuantTrader(account=account)
     print_json({

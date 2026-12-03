@@ -4,7 +4,7 @@ import os
 import sys
 import threading
 import time
-from .flow_control import OrderedSender
+from .flow_control import OrderedSender, transport_frame_limit
 from .diagnostic_context import versioned_message
 
 from .pipe_transport import (
@@ -78,6 +78,7 @@ class CfquantPipeHub(object):
         self.maintenance_thread = None
         self._senders = {}
         self._senders_lock = threading.RLock()
+        self.send_max_frames = transport_frame_limit("CFQUANT_PIPE_SEND_MAX_FRAMES")
         self.send_max_bytes = int(os.environ.get("CFQUANT_PIPE_SEND_MAX_BYTES", 128 * 1024 * 1024))
         self.send_timeout = float(os.environ.get("CFQUANT_PIPE_SEND_TIMEOUT", "15"))
         self._status_dirty = threading.Event()
@@ -642,7 +643,7 @@ class CfquantPipeHub(object):
                     self._drop_conn(conn)
                     conn.close()
                 sender = OrderedSender(lambda item: conn.write_frame(dumps_pipe_message(item)),
-                                       failed, max_bytes=self.send_max_bytes)
+                                       failed, max_items=self.send_max_frames, max_bytes=self.send_max_bytes)
                 sender._cfquant_delivery_context = sender_context
                 self._senders[conn] = sender
             else:

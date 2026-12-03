@@ -1,5 +1,5 @@
 """Verify quote request forms with mocked APIs on desktop and mobile."""
-from cfquant.tests.test_tutorial_reader import browser, frontend_url, open_app, page
+from cfquant.tests.test_133_教程阅读器与Python接口导航 import browser, frontend_url, open_app, page
 from playwright.sync_api import expect
 import json
 import re

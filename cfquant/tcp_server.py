@@ -7,6 +7,7 @@ import threading
 import time
 
 from .tcp_wire import HEADER, MAGIC, MAX_BODY, frame, lengths, metadata, encode
+from .flow_control import transport_frame_limit
 
 
 class _Peer:
@@ -15,8 +16,9 @@ class _Peer:
         self.channels = set()
         self.source = None
         self.quote_source = None
-        self.queue = asyncio.Queue(maxsize=4096)
+        self.queue = asyncio.Queue(maxsize=server.max_frames)
         self.bytes = 0
+        self.sending = False
         self.closed = False
         self.sender = None
         self.last_seen = time.monotonic()
@@ -24,8 +26,12 @@ class _Peer:
     def offer(self, data):
         if self.closed:
             return False
-        if self.bytes + len(data) > self.server.max_bytes or self.queue.full():
-            self.close('subscriber send backlog exceeded budget')
+        count = self.queue.qsize() + self.sending
+        if self.bytes + len(data) > self.server.max_bytes or count >= self.server.max_frames:
+            self.close('subscriber send backlog exceeded budget '
+                       '(buffered_frames=%s max_frames=%s buffered_bytes=%s max_bytes=%s next_bytes=%s)'
+                       % (count, self.server.max_frames, self.bytes,
+                          self.server.max_bytes, len(data)))
             return False
         self.bytes += len(data)
         self.queue.put_nowait((data, time.monotonic()))
@@ -36,12 +42,14 @@ class _Peer:
         try:
             while not self.closed:
                 data, entered = await self.queue.get()
+                self.sending = True
                 remaining = self.server.max_age - (time.monotonic() - entered)
                 if remaining <= 0:
                     raise TimeoutError('subscriber send backlog expired')
                 self.writer.write(data)
                 await asyncio.wait_for(self.writer.drain(), remaining)
                 self.bytes -= len(data)
+                self.sending = False
                 sent += 1
                 if sent % 32 == 0:
                     await asyncio.sleep(0)
@@ -68,11 +76,12 @@ class TcpServer:
     a slow receiver cannot block another topic or grow the loop's callback list.
     """
     def __init__(self, host, port, token, on_message=None, on_demand=None,
-                 max_bytes=128 * 1024 * 1024, max_age=10, on_source_lost=None):
+                 max_bytes=128 * 1024 * 1024, max_age=10, on_source_lost=None, max_frames=None):
         self.host, self.port, self.token = host, int(port), str(token)
         self.on_message, self.on_demand = on_message, on_demand
         self.on_source_lost = on_source_lost
         self.max_bytes, self.max_age = int(max_bytes), float(max_age)
+        self.max_frames = transport_frame_limit('CFQUANT_SOCKET_MAX_FRAMES', max_frames)
         self.channels = collections.defaultdict(set)
         self.peers = set()
         self.values = {}
@@ -318,6 +327,8 @@ class TcpServer:
     def status(self):
         with self._lock:
             return dict(connected=self.running, clients=len(self.peers), channels=dict(self._counts),
+                        bind_host=self.host, port=self.port,
+                        max_frames=self.max_frames, max_bytes=self.max_bytes, max_age=self.max_age,
                         ingress_bytes=self._ingress_bytes, failures=self.failures, error=self.last_error)
 
     def close(self):

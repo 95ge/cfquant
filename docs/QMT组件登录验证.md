@@ -101,7 +101,7 @@ python tools/qmt_component_login.py --binding 华泰模拟测试 --prompt
 策略分支测试：
 
 ```powershell
-python -m pytest cfquant/tests/test_qmt_component_login.py cfquant/tests/test_qmt_login_compatibility.py -q
+python -m pytest cfquant/tests/test_047_QMT组件登录与账号校验.py cfquant/tests/test_048_QMT登录组件版本兼容.py -q
 ```
 
 测试涵盖覆盖已有密码、填入空密码框、账号相同仍覆盖、密码被拒绝后停止、已登录不重复提交，以及超时、网络问题、验证码、组件启动和登录进行中的状态处理。

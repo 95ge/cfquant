@@ -21,7 +21,7 @@ from .qmt_component_login import QtLoginBackend, QmtNotReady
 from .qmt_native_worker import IsolatedStrategyBackend, QmtAutomationError, StrategyWorkerHost
 from .qmt_dependencies import QmtDependencyError, import_login_module
 from .qmt_strategy_deploy import (
-    _role_stock, _strategy_slot_name, account_qmt_roots,
+    _role_stock, _job_strategy_name, _strategy_runtime_key, account_qmt_roots,
     _write_json, _digest, PipeStrategyController, normalize_strategy_mode, normalize_strategy_settings, qmt_root,
 )
 
@@ -62,7 +62,7 @@ class RecoveryJournal:
 def confirm_recovery_bridge(job, pid):
     controller = PipeStrategyController()
     desired = dict(enabled=True, mode=job["mode"], generation=job["generation"],
-                   runtime_key=_digest([os.path.normcase(job["root"]), job["account_id"]])[:24])
+                   runtime_key=_strategy_runtime_key(job))
     try:
         for role in job["roles"]:
             reply = controller(role["identity"], desired)
@@ -126,6 +126,7 @@ def expected_models(job, accounts):
     if (not row or not row.get("enabled", True) or not job.get("enabled")
             or not settings["enabled"] or not settings["autorun"]
             or str(row.get("account_id")) != job.get("account_id")
+            or str(row.get("account_type") or "STOCK") != job.get("account_type", "STOCK")
             or normalize_strategy_mode(row.get("mode")) != job.get("mode")
             or os.path.normcase(str(qmt_root(job["root"]))) not in account_qmt_roots(row)
             or settings != job.get("settings")
@@ -133,7 +134,7 @@ def expected_models(job, accounts):
         return []
     expected = []
     for role in job.get("roles", []):
-        name = _strategy_slot_name(job["account_id"], job["mode"], role["role"])
+        name = _job_strategy_name(job, role["role"])
         if (role.get("name") != name or not role.get("model_prepared")
                 or role.get("reimport_required") or not role.get("model_id")
                 or not role.get("resolved_account_key")):

@@ -4,7 +4,9 @@ from types import SimpleNamespace
 from _helpers import (
     configure_cfquant,
     configure_stdout,
-    default_account_id,
+    resolve_account,
+    resolve_account_config,
+    validate_order_account,
     emit_call,
     emit_skip,
     print_json,
@@ -19,10 +21,10 @@ from cfquant.xttype import StockAccount
 # ======================== 用户配置区 ========================
 # 直接修改下面的配置，然后运行本文件；不读取命令行参数。
 TRANSPORT = "auto"       # auto 自动发现；也可填写 ctypes、center 或 tcp
-BRIDGE_ID = "default"
+BRIDGE_ID = ""            # 留空从资金账号绑定自动识别
 REQUEST_TIMEOUT = 15.0    # 请求超时，单位秒
 ACCOUNT_ID = ""           # 留空读取 CFQUANT_ACCOUNT_ID 或 Web 默认账号
-ACCOUNT_TYPE = "STOCK"    # STOCK 或 CREDIT
+ACCOUNT_TYPE = ""         # 留空自动识别 STOCK、CREDIT、FUTURE 等实际类型
 CANCELABLE_ONLY = False
 STOCK_CODE = ""           # 留空从当前持仓取一个证券
 ORDER_ID = ""             # 留空从当前委托取一个编号
@@ -32,7 +34,7 @@ INCLUDE_ASYNC = False
 SUBMIT_ORDER = False
 ORDER_CONFIRM_TEXT = ""   # 必须等于输出中的 required_confirm_text
 ORDER_ACCOUNT_ID = ""     # 留空使用 ACCOUNT_ID
-ORDER_ACCOUNT_TYPE = ""   # 留空使用 ACCOUNT_TYPE
+ORDER_ACCOUNT_TYPE = ""   # 留空从下单账号自身的绑定自动识别
 ORDER_SIDE = "buy"        # buy=买入，sell=卖出
 ORDER_STOCK_CODE = ""
 ORDER_VOLUME = 0
@@ -83,7 +85,7 @@ def order_id_from_result(result):
     return ""
 
 
-def main():
+def main(account_id=None):
     configure_stdout()
     config = SimpleNamespace(
         transport=TRANSPORT,
@@ -108,7 +110,11 @@ def main():
         strategy_name=STRATEGY_NAME,
         order_remark=ORDER_REMARK,
     )
-    config.account_id = str(config.account_id or "").strip() or default_account_id()
+    try:
+        resolve_account_config(config, account_id)
+    except ValueError as error:
+        print_json({"case": "配置检查", "ok": False, "error": str(error)})
+        return 2
     configure_cfquant(config)
 
     account_id = str(config.account_id or "").strip()
@@ -119,11 +125,21 @@ def main():
         })
         return 2
 
-    account_type = str(config.account_type or "STOCK").strip().upper()
+    account_type = config.account_type
     account = StockAccount(account_id, account_type, config.bridge_id)
     order_account_id = str(config.order_account_id or account_id).strip()
-    order_account_type = str(config.order_account_type or account_type).strip().upper()
-    order_account = StockAccount(order_account_id, order_account_type, config.bridge_id)
+    try:
+        if order_account_id == account_id and not config.order_account_type:
+            order_row = {"account_id": account_id, "account_type": account_type, "bridge_id": config.bridge_id}
+        else:
+            order_row = resolve_account(order_account_id, config.order_account_type)
+        if config.submit_order:
+            validate_order_account(order_row["account_type"], STOCK_BUY)
+    except ValueError as error:
+        print_json({"case": "下单账号检查", "ok": False, "error": str(error)})
+        return 2
+    order_account_type = order_row["account_type"]
+    order_account = StockAccount(order_account_id, order_account_type, order_row["bridge_id"])
     order_stock_code = str(config.order_stock_code or "").strip().upper()
     order_side = str(config.order_side or "buy").strip().lower()
     if order_side not in ("buy", "sell"):

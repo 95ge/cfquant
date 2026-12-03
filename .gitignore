@@ -120,3 +120,6 @@ temp/
 runtime/logs/
 runtime/audit/
 runtime/release-*-tests/
+runtime/reorganize_tests.py
+runtime/test_reorganization_backup.zip
+runtime/test_reorganization_manifest.json

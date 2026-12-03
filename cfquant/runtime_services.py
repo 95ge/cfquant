@@ -639,7 +639,7 @@ MANAGEMENT_API_PATHS = frozenset({
     "/api/setup/initialize", "/api/account-config", "/api/account-config/delete", "/api/account-config/qmt-password",
     "/api/bindings/status", "/api/project-updates/status", "/api/project-updates/official",
     "/api/project-updates/github", "/api/project-updates/rollback", "/api/project-updates/ensure-latest",
-    "/api/version", "/api/config", "/api/remote-management", "/api/qmt/strategies/recover",
+    "/api/version", "/api/config", "/api/remote-management", "/api/qmt/strategies/recover", "/api/tcp-listener",
 })
 WEB_RESTART_LOCK = threading.RLock()
 WEB_RELOAD_WAIT_HOST_ENV = "CFQUANT_WEB_RELOAD_WAIT_HOST"
@@ -969,17 +969,17 @@ TEST_SOURCE_META = {
         "集中处理测试脚本的命令行参数、连接配置和输出格式。",
         "",
     ),
-    "test_python_api_reference.py": (
+    "test_134_Python接口文档完整性.py": (
         "Python 接口参考文档测试",
         "自动化测试",
         "验证网页端 Python 接口参考数据可以被正确加载和解析。",
-        'python -X utf8 -m pytest "cfquant/tests/test_python_api_reference.py" -q',
+        'python -X utf8 -m pytest "cfquant/tests/test_134_Python接口文档完整性.py" -q',
     ),
-    "test_tutorial_reader.py": (
+    "test_133_教程阅读器与Python接口导航.py": (
         "教程阅读器测试",
         "自动化测试",
         "验证教程阅读器页面结构、导航和内容读取行为。",
-        'python -X utf8 -m pytest "cfquant/tests/test_tutorial_reader.py" -q',
+        'python -X utf8 -m pytest "cfquant/tests/test_133_教程阅读器与Python接口导航.py" -q',
     ),
     "34_全推内部延迟测试.py": (
         "全推内部延迟测试",
@@ -1131,7 +1131,7 @@ def _test_source_roots():
 
 
 def _test_source_sort_key(name):
-    match = re.match(r"^(\d+)_", name)
+    match = re.match(r"^(?:test_)?(\d+)_", name)
     if match:
         return (0, int(match.group(1)), name)
     if name.lower() == "readme.md":
@@ -1188,7 +1188,7 @@ def _test_source_meta(name):
     if name in TEST_SOURCE_META:
         return TEST_SOURCE_META[name]
     stem, _ext = os.path.splitext(name)
-    title = re.sub(r"^\d+_", "", stem).replace("_", " ")
+    title = re.sub(r"^(?:test_)?\d+_", "", stem).replace("_", " ")
     if name.startswith("test_"):
         category = "自动化测试"
         command = 'python -X utf8 -m pytest "cfquant/tests/%s" -q' % name
@@ -1846,6 +1846,28 @@ def account_config_is_enabled(config):
     return parse_config_bool(config.get("enabled"), True)
 
 
+def qmt_terminal_binding(configs, directory):
+    """Select the saved login owner for a physical terminal, including path aliases."""
+    if not directory:
+        return None
+    root = os.path.normcase(str(qmt_root(directory)))
+    matches = []
+    for row in configs.values():
+        if not isinstance(row, dict) or not account_config_is_enabled(row):
+            continue
+        for target in _qmt_auto_login_targets(row):
+            path = target.get("qmt_dir") or target.get("python_dir")
+            if path and os.path.normcase(str(qmt_root(path))) == root:
+                matches.append(target)
+    owners = {row.get("qmt_terminal_owner_key") for row in matches if row.get("qmt_terminal_owner_key")}
+    preferred = [row for row in matches if row.get("account_key") in owners]
+    # Legacy configurations did not record an owner. Preserve their effective
+    # auto-start policy when a disabled-login row precedes an enabled one.
+    automatic = [row for row in matches if normalize_qmt_auto_login_settings(row.get("qmt_auto_login"))["enabled"]]
+    return min(preferred or automatic or matches, key=lambda row: (float(row.get("updated_at") or 0),
+               str(row.get("account_key") or ""))) if matches else None
+
+
 def _qmt_vm_roots(row):
     roots = account_qmt_roots(row)
     if row.get("qmt_dir"):
@@ -1868,6 +1890,7 @@ def _validate_qmt_vm_conflicts(row, configs):
         if key == row.get("account_key") or not account_config_is_enabled(other):
             continue
         if (other.get("account_id") == row.get("account_id")
+                and normalize_account_type(other.get("account_type") or "STOCK") == normalize_account_type(row.get("account_type") or "STOCK")
                 and (other.get("mode") != row.get("mode") or (row.get("qmt_strategy") or {}).get("enabled"))):
             continue  # save_account_config disables this replaced binding.
         if roots.intersection(_qmt_vm_roots(other)) and _qmt_vm_effective_settings(row) != _qmt_vm_effective_settings(other):
@@ -2949,15 +2972,21 @@ class WebRuntimeConfig(object):
         with self._lock:
             bridge_id = self._account_bridge_id_locked(account_id, account_type, body.get("bridge_id"), qmt_dir)
             existing = self._data.get("account_configs", {}).get(account_key_for(account_id, account_type, bridge_id)) or {}
+            terminal = qmt_terminal_binding(self._data.get("account_configs", {}), qmt_dir)
+            if not existing and terminal:
+                request = terminal.get("qmt_auto_login")
             settings = normalize_qmt_auto_login_settings(request, existing=existing.get("qmt_auto_login"))
-            vm_settings = normalize_qmt_vm_settings(body.get("qmt_vm"), existing=existing.get("qmt_vm"), strict=True)
+            vm_settings = normalize_qmt_vm_settings(body.get("qmt_vm"), existing=(existing or terminal or {}).get("qmt_vm"), strict=True)
             candidate = dict(existing, **body)
-            candidate.update(qmt_vm=vm_settings, qmt_dir=qmt_dir, account_id=account_id,
+            candidate.update(qmt_vm=vm_settings, qmt_dir=qmt_dir, account_id=account_id, account_type=account_type,
                              mode=body.get("mode") or existing.get("mode") or DEFAULT_BINDING_MODE,
                              account_key=account_key_for(account_id, account_type, bridge_id))
             _validate_qmt_vm_conflicts(candidate, self._data.get("account_configs", {}))
             password = request.get("password") if isinstance(request, dict) else None
-            validate_qmt_auto_login_credentials(self.path, qmt_dir, settings, password)
+            credential_dir = qmt_dir
+            if not existing and terminal:
+                credential_dir = (terminal.get("_qmt_binding_source_row") or terminal).get("qmt_dir") or qmt_dir
+            validate_qmt_auto_login_credentials(self.path, credential_dir, settings, password)
 
     def save_account_config(
         self,
@@ -2993,6 +3022,13 @@ class WebRuntimeConfig(object):
             bridge_id = self._account_bridge_id_locked(account_id, account_type, bridge_id, qmt_dir)
             account_key = account_key_for(account_id, account_type, bridge_id)
             existing = configs.get(account_key)
+            terminal = qmt_terminal_binding(configs, qmt_dir)
+            if not existing and terminal:
+                # A new trading account joins the existing terminal login. Never
+                # overwrite its directory-scoped credential with form defaults.
+                qmt_auto_login = dict(terminal.get("qmt_auto_login") or {})
+                if qmt_vm is None:
+                    qmt_vm = terminal.get("qmt_vm")
             webhook_settings = normalize_webhook(notification_webhook, (existing or {}).get("notification_webhook"))
             proxy_settings = normalize_qmt_proxy_settings(
                 qmt_proxy, existing=(existing or {}).get("qmt_proxy"), strict=True,
@@ -3070,7 +3106,8 @@ class WebRuntimeConfig(object):
                                      % "/".join(missing_markets))
                 requested_channels = {route["bridge_id"] for route in market_routes.values() if route.get("enabled", True)}
                 for other in configs.values():
-                    if not isinstance(other, dict) or other.get("account_id") == account_id:
+                    if not isinstance(other, dict) or (other.get("account_id") == account_id
+                            and normalize_account_type(other.get("account_type") or "STOCK") == account_type):
                         continue
                     occupied = {other.get("bridge_id")}
                     occupied.update(route.get("bridge_id") for route in (other.get("market_bridges") or {}).values())
@@ -3085,11 +3122,14 @@ class WebRuntimeConfig(object):
             elif proxy_clear_password:
                 QmtProxyCredentialStore(self.path).clear(account_key)
                 proxy_settings["password_saved"] = False
-            _validate_qmt_vm_conflicts(dict(account_key=account_key, account_id=account_id,
+            _validate_qmt_vm_conflicts(dict(account_key=account_key, account_id=account_id, account_type=account_type,
                 enabled=enabled, qmt_dir=qmt_dir, qmt_trade_dir=qmt_trade_dir, mode=mode,
                 qmt_strategy=strategy_settings, market_routing_enabled=market_routing_enabled,
                 market_bridges=market_routes, qmt_vm=vm_settings), configs)
-            password_saved = validate_qmt_auto_login_credentials(self.path, qmt_dir, auto_login_settings, supplied_password)
+            credential_dir = qmt_dir
+            if not existing and terminal:
+                credential_dir = (terminal.get("_qmt_binding_source_row") or terminal).get("qmt_dir") or qmt_dir
+            password_saved = validate_qmt_auto_login_credentials(self.path, credential_dir, auto_login_settings, supplied_password)
             if supplied_password and auto_login_settings["auto_fill_credentials"]:
                 from cfquant.qmt_credentials import QmtCredentialStore
                 QmtCredentialStore(self.path).save(qmt_dir, auto_login_settings["login_account"], supplied_password)
@@ -3146,6 +3186,7 @@ class WebRuntimeConfig(object):
                 "market_bridges": market_routes if market_routing_enabled else {},
                 "qmt_strategy": strategy_settings,
                 "qmt_auto_login": auto_login_settings,
+                "qmt_terminal_owner_key": (terminal or {}).get("account_key") or account_key,
                 "qmt_runtime": runtime_settings,
                 "qmt_proxy": proxy_settings,
                 "notification_webhook": webhook_settings,
@@ -3157,6 +3198,7 @@ class WebRuntimeConfig(object):
                 for other_key, other in configs.items():
                     if (other_key != account_key and isinstance(other, dict)
                             and other.get("account_id") == account_id
+                            and normalize_account_type(other.get("account_type") or "STOCK") == account_type
                             and (other.get("mode") != mode or strategy_settings["enabled"])
                             and target_roots.intersection(account_qmt_roots(other))):
                         other["enabled"] = False
@@ -3175,6 +3217,16 @@ class WebRuntimeConfig(object):
                 self._data["data_provider_account_key"] = ""
                 self._data["data_provider_account_id"] = ""
             configs[account_key] = row
+            if qmt_dir:
+                root = os.path.normcase(str(qmt_root(qmt_dir)))
+                for item in configs.values():
+                    directory = item.get("qmt_dir")
+                    if directory and os.path.normcase(str(qmt_root(directory))) == root:
+                        item["qmt_auto_login"] = dict(auto_login_settings)
+                        item["qmt_terminal_owner_key"] = row["qmt_terminal_owner_key"]
+                        pair = self._data.setdefault("account_pairs", {}).get(item.get("account_key"))
+                        if isinstance(pair, dict):
+                            pair["qmt_auto_login"] = dict(auto_login_settings)
             self._data.setdefault("account_pairs", {})[account_key] = {
                 "account_key": account_key,
                 "account_id": account_id,
@@ -4013,6 +4065,7 @@ class WebRuntimeConfig(object):
                 "mode": normalize_transport_mode(item.get("mode") or "ctypes"),
                 "qmt_strategy": normalize_strategy_settings(item.get("qmt_strategy")),
                 "qmt_auto_login": normalize_qmt_auto_login_settings(item.get("qmt_auto_login")),
+                "qmt_terminal_owner_key": str(item.get("qmt_terminal_owner_key") or ""),
                 "qmt_vm": normalize_qmt_vm_settings(item.get("qmt_vm")),
                 "qmt_proxy": normalize_qmt_proxy_settings(item.get("qmt_proxy")),
                 "qmt_runtime": normalize_qmt_runtime_settings(item.get("qmt_runtime")),
@@ -5741,7 +5794,9 @@ class PipeHubManager(object):
                 if status_pid:
                     status_details = process_details_by_pid([status_pid])
                     status_command = (status_details.get(status_pid) or {}).get("command_line") or ""
-                    if self._command_matches(status_command):
+                    owned_parent = (status_pid == int(os.environ.get("CFQUANT_CENTER_PARENT_PID") or 0)
+                                    and status_pid == os.getppid())
+                    if status_command and (owned_parent or self._command_matches(status_command)):
                         process_pid = status_pid
                         running = True
             if not running:
@@ -11336,6 +11391,36 @@ def serialized_account_configuration(function):
     return serialized
 
 
+def qmt_binding_transaction(function):
+    """Keep the process watchdog out of the entire stop/deploy/start operation."""
+    @wraps(function)
+    def save(body):
+        with QMT_AUTO_LOGIN_LOCK:
+            body = body or {}
+            restart_targets = []
+            if parse_config_bool(body.get("auto_close_qmt"), False) and parse_config_bool(body.get("enabled"), True):
+                restart_targets = [{"qmt_dir": item["qmt_dir"]}
+                                   for item in qmt_process_snapshots_for_request(body=body)
+                                   if item.get("running")]
+            try:
+                result = function(body)
+            except Exception:
+                # Validation may have failed before stopping, in which case
+                # start() observes the live process and does nothing.
+                if restart_targets:
+                    try:
+                        start_qmt_processes_for_request({"targets": restart_targets})
+                    except Exception as error:
+                        safe_print("绑定保存失败后的 QMT 恢复失败: %s" % error)
+                raise
+            if restart_targets:
+                result["qmt_restart"] = start_qmt_processes_for_request({"targets": restart_targets})
+                if result.get("account"):
+                    result["qmt_auto_login"] = _qmt_auto_login_binding_status(result["account"])
+            return result
+    return save
+
+
 def _write_qmt_bridge_identity_for_dir(row, qmt_dir_override=None, qmt_role="normal"):
     row = row or {}
     bridge_id = normalize_bridge_id(row.get("bridge_id") or DEFAULT_BRIDGE_ID)
@@ -11854,9 +11939,32 @@ def _qmt_auto_login_targets(row):
 
 
 def _qmt_auto_login_configured_targets(configs):
+    seen = set()
     for row in configs.values():
-        if isinstance(row, dict):
-            yield from _qmt_auto_login_targets(row)
+        if isinstance(row, dict) and account_config_is_enabled(row):
+            for target in _qmt_auto_login_targets(row):
+                directory = target.get("qmt_dir") or target.get("python_dir")
+                if not directory:
+                    continue
+                key = _qmt_component_job_key(directory)
+                if key not in seen:
+                    seen.add(key)
+                    yield qmt_terminal_binding(configs, directory) or target
+
+
+def _qmt_terminal_login_target(row):
+    if not row.get("account_key"):
+        return row
+    configs = WEB_CONFIG.account_configs() if WEB_CONFIG is not None else {}
+    return qmt_terminal_binding(configs, row.get("qmt_dir") or row.get("python_dir")) or row
+
+
+def _qmt_terminal_trading_accounts(directory):
+    root = os.path.normcase(str(qmt_root(directory)))
+    configs = WEB_CONFIG.account_configs() if WEB_CONFIG is not None else {}
+    identities = {(str(row.get("account_id") or ""), normalize_account_type(row.get("account_type") or "STOCK"))
+                  for row in configs.values() if account_config_is_enabled(row) and root in _qmt_vm_roots(row)}
+    return [dict(account_id=account, account_type=kind) for account, kind in sorted(identities) if account]
 
 
 def _qmt_auto_login_aggregate(targets):
@@ -11886,12 +11994,12 @@ def _qmt_auto_login_aggregate(targets):
 
 
 def _qmt_auto_login_binding_status(row):
-    targets = _qmt_auto_login_targets(row)
+    targets = [_qmt_terminal_login_target(target) for target in _qmt_auto_login_targets(row)]
     if len(targets) == 1:
         return _qmt_auto_login_saved_session(targets[0])
     return _qmt_auto_login_aggregate([
-        dict(_qmt_auto_login_saved_session(target), qmt_role=target["qmt_role"], qmt_dir=target["qmt_dir"])
-        for target in targets])
+        dict(_qmt_auto_login_saved_session(target), qmt_role=original.get("qmt_role", "normal"), qmt_dir=target["qmt_dir"])
+        for original, target in zip(_qmt_auto_login_targets(row), targets)])
 
 
 def _qmt_auto_login_read_state_locked():
@@ -12118,6 +12226,12 @@ def qmt_process_snapshot(qmt_dir):
     })
     result["pids"] = [int(row.get("pid") or 0) for row in result["processes"] if row.get("pid")]
     result["running"] = bool(result["processes"])
+    configs = WEB_CONFIG.account_configs() if WEB_CONFIG is not None else {}
+    root = os.path.normcase(str(qmt_root(configured)))
+    result["affected_accounts"] = [
+        {key: row.get(key, "") for key in ("account_key", "account_id", "account_type", "display_name")}
+        for row in configs.values() if account_config_is_enabled(row) and root in _qmt_vm_roots(row)
+    ]
     return result
 
 
@@ -12166,7 +12280,7 @@ def qmt_process_snapshots_for_request(body=None, row=None):
         configured = normalize_optional_path(value)
         if not configured:
             continue
-        key = os.path.normcase(configured)
+        key = os.path.normcase(str(qmt_root(configured)))
         if key in seen:
             continue
         seen.add(key)
@@ -12303,12 +12417,16 @@ def start_qmt_processes_for_request(body):
         targets = [{"qmt_dir": targets}]
     if isinstance(targets, dict):
         targets = [targets]
-    results = []
+    results, seen = [], set()
     for target in targets:
         qmt_dir = (target.get("qmt_dir") or target.get("path")) if isinstance(target, dict) else target
         configured = normalize_optional_path(qmt_dir)
         if not configured:
             continue
+        key = _qmt_component_job_key(configured)
+        if key in seen:
+            continue
+        seen.add(key)
         paths = _qmt_auto_login_paths(configured)
         before = qmt_process_snapshot(configured)
         launch = {"started": False, "reason": "target QMT is already running"}
@@ -12329,6 +12447,7 @@ def start_qmt_processes_for_request(body):
                 if launch.get("error"):
                     raise RuntimeError(launch["error"])
             else:
+                QMT_STRATEGIES.prepare_for_start(paths["bin_dir"])
                 launch = _qmt_auto_login_start_xtitclient(paths, use_link=False)
             time.sleep(0.5)
         after = qmt_process_snapshot(configured)
@@ -12871,7 +12990,12 @@ def _qmt_component_login_worker(row, paths, pid, config_path):
         if before_poll is not None:
             kwargs["before_poll"] = before_poll
         try:
-            parameters = inspect.signature(login_running_qmt).parameters.values()
+            parameters = list(inspect.signature(login_running_qmt).parameters.values())
+            if any(parameter.name == "trading_accounts" or parameter.kind == inspect.Parameter.VAR_KEYWORD
+                   for parameter in parameters):
+                accounts = _qmt_terminal_trading_accounts(paths["bin_dir"])
+                if len(accounts) > 1:
+                    kwargs["trading_accounts"] = accounts
             supports_challenge = any(
                 parameter.name == "on_challenge" or parameter.kind == inspect.Parameter.VAR_KEYWORD
                 for parameter in parameters
@@ -13035,13 +13159,15 @@ def _qmt_auto_login_first_pid(processes, launch=None):
 
 
 def qmt_auto_login_apply_for_account(row, request=None, restart=False, reason="save", strategy_deploy=None):
-    targets = _qmt_auto_login_targets(row)
+    targets = [_qmt_terminal_login_target(target) for target in _qmt_auto_login_targets(row)]
+    def apply(target):
+        settings = request if target.get("account_key") == row.get("account_key") else target.get("qmt_auto_login")
+        return _qmt_auto_login_apply_for_target(target, settings, restart, reason, strategy_deploy)
     if len(targets) > 1:
         return _qmt_auto_login_aggregate([
-            dict(_qmt_auto_login_apply_for_target(target, request, restart, reason, strategy_deploy),
-                 qmt_role=target["qmt_role"])
-            for target in targets])
-    return _qmt_auto_login_apply_for_target(targets[0], request, restart, reason, strategy_deploy)
+            dict(apply(target), qmt_role=original.get("qmt_role", "normal"))
+            for original, target in zip(_qmt_auto_login_targets(row), targets)])
+    return apply(targets[0])
 
 
 def _qmt_auto_login_apply_for_target(row, request=None, restart=False, reason="save", strategy_deploy=None):
@@ -14050,7 +14176,8 @@ def tcp_status():
     state = pipe_hub_info()
     center = state.get('center') or (state.get('status') or {}).get('center') or {}
     now = time.time()
-    return dict(host=TCP_HOST, port=TCP_PORT, transport='tcp',
+    tcp = center.get('tcp') or {}
+    return dict(host=TCP_HOST, port=tcp.get('port') or TCP_PORT, bind_host=tcp.get('bind_host'), transport='tcp',
                 running=bool(center.get('connected')), managed=True, can_start=False, can_stop=False,
                 managed_pids=[], processes=[], entry='',
                 purpose='A 内置 TCP 请求与频道分发', stop_policy='随 A 启停，网页重启不影响 A',
@@ -14059,6 +14186,36 @@ def tcp_status():
                 application_queues=CENTER_SERVICES.rpc.status() if CENTER_SERVICES else {},
                 tcp=center.get('tcp') or {}, checked_at=now,
                 checked_at_text=time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now)))
+
+
+def tcp_listener_info():
+    from cfquant.tcp_listener import load_settings
+    configured = load_settings(default_port=TCP_PORT)
+    status = tcp_status()
+    current = dict(bind_host=status.get('bind_host'), port=status['port'],
+                   connect_host=TCP_HOST, running=status['running'])
+    return dict(configured=configured, current=current,
+                requires_restart=not current['running'] or any(
+                    current.get(key) != configured[key] for key in ('bind_host', 'port')))
+
+
+def save_tcp_listener(body):
+    from cfquant.tcp_listener import save_settings
+    global WEB_RESTART_REQUEST
+    if not os.environ.get('CFQUANT_CENTER_PARENT_PID'):
+        raise RuntimeError('请通过中心 A 启动服务后配置 TCP 监听')
+    with WEB_RESTART_LOCK:
+        if WEB_RESTART_REQUEST is not None:
+            raise RuntimeError('中心正在重启，请稍后重试')
+        # Build the handoff before saving, so an unavailable restart cannot
+        # silently leave a partially applied configuration.
+        reload_info = web_reload_info(reason='tcp-listener')
+        reload_info.update(host=WEB_BOUND_HOST or reload_info['host'],
+                           port=WEB_BOUND_PORT or reload_info['port'], next_url='')
+        settings = save_settings(body, current_port=tcp_status()['port'])
+        reload_info['expected_tcp_listener'] = {key: settings[key] for key in ('bind_host', 'port')}
+        WEB_RESTART_REQUEST = dict(reload_info)
+        return dict(configured=settings, reload=reload_info)
 
 
 def refresh_global_tx_client():
@@ -16217,6 +16374,7 @@ def ensure_account_runtime(mode):
 
 
 @serialized_account_configuration
+@qmt_binding_transaction
 def save_account_runtime_config(body):
     body = body or {}
     WEB_CONFIG.validate_account_auto_login(body)
@@ -16466,6 +16624,7 @@ def delete_account_runtime_config(body):
 
 
 @serialized_account_configuration
+@qmt_binding_transaction
 def initialize_web_setup(body):
     body = body or {}
     WEB_CONFIG.validate_account_auto_login(body)
@@ -17078,9 +17237,19 @@ def public_service_health():
     versions = management_version_state()
     ready = CENTER_SERVICES is None or (MANAGEMENT_READY and CENTER_SERVICES.ready())
     restart = versions["restart_required"]
+    # Health probes must stay cheap even when A was launched through main.py.
+    # General hub status may enumerate Windows processes; the parent's own
+    # status snapshot already carries the actual listener and process identity.
+    parent_pid = int(os.environ.get("CFQUANT_CENTER_PARENT_PID") or 0)
+    state = PIPE_HUB._read_status_file()
+    if not parent_pid or state.get('pid') != parent_pid or state.get('running') is not True:
+        state = {}
+    center = state.get('center') or {}
+    tcp = center.get('tcp') or {}
     return {"status": "restart_required" if restart else ("ok" if ready else "starting"),
+            "tcp_listener": {key: tcp.get(key) for key in ('bind_host', 'port', 'connected')},
             "ready": bool(ready and not restart), "boot_id": MANAGEMENT_BOOT_ID,
-            "center_pid": int(os.environ.get("CFQUANT_CENTER_PARENT_PID") or 0),
+            "center_pid": parent_pid,
             "running_core_version": versions["running_core_version"],
             "installed_core_version": versions["installed_core_version"],
             "running_center_version": versions.get("running_center_version"),
@@ -17088,7 +17257,7 @@ def public_service_health():
 
 
 def reload_verification_info(reason):
-    full_restart = reason in ("management", "project-update", "project-rollback", "project-update-upload", "ensure-latest")
+    full_restart = reason in ("management", "tcp-listener", "project-update", "project-rollback", "project-update-upload", "ensure-latest")
     return {"restart_scope": "center" if full_restart else "listener",
             "previous_boot_id": MANAGEMENT_BOOT_ID,
             "previous_center_pid": int(os.environ.get("CFQUANT_CENTER_PARENT_PID") or 0),
@@ -18371,7 +18540,7 @@ def _qmt_wait_for_runtime_bootstrap_login(row, paths, timeout=QMT_RUNTIME_BOOTST
     started = time.monotonic()
     last_session = {}
     while time.monotonic() < deadline:
-        last_session = _qmt_auto_login_saved_session(row)
+        last_session = _qmt_auto_login_saved_session(_qmt_terminal_login_target(row))
         if last_session.get("login_succeeded") or last_session.get("login_state") in (
                 "logged_in", "already_logged_in"):
             return last_session
@@ -19209,6 +19378,10 @@ class CfquantWebHandler(BaseHTTPRequestHandler):
                 self._write_json(ok(result))
                 if reload_requested:
                     schedule_web_reload(self.server, result["reload"])
+            elif parsed.path == "/api/tcp-listener":
+                result = save_tcp_listener(body)
+                self._write_json(ok(result))
+                schedule_web_reload(self.server, result['reload'])
             elif parsed.path == "/api/web-auth/reset-password":
                 self._write_json(ok(WEB_CONFIG.reset_web_auth_password()))
             elif parsed.path == "/api/user-profile":
@@ -19748,6 +19921,8 @@ class CfquantWebHandler(BaseHTTPRequestHandler):
                 self._write_json(ok(api_key_info()))
             elif parsed.path == "/api/server-access":
                 self._write_json(ok(server_access_info()))
+            elif parsed.path == "/api/tcp-listener":
+                self._write_json(ok(tcp_listener_info()))
             elif parsed.path == "/api/user-profile":
                 self._write_json(ok(user_profile_response()))
             elif parsed.path == "/api/transport":
