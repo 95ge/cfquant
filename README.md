@@ -406,7 +406,8 @@ restart_cfquant.bat     重启
 
 
 ## 项目交流群
-<img src="docs/f5f1d14256e57023dd67513481f16718.jpg" alt="cfquant 项目交流群二维码" width="280" />
+<img width="360" height="544" alt="图片" src="https://github.com/user-attachments/assets/1a046bfe-afdd-45ec-a480-8c62f22d716b" />
+
 
 
 ## 联系作者
