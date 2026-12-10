@@ -250,3 +250,57 @@ def test_manual_recheck_reconciles_completed_job(page, frontend_url):
     expect(page.locator('#bindingPythonRuntimeDownloadBtn')).to_have_text('已安装 Python 3.6，登录后应用')
     assert not page.evaluate('state.bindingPythonRuntimeJobId')
     assert not errors
+
+
+@pytest.mark.parametrize('role', ['normal', 'trade'])
+def test_preinstalled_runtime_without_account_config_can_save_after_selection(page, frontend_url, role):
+    status = runtime_status(config_exists=False, py312_installed=True)
+    status['binding'].update(selected_runtime=None, configured_runtime=None)
+    status['binding']['runtimes']['py36']['installed'] = True
+    errors = open_runtime(page, frontend_url, status)
+    if role == 'trade':
+        page.evaluate("""() => {
+            document.querySelector('#bindingMode').value = 'lite_advanced';
+            document.querySelector('#bindingQmtTradeDir').value = 'D:/QMT_TRADE';
+            document.querySelector('#bindingPythonRuntimeTarget').value = 'trade';
+            scheduleBindingPythonRuntimeCheck(0);
+        }""")
+        page.wait_for_function("!state.bindingPythonRuntimeChecking && bindingPythonRuntimeFormValues().role === 'trade'")
+    page.evaluate("""() => {
+        document.querySelector('#bindingQmtAutoLogin').checked = false;
+        fillQmtStrategySettings('binding', {enabled: false});
+    }""")
+    select = page.locator('#bindingPythonRuntimeSelect')
+    select.select_option('py312')
+    select.select_option('py36')
+    expect(page.locator('#bindingPythonRuntimeStatus')).to_contain_text('已安装，登录后应用')
+    expect(page.locator('#bindingPythonRuntimeChoiceHint')).to_contain_text('可以保存绑定')
+    expect(page.locator('#bindingPythonRuntimeDownloadBtn')).to_be_disabled()
+    saved = []
+    page.route('**/api/account-config', lambda route: (
+        saved.append(route.request.post_data_json), route.fulfill(json={'ok': True, 'data': {'account': route.request.post_data_json}})))
+    page.locator('#bindingForm [type="submit"]').click()
+    page.wait_for_function("document.querySelector('#bindingDialogOverlay').classList.contains('hidden')")
+    assert len(saved) == 1
+    assert not page.evaluate('state.bindingPythonRuntimeChoiceDirty')
+    assert not errors
+
+
+def test_deferred_choice_requires_switch_when_account_config_becomes_available(page, frontend_url):
+    status = runtime_status(config_exists=False, py312_installed=True)
+    status['binding'].update(selected_runtime=None, configured_runtime=None)
+    status['binding']['runtimes']['py36']['installed'] = True
+    errors = open_runtime(page, frontend_url, status)
+    page.locator('#bindingPythonRuntimeSelect').select_option('py312')
+    expect(page.locator('#bindingPythonRuntimeDownloadBtn')).to_be_disabled()
+    status['binding'].update(config_exists=True, selected_runtime='py36', configured_runtime='py36', state='ready')
+    page.locator('#bindingPythonRuntimeRefreshBtn').click()
+    expect(page.locator('#bindingPythonRuntimeDownloadBtn')).to_have_text('切换到 Python 3.12 并重启 QMT')
+    expect(page.locator('#bindingPythonRuntimeDownloadBtn')).to_be_enabled()
+    page.evaluate("""() => {
+        document.querySelector('#bindingQmtAutoLogin').checked = false;
+        fillQmtStrategySettings('binding', {enabled: false});
+        submitBindingForm({preventDefault() {}, currentTarget: document.querySelector('#bindingForm')});
+    }""")
+    expect(page.locator('#bindingSaveStatus')).to_contain_text('尚未应用')
+    assert not errors

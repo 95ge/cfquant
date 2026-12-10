@@ -48,6 +48,8 @@ def test_start_failure_is_reported_before_delayed_exit(tmp_path):
     folder.mkdir()
     script = folder / 'start_cfquant.bat'
     shutil.copyfile(ROOT / script.name, script)
+    # This case exercises the post-elevation failure path, without opening UAC.
+    (folder / 'cfquant_admin.ps1').write_text('exit 0\n', encoding='ascii')
     result, elapsed = run_batch(script, clean_env())
     assert result.returncode == 1, result.stdout
     assert b'cfquant_web_server.py not found' in result.stdout
@@ -58,6 +60,7 @@ def test_start_failure_is_reported_before_delayed_exit(tmp_path):
 def test_restart_aborts_when_stop_fails_even_if_http_port_is_free(tmp_path):
     script = tmp_path / 'restart_cfquant.bat'
     shutil.copyfile(ROOT / script.name, script)
+    (tmp_path / 'cfquant_admin.ps1').write_text('exit 0\n', encoding='ascii')
     (tmp_path / 'stop_cfquant.bat').write_text('@echo off\nexit /b 1\n', encoding='ascii')
     (tmp_path / 'start_cfquant.bat').write_text('@echo off\necho started > started.txt\nexit /b 0\n', encoding='ascii')
     env = dict(clean_env(), CFQUANT_RESTART_NO_PAUSE='1')

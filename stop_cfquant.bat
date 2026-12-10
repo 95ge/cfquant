@@ -4,6 +4,25 @@ cd /d "%~dp0"
 
 rem Hidden automation callers can explicitly skip the final display delay.
 for %%A in (%*) do if /i "%%~A"=="--no-pause" set "CFQUANT_STOP_NO_PAUSE=1"
+powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0cfquant_admin.ps1" -ScriptPath "%~f0"
+if not errorlevel 0 (
+    call :pause_on_error
+    endlocal
+    exit /b 1
+)
+if errorlevel 201 (
+    endlocal
+    exit /b 1
+)
+if errorlevel 200 (
+    endlocal
+    exit /b 0
+)
+if errorlevel 1 (
+    call :pause_on_error
+    endlocal
+    exit /b 1
+)
 echo [STEP] Stop operation started. Please wait...
 
 echo Stopping cfquant local services...

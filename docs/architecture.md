@@ -44,6 +44,8 @@ flowchart LR
 
 账号定位使用 `account_key`，或 `bridge_id + account_type + account_id`。多绑定时应明确身份，避免依赖默认账号。`XtQuantTrader(account=...)` 的无参数查询也使用绑定账号；显式传入的请求身份优先。
 
+`XtQuantTrader` 在 `auto`、`center`、`tcp`、`socket` 模式下，未显式指定账号的 `bridge_id` 时，仅按资金账号和账户类型请求目标中心解析绑定，不再从客户端本地部署配置或其内存缓存补入通道 ID。旧安装目录中遗留的 `cfquant_web_config.json` 因此不会干扰中心路由；单纯重启或清空缓存并不能修正旧文件中的映射。若中心存在多个同号同类型的启用绑定，请在 `StockAccount(..., bridge_id="目标中心的实际通道ID")` 中明确指定。显式指定的 ID 不会被自动替换，匹配失败也不会改选其他通道重试。显式使用 PipeHub 或 `direct_tcp` 直连模式时，仍保留本地账号映射。
+
 `xtdata.get_full_tick()` 默认向配置的行情提供者查询，不要求订阅全推，也不把行情订阅缓存冒充原生查询结果。行情提供者和交易账号可以属于不同 QMT。
 
 | 路径 | 隔离方式 |

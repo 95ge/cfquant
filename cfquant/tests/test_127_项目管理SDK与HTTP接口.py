@@ -324,6 +324,7 @@ def test_updates_reject_truthy_strings_that_could_close_qmt(tmp_path, operation)
 @pytest.fixture
 def release_state(service, monkeypatch):
     monkeypatch.setattr(service.web, 'CORE_VERSION', '0.2.45')
+    monkeypatch.setattr(service.web, 'WEB_VERSION', '0.2.45')
     monkeypatch.setattr(service.web, 'current_core_version', lambda: service.web.CORE_VERSION)
     state = {'current_version': '0.2.45', 'version_info': {
         'imported_core_version': '0.2.45', 'core_comparison': 'same',
@@ -364,6 +365,7 @@ def test_ensure_latest_applies_when_needed_and_restarts(service, release_state, 
         assert service.web.PROJECT_UPDATER.is_busy()
         calls.append('install')
         monkeypatch.setattr(service.web, 'CORE_VERSION', state['version_info']['remote']['version'])
+        monkeypatch.setattr(service.web, 'WEB_VERSION', state['version_info']['remote']['version'])
         return {'updated': True, 'update_completed': True,
                 'current_version': state['version_info']['remote']['version']}
     monkeypatch.setattr(service.web, 'qmt_update_preflight', lambda **kw: calls.append(kw['body']))
@@ -510,6 +512,7 @@ def test_management_detects_old_center_even_when_worker_is_updated(service, monk
     monkeypatch.setenv('CFQUANT_CENTER_PARENT_PID', '123')
     monkeypatch.setenv('CFQUANT_PIPE_HUB_STATUS_FILE', str(status_file))
     monkeypatch.setattr(web, 'CORE_VERSION', '0.2.83')
+    monkeypatch.setattr(web, 'WEB_VERSION', '0.2.83')
     monkeypatch.setattr(web, 'current_core_version', lambda: '0.2.83')
     status_file.write_text(json.dumps(dict(pid=123, running=True, core_version='0.2.82', process_created=100)), encoding='utf-8')
     result = service.runtime.status()

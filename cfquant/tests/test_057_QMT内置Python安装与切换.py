@@ -154,6 +154,60 @@ def runtime_fixture(tmp_path, version="2.1.33.0", configured="py36", installed=(
     return QmtPythonRuntime(root, account_id="TEST_ONLY")
 
 
+@pytest.mark.parametrize('source', ['Account', 'AccountAuth'])
+@pytest.mark.parametrize('centers', [1, 2])
+def test_fund_runtime_uses_named_login_config_for_single_or_dual_centers(tmp_path, source, centers):
+    manager = runtime_fixture(tmp_path)
+    users = manager.qmt_dir / 'userdata/users'
+    login = users / '平台登录用户'
+    (users / 'TEST_ONLY').rename(login)
+    manager.account_id = '1000001234'
+    config = login / 'Config.xml'
+    original = config.read_text(encoding='utf-8')
+    # Vendor rich-text preferences can be invalid XML outside the account tags.
+    text = original.replace('</root>', '<layout label="A & B"/></root>')
+    tags = ''.join('<Account user_id="1000001234" platform_id="%s"/>' % (100+i) for i in range(centers))
+    if source == 'Account':
+        text = text.replace('</root>', tags + '</root>')
+    else:
+        auth = ''.join('<AccountAuth key="2____%s____200____49____1000001234____"/>' % (100+i) for i in range(centers))
+        (login / 'authAndConfig.xml').write_text('<TTAuthAndConfigFile>' + auth + '</TTAuthAndConfigFile>', encoding='utf-8')
+    config.write_text(text, encoding='utf-8')
+    other = users / '其他登录用户' / 'Config.xml'
+    other.parent.mkdir()
+    other.write_text(original.replace('</root>', '<Account user_id="1000009999"/></root>'), encoding='utf-8')
+    other_before = other.read_bytes()
+    status = manager.binding_status()
+    assert status['state'] == 'ready' and status['selected_runtime'] == 'py36'
+    assert status['config'] == str(config) and status['config_user'] == login.name
+    switched = manager.switch_account('py312')
+    assert switched['config'] == str(config)
+    assert manager.binding_status()['selected_runtime'] == 'py312'
+    assert 'label="A & B"' in config.read_text(encoding='utf-8')
+    assert other.read_bytes() == other_before
+    assert not (users / manager.account_id).exists()
+
+
+def test_runtime_config_does_not_guess_between_login_users(tmp_path):
+    manager = runtime_fixture(tmp_path)
+    config = manager.qmt_dir / 'userdata/users/TEST_ONLY/Config.xml'
+    config.write_text(config.read_text(encoding='utf-8').replace('</root>', '<Account user_id="1000001234"/></root>'), encoding='utf-8')
+    other = config.parent.parent / 'another-user' / 'Config.xml'
+    other.parent.mkdir()
+    other.write_bytes(config.read_bytes())
+    original = config.read_bytes()
+    manager.account_id = '1000001234'
+    assert manager.binding_status()['state'] == 'account_config_ambiguous'
+    with pytest.raises(QmtPythonRuntimeError, match='多个 QMT 登录用户'):
+        manager.download_and_switch('py36', reuse_installed=True, allow_missing_account_config=True)
+    assert config.read_bytes() == other.read_bytes() == original
+    # An exact legacy user-directory match still takes priority.
+    manager.account_id = 'TEST_ONLY'
+    assert manager.binding_status()['config'] == str(config)
+    manager.account_id = '1000000000'
+    assert manager.binding_status()['state'] == 'account_config_missing'
+
+
 @pytest.mark.parametrize("mode", ["lite_advanced", "socket"])
 @pytest.mark.parametrize("auto_fill", [False, True])
 def test_trade_runtime_job_switches_and_restarts_only_trade_qmt(tmp_path, monkeypatch, mode, auto_fill):

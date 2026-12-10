@@ -82,12 +82,12 @@ def parameter_help(name, fallback="参数取值和业务限制见对应讯投原
     return PARAMETERS.get(name, fallback)
 
 
-def trader_example(body, account_type="STOCK", callback="", wait=False):
+def trader_example(body, account_type="STOCK", callback="", wait=False, bind_account=False):
     code = 'import time\nfrom cfquant import xtconstant\nfrom cfquant.xttrader import XtQuantTrader, XtQuantTraderCallback\nfrom cfquant.xttype import StockAccount\n\n'
     if callback:
         code += callback + "\n\n"
     code += 'account = StockAccount("YOUR_ACCOUNT_ID", "' + account_type + '")\n'
-    code += 'trader = XtQuantTrader("", int(time.time()))\ntry:\n'
+    code += 'trader = XtQuantTrader("", int(time.time())' + (', account=account' if bind_account else '') + ')\ntry:\n'
     if callback:
         code += '    trader.register_callback(Callback())\n'
     code += '    trader.start()\n    if trader.connect() != 0:\n        raise RuntimeError("cfquant bridge connection failed")\n    if trader.subscribe(account) != 0:\n        raise RuntimeError("account subscription failed")\n'
@@ -117,6 +117,8 @@ MARKET_BODIES = {
 }
 
 QUERY_BODIES = {
+    "query_account_infos": 'for info in trader.query_account_infos() or []:\n    print(info.account_id, info.broker_type, info.login_status)\n    print("missing fields:", getattr(info, "cfquant_missing_fields", []))',
+    "query_account_status": 'for status in trader.query_account_status() or []:\n    print(status.account_id, status.account_type, status.status)\n    if status.status is None:\n        print("Login status is unknown; inspect the QMT terminal")',
     "query_credit_detail": 'records = trader.query_credit_detail(account)\nif records is None:\n    print("No result from the terminal")\nelse:\n    for record in records:\n        print(record.account_id, getattr(record, "m_dTotalDebt", None),\n              getattr(record, "m_dMarketValue", None))\n        print("missing fields:", getattr(record, "cfquant_missing_fields", []))',
     "query_stk_compacts": 'records = trader.query_stk_compacts(account)\nif records is None:\n    print("No result from the terminal")\nelse:\n    for record in records:\n        print(getattr(record, "compact_id", None),\n              getattr(record, "real_compact_balance", None),\n              getattr(record, "repaid_fare", None))\n        print("missing fields:", getattr(record, "cfquant_missing_fields", []))',
     "query_stock_asset": 'asset = trader.query_stock_asset(account)\nif asset is None:\n    print("No asset record")\nelse:\n    print(asset.account_id, asset.cash, asset.total_asset)',
@@ -172,6 +174,8 @@ TYPE_CALLBACKS = {
 def original_example(code, name):
     code = code.replace("from cfquant", "from xtquant").replace('XtQuantTrader("",', 'XtQuantTrader(r"D:\\QMT\\userdata_mini",')
     code = code.replace("cfquant bridge connection failed", "MiniQMT connection failed")
+    if name in ("query_account_infos", "query_account_status"):
+        code = code.replace(', account=account)', ')')
     if name == "get_financial_data":
         code = 'from xtquant import xtdata\n\ndata = xtdata.get_financial_data(\n    stock_list=["600000.SH"], table_list=["Balance"],\n    start_time="20240101", end_time="20251231", report_type="announce_time")\nprint(data)'
     elif name == "get_trading_dates":
@@ -202,7 +206,8 @@ def example_for(entry):
     elif module == "trader":
         if name in QUERY_BODIES:
             account_type = "FUTURE" if name == "query_position_statistics" else "CREDIT" if name.startswith("query_credit_") or name == "query_stk_compacts" else "STOCK"
-            code = trader_example(QUERY_BODIES[name], account_type=account_type)
+            code = trader_example(QUERY_BODIES[name], account_type=account_type,
+                                  bind_account=name in ("query_account_infos", "query_account_status"))
         elif name.startswith("order_stock"):
             body = 'ENABLE_TRADING = False\nif not ENABLE_TRADING:\n    raise RuntimeError("Confirm account, security, volume and price before enabling trading")\n'
             body += 'result = trader.' + name + '(\n    account, "600000.SH", xtconstant.STOCK_BUY, 100,\n    xtconstant.FIX_PRICE, 10.00, "cfquant_demo", "manual_confirmed")\nprint("' + ("request seq" if name.endswith("async") else "order id") + ':", result)'
@@ -265,6 +270,8 @@ def example_for(entry):
         "query_stock_order": "匹配到的一笔 XtOrder，找不到时为 None。",
         "query_stock_position": "匹配证券的 XtPosition，找不到时为 None。",
         "query_stock_orders_async": "立即返回请求序号，随后在独立回调线程交付查询结果。错误写入日志；超时未收到回调不等于空委托列表。",
+        "query_account_infos": "XtAccountInfo 列表；兼容回退仅查询当前绑定账号。缺失的平台号、账号分类和未知登录状态为 None，详见 cfquant_missing_fields。",
+        "query_account_status": "XtAccountStatus 列表；兼容回退仅查询当前绑定账号。未知状态为 None，不能根据 RPC 成功或缓存资金推断登录成功。",
         "query_position_statistics": "XtPositionStatistics 列表；仅限 FUTURE 账号，None 与空列表含义不同，缺失字段不补零。",
         "order_stock": "返回真实委托编号或失败结果；提交被受理不代表已经成交，后续检查委托和成交回报。",
         "order_stock_async": "返回请求序号 seq，通过 on_order_stock_async_response 关联真实 order_id；seq 不能用于撤单。",

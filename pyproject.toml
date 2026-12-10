@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cfquant"
-version = "0.2.91"
+dynamic = ["version"]
 description = "QMT local bridge and xtquant-compatible Python client."
 license = {text = "MIT"}
 readme = "README.md"
@@ -39,6 +39,9 @@ cfquant-relay = "enterprise_relay.server:main"
 [tool.setuptools]
 py-modules = ["cfquant_web_server", "cfquant_pipe_hub"]
 include-package-data = true
+
+[tool.setuptools.dynamic]
+version = {attr = "cfquant.version.__version__"}
 
 [tool.setuptools.packages.find]
 where = ["."]

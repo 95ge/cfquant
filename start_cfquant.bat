@@ -4,6 +4,30 @@ cd /d "%~dp0"
 
 rem Hidden automation callers can explicitly skip the final display delay.
 for %%A in (%*) do if /i "%%~A"=="--no-pause" set "CFQUANT_START_NO_PAUSE=1"
+rem Complete elevation before installing dependencies or touching services.
+set "CFQUANT_ADMIN_LAUNCH_MODE=background"
+if /i "%~1"=="--foreground" set "CFQUANT_ADMIN_LAUNCH_MODE=foreground"
+if /i "%~1"=="--debug" set "CFQUANT_ADMIN_LAUNCH_MODE=debug"
+powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0cfquant_admin.ps1" -ScriptPath "%~f0" -LaunchMode "%CFQUANT_ADMIN_LAUNCH_MODE%"
+if not errorlevel 0 (
+    call :pause_on_error
+    endlocal
+    exit /b 1
+)
+if errorlevel 201 (
+    endlocal
+    exit /b 1
+)
+if errorlevel 200 (
+    endlocal
+    exit /b 0
+)
+if errorlevel 1 (
+    call :pause_on_error
+    endlocal
+    exit /b 1
+)
+set "CFQUANT_ADMIN_LAUNCH_MODE="
 echo [STEP] Start operation started. Please wait...
 
 set "PYTHONDONTWRITEBYTECODE=1"
@@ -84,9 +108,6 @@ set "CFQUANT_WEB_PORT=%WEB_PORT%"
 if not defined CFQUANT_START_REUSE_WAIT_SECONDS set "CFQUANT_START_REUSE_WAIT_SECONDS=10"
 call :log "web stdout/stderr run logs stdout=%WEB_STDOUT% stderr=%WEB_STDERR%"
 
-if /i "%~1"=="--foreground" goto foreground
-if /i "%~1"=="--debug" goto foreground
-
 echo Starting cfquant web dashboard on port %WEB_PORT%...
 echo Logs:
 echo   %WEB_STDOUT%
@@ -98,6 +119,8 @@ call :is_port_open %WEB_PORT%
 if not errorlevel 1 (
     call :wait_for_cfquant_web %WEB_PORT% %CFQUANT_START_REUSE_WAIT_SECONDS%
     if not errorlevel 1 (
+        call :verify_service_admin
+        if errorlevel 1 goto service_permission_error
         echo cfquant web dashboard already runs on %WEB_PORT%, reuse it.
         call :log "existing cfquant web reused port=%WEB_PORT%"
         call :open_browser
@@ -113,6 +136,9 @@ if not errorlevel 1 (
     endlocal
     exit /b 1
 )
+
+if /i "%~1"=="--foreground" goto foreground
+if /i "%~1"=="--debug" goto foreground
 
 rem Hide only the new service process, never the management console.
 set "CFQUANT_START_PID_FILE=%LOG_DIR%\cfquant_web_server.%WEB_LOG_RUN_ID%.pid"
@@ -185,6 +211,18 @@ if errorlevel 1 (
 echo cfquant package is ready.
 call :log "cfquant package ready"
 set "CFQUANT_INSTALL_HELPER="
+exit /b 0
+
+:service_permission_error
+call :log "existing cfquant web administrator privileges not verified port=%WEB_PORT%"
+call :pause_on_error
+endlocal
+exit /b 1
+
+:verify_service_admin
+powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0cfquant_admin.ps1" -Mode VerifyService -Port %WEB_PORT%
+if not errorlevel 0 exit /b 1
+if errorlevel 1 exit /b 1
 exit /b 0
 
 :is_port_open

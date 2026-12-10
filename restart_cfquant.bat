@@ -4,6 +4,30 @@ cd /d "%~dp0"
 
 rem Hidden automation callers can explicitly skip the final display delay.
 for %%A in (%*) do if /i "%%~A"=="--no-pause" set "CFQUANT_RESTART_NO_PAUSE=1"
+rem Obtain administrator privileges before stopping the existing service.
+set "CFQUANT_ADMIN_LAUNCH_MODE=background"
+if /i "%~1"=="--foreground" set "CFQUANT_ADMIN_LAUNCH_MODE=foreground"
+if /i "%~1"=="--debug" set "CFQUANT_ADMIN_LAUNCH_MODE=debug"
+powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0cfquant_admin.ps1" -ScriptPath "%~f0" -LaunchMode "%CFQUANT_ADMIN_LAUNCH_MODE%"
+if not errorlevel 0 (
+    call :pause_on_error
+    endlocal
+    exit /b 1
+)
+if errorlevel 201 (
+    endlocal
+    exit /b 1
+)
+if errorlevel 200 (
+    endlocal
+    exit /b 0
+)
+if errorlevel 1 (
+    call :pause_on_error
+    endlocal
+    exit /b 1
+)
+set "CFQUANT_ADMIN_LAUNCH_MODE="
 echo [STEP] Restart operation started. Please wait...
 
 set "LOG_DIR=%~dp0log"

@@ -29,6 +29,7 @@ from typing import Dict, Optional
 import urllib.error
 import urllib.request
 from urllib.parse import urlencode
+import xml.etree.ElementTree as ET
 import zipfile
 
 
@@ -298,6 +299,51 @@ class QmtPythonRuntime:
             "remote_error": remote_error,
         }
 
+    @staticmethod
+    def _config_contains_account(config, account):
+        # Some clients keep fund accounts under a named platform login. QMT's
+        # layout XML may contain invalid rich text, so parse only account tags.
+        for path in (config, config.with_name("authAndConfig.xml")):
+            try:
+                if path.stat().st_size > 16 * 1024 * 1024:
+                    continue
+                text = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeError):
+                continue
+            for match in re.finditer(r'<(?:Account|AccountAuth)\b[^<>]*>', text):
+                tag = match.group(0)
+                try:
+                    node = ET.fromstring(tag if tag.endswith('/>') else tag[:-1] + '/>')
+                except ET.ParseError:
+                    continue
+                if node.tag == "Account" and node.get("user_id") == account:
+                    return True
+                parts = node.get("key", "").split("____")
+                if node.tag == "AccountAuth" and len(parts) == 6 and parts[-2] == account and not parts[-1]:
+                    return True
+        return False
+
+    def _account_config_path(self, account):
+        if not account:
+            return None, "account_config_missing"
+        if account in (".", "..") or re.search(r'[/\\:\x00]', account):
+            raise QmtPythonRuntimeError("Invalid QMT account identifier")
+        users = self.qmt_dir / "userdata" / "users"
+        direct = users / account / "Config.xml"
+        def contained(path):
+            return path.resolve().parent.parent == users.resolve()
+        if not contained(direct):
+            raise QmtPythonRuntimeError("QMT account configuration is outside userdata/users")
+        if direct.is_file() and contained(direct):
+            return direct, ""
+        candidates = [path for path in users.glob("*/Config.xml")
+                      if path.is_file() and contained(path) and self._config_contains_account(path, account)]
+        if len(candidates) == 1:
+            return candidates[0], ""
+        if len(candidates) > 1:
+            return None, "account_config_ambiguous"
+        return direct, "account_config_missing"
+
     def binding_status(self, *, account_id=None):
         """Return the local Python-library state used by a QMT binding.
 
@@ -306,16 +352,13 @@ class QmtPythonRuntime:
         temporarily unavailable.
         """
         account = str(account_id if account_id is not None else self.account_id or "").strip()
-        config = self.qmt_dir / "userdata" / "users" / account / "Config.xml" if account else None
+        config, config_error = self._account_config_path(account)
         selected = None
         configured_runtime = None
         qmt_version = ""
         qmt_version_source = ""
-        config_error = ""
         config_text = ""
-        if not config or not config.is_file():
-            config_error = "account_config_missing"
-        else:
+        if config and config.is_file():
             try:
                 config_text = config.read_text(encoding="utf-8")
             except (OSError, UnicodeError):
@@ -385,6 +428,7 @@ class QmtPythonRuntime:
             "account_id": account,
             "config": str(config) if config else "",
             "config_exists": bool(config and config.is_file()),
+            "config_user": config.parent.name if config and config.is_file() else "",
             "qmt_version": qmt_version,
             "qmt_version_source": qmt_version_source,
             "py312_supported": py312_supported,
@@ -648,10 +692,10 @@ class QmtPythonRuntime:
         account = str(account_id if account_id is not None else self.account_id) if (account_id is not None or self.account_id is not None) else None
         if not account:
             raise QmtPythonRuntimeError("account_id is required to switch QMT Python runtime")
-        self.validate_selection(runtime, account_id=account)
+        binding = self.validate_selection(runtime, account_id=account)
         if not self.inspect(runtime, refresh_remote=False)["installed"]:
             raise QmtPythonRuntimeError("QMT Python library is not installed: %s" % runtime)
-        config = self.qmt_dir / "userdata" / "users" / account / "Config.xml"
+        config = Path(binding["config"])
         if not config.is_file():
             raise QmtPythonRuntimeError("QMT account Config.xml not found: %s" % account)
         text = config.read_text(encoding="utf-8")
@@ -722,6 +766,8 @@ class QmtPythonRuntime:
         runtime = _canonical_runtime(runtime)
         effective_account = account_id if account_id is not None else self.account_id
         binding = self.binding_status(account_id=effective_account)
+        if binding["state"] == "account_config_ambiguous":
+            raise QmtPythonRuntimeError("资金账号对应多个 QMT 登录用户，无法唯一确定 Python 配置；请确认目标登录用户后再切换")
         if runtime == "py312" and not binding["py312_supported"]:
             raise QmtPythonRuntimeError(
                 "QMT %s only supports the default py36 runtime; py312 is unavailable"

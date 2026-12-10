@@ -332,20 +332,43 @@ def test_managed_accounts_in_one_qmt_get_distinct_channels(web_config, tmp_path)
     assert all(row["enabled"] for row in config.account_configs().values())
 
 
-def test_managed_market_routes_require_directories_before_saving(web_config, tmp_path):
+def test_managed_market_routes_inherit_main_qmt_directory(web_config, tmp_path):
     _, config = web_config
-    original = config.save_account_config("1000000001", qmt_auto_login={"enabled": False}, qmt_dir=str(tmp_path),
-                                          qmt_strategy={"enabled": True})
-    with pytest.raises(ValueError, match="SH/SZ"):
-        config.save_account_config("1000000001", qmt_auto_login={"enabled": False}, qmt_dir=str(tmp_path),
-                                   market_routing_enabled=True, market_bridges={},
-                                   qmt_strategy={"enabled": True})
-    assert config.account_configs()[original["account_key"]] == original
-    with pytest.raises(ValueError, match="SZ"):
-        config.save_account_config("1000000001", qmt_auto_login={"enabled": False}, qmt_dir=str(tmp_path),
-                                   market_routing_enabled=True,
-                                   market_bridges={"SH": {"qmt_dir": str(tmp_path)}})
-    assert config.account_configs()[original["account_key"]] == original
+    row = config.save_account_config("1000000001", qmt_auto_login={"enabled": False}, qmt_dir=str(tmp_path),
+                                    market_routing_enabled=True, market_bridges={}, qmt_strategy={"enabled": True})
+    assert {route['qmt_dir'] for route in row['market_bridges'].values()} == {str(tmp_path)}
+    assert len({route['bridge_id'] for route in row['market_bridges'].values()}) == 2
+    reloaded = config.account_configs()[row['account_key']]
+    assert reloaded['market_bridges'] == row['market_bridges']
+    # Explicit legacy deployments in separate directories continue to work.
+    row = config.save_account_config("1000000001", qmt_auto_login={"enabled": False}, qmt_dir=str(tmp_path),
+                                    market_routing_enabled=True, market_bridges={'SH': {'qmt_dir': str(tmp_path/'legacy')}})
+    assert row['market_bridges']['SH']['qmt_dir'] == str(tmp_path/'legacy')
+    assert row['market_bridges']['SZ']['qmt_dir'] == str(tmp_path)
+
+
+def test_junhong_normal_binding_does_not_infer_independent_markets(web_config, tmp_path):
+    _, config = web_config
+    qmt_dir = tmp_path / '君弘君智交易系统' / 'bin.x64'
+    row = config.save_account_config('1000001234', qmt_auto_login={'enabled': False}, qmt_dir=str(qmt_dir),
+                                     qmt_strategy={'enabled': True}, mode='lite')
+    assert row['market_routing_enabled'] is False and row['market_bridges'] == {}
+    assert row['qmt_strategy']['enabled'] is True
+    assert config.account_configs()[row['account_key']]['market_routing_enabled'] is False
+
+
+def test_market_identities_written_to_shared_qmt_without_route_directories(web_config, tmp_path, monkeypatch):
+    web, config = web_config
+    monkeypatch.setattr(web, 'UPDATER', None)
+    row = config.save_account_config('1000000001', qmt_auto_login={'enabled': False}, qmt_dir=str(tmp_path),
+                                    market_routing_enabled=True, market_bridges={}, qmt_strategy={'enabled': True})
+    # Also exercise a historical row that has not yet been normalized on save.
+    row['market_bridges'] = {market: {'bridge_id': route['bridge_id'], 'position_account_key': market + '_key'}
+                             for market, route in row['market_bridges'].items()}
+    identities = web.write_qmt_market_bridge_identities(row)
+    assert len(identities) == 2 and all(item['written'] for item in identities)
+    assert {item['core_dir'] for item in identities} == {str(tmp_path)}
+    assert len({item['path'] for item in identities}) == 2
 
 
 def test_market_routes_can_be_disabled_without_resending_route_details(web_config, tmp_path):

@@ -702,7 +702,17 @@ def project_package_version(project_root):
             # preferring the project's explicit conditional dependency.
             from pip._vendor import tomli as tomllib
     with (Path(project_root) / "pyproject.toml").open("rb") as stream:
-        return str(tomllib.load(stream)["project"]["version"])
+        config = tomllib.load(stream)
+    project = config["project"]
+    if "version" in project:  # Older source packages used a literal version.
+        return str(project["version"])
+    version_attr = config.get("tool", {}).get("setuptools", {}).get("dynamic", {}).get("version", {}).get("attr")
+    if "version" in project.get("dynamic", []) and version_attr == "cfquant.version.__version__":
+        source = (Path(project_root) / "cfquant" / "version.py").read_text(encoding="utf-8")
+        match = re.search(r'''(?m)^__version__\s*=\s*['"]([^'"]+)['"]''', source)
+        if match:
+            return match.group(1)
+    raise ValueError("Cannot resolve cfquant package version from cfquant/version.py")
 
 
 def installed_package_version(python_exe=None):

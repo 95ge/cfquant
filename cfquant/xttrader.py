@@ -8,7 +8,7 @@ import atexit
 from .diagnostic_context import get_logger
 from concurrent.futures import ThreadPoolExecutor
 
-from .client import CfquantError, create_rpc_client
+from .client import CENTER_TRANSPORTS, CfquantError, create_rpc_client
 from .config import get_config
 from .channels import channels_for_bridge, normalize_bridge_id
 from .protocol import new_id
@@ -1493,6 +1493,12 @@ def _default_bridge_id():
 
 
 def _bridge_id_for_account(account_id, account_type=xtconstant.SECURITY_ACCOUNT):
+    mode = str(get_config().get("transport") or "auto").strip().lower()
+    if mode in CENTER_TRANSPORTS:
+        # A owns account routing. Local deployment files (including cached
+        # mappings) may describe a different server or an earlier binding.
+        # Explicit account bridge IDs are handled by _bridge_id_from_account.
+        return ""
     account_id = str(account_id or "").strip()
     if not account_id:
         return ""

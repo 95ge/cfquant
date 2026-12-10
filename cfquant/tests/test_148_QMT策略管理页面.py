@@ -605,7 +605,7 @@ def test_managed_market_routes_validate_directories_before_sending(page, fronten
         route.fulfill(json={'ok': False, 'error': 'Unexpected save'})
     page.route('**/api/account-config', respond)
     page.locator('#bindingAccountId').fill('1000000001')
-    page.locator('#bindingQmtDir').fill('D:/FAKE-QMT')
+    page.locator('#bindingQmtDir').fill('')
     page.locator('#bindingNavigation [data-binding-page="login"]').click()
     page.locator('#bindingQmtLoginAccount').fill('fixture-login')
     page.locator('#bindingQmtLoginPassword').fill('synthetic-secret')
@@ -614,8 +614,7 @@ def test_managed_market_routes_validate_directories_before_sending(page, fronten
     page.locator('#bindingMarketRoutingEnabled').check()
     page.locator('#bindingForm button[type="submit"]').click()
     expect(page.locator('#bindingDialogOverlay')).to_be_visible()
-    expect(page.locator('#bindingMarketShQmtDir')).to_be_focused()
+    expect(page.locator('#bindingQmtDir')).to_be_focused()
     assert saved == []
-    expect(page.locator('#bindingMarketShQmtDir')).to_have_attribute('aria-invalid', 'true')
-    expect(page.locator('#bindingMarketSzQmtDir')).to_have_attribute('aria-invalid', 'true')
+    expect(page.locator('#bindingQmtDir')).to_have_attribute('aria-invalid', 'true')
     assert errors == []

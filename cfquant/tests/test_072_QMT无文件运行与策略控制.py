@@ -4,12 +4,14 @@ import ast
 import builtins
 import importlib
 import io
+import json
 import os
 from pathlib import Path
 import queue
 import sys
 import threading
 import time
+from types import SimpleNamespace
 import uuid
 
 import pytest
@@ -342,6 +344,63 @@ def test_control_failure_is_reported_and_retried(deployment):
         assert recovered["last_success_at"] >= failed["last_attempt_at"]
         assert recovered["generation"] == job["generation"]
         assert recovered["state"] == "loaded"  # No QMT context in this test.
+    finally:
+        runtime.close()
+
+
+@pytest.mark.parametrize("persisted_cooldown", [False, True])
+def test_control_worker_retries_each_second_until_strategy_is_approved(deployment, monkeypatch, persisted_cooldown):
+    import cfquant.qmt_strategy_deploy as deploy
+
+    manager, row, infos, running, root = deployment
+    manager.configure(row, infos)
+    job = next(iter(manager.jobs.values()))
+    role = job["roles"][0]
+    runtime = ManagedPipeRuntime(dict(manager._desired(job), role=role["role"])).acquire()
+    now = [1000.0]
+    monkeypatch.setattr(deploy, "time", SimpleNamespace(time=lambda: now[0]))
+    if persisted_cooldown:
+        role["control_sync"] = {
+            "retry_key": json.dumps(manager._desired(job), sort_keys=True, ensure_ascii=True),
+            "retry_at": now[0] + 60, "next_retry_at": now[0] + 60,
+            "failure_count": 8, "last_attempt_at": now[0] - 1,
+        }
+        manager._save()
+        manager = QmtStrategyManager(manager.path, manager.scripts_dir, lambda root: running[0])
+        job = next(iter(manager.jobs.values()))
+        role = job["roles"][0]
+
+    attempts = []
+    waits = []
+    dispatch = runtime.dispatch(lambda *args: "asset-query-accepted")
+
+    def deliver(identity, desired):
+        attempts.append(now[0])
+        if len(attempts) <= 4:
+            raise TimeoutError("QMT pipe bridge not connected")
+        report = runtime.control(desired)
+        manager.stopping.set()
+        return report
+
+    def wait(seconds):
+        waits.append(seconds)
+        assert len(waits) <= 10, "strategy control never recovered"
+        if not manager.stopping.is_set():
+            assert not runtime.approved
+            now[0] += seconds
+
+    manager.runtime_request = deliver
+    manager.event = SimpleNamespace(wait=wait, clear=lambda: None)
+    running[0] = True
+    try:
+        with pytest.raises(RuntimeError, match="awaiting account mode confirmation"):
+            dispatch("xttrader.query_stock_asset", {}, {})
+        manager._run()
+        first_attempt = 1001.0 if persisted_cooldown else 1000.0
+        assert attempts == [first_attempt + index for index in range(5)]
+        assert dispatch("xttrader.query_stock_asset", {}, {}) == "asset-query-accepted"
+        assert role["control_sync"]["last_error"] == ""
+        assert "next_retry_at" not in role["control_sync"]
     finally:
         runtime.close()
 

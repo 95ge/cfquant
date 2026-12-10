@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>cfquant 控制台</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-  <link rel="stylesheet" href="/styles.css?v=web_20261203_01">
+  <link rel="stylesheet" href="/styles.css?v=0.2.93">
+  <link rel="stylesheet" href="/settings.css?v=settings_20261204_01">
 </head>
 <body>
   <div id="webAuthOverlay" class="auth-overlay hidden" aria-live="polite">
@@ -767,6 +768,7 @@
             <div class="panel-head binding-action-head">
               <h2>绑定操作</h2>
               <div class="binding-action-buttons">
+                <button id="resumeBindingDraftBtn" type="button" hidden>恢复草稿</button>
                 <button id="openBindingDialogBtn" class="primary" type="button">添加绑定</button>
                 <button id="openOnboardingGuideBtn" type="button">新手引导</button>
               </div>
@@ -1044,166 +1046,84 @@
           </div>
 
           <div class="panel span-12 view-panel view-settings settings-panel">
-            <div class="panel-head">
-              <h2>设置</h2>
-              <span class="metric-note">访问 / 日志 / 更新</span>
+            <div class="settings-heading">
+              <div><h2>系统设置</h2><p>管理连接、访问权限与日常维护。</p></div>
+              <span id="settingsVersion" class="settings-version" hidden></span>
             </div>
             <div class="settings-layout">
-              <aside class="settings-menu" aria-label="设置菜单">
-                <button class="settings-menu-item" type="button" data-settings-tab="profile">
-                  <strong>个人资料</strong>
-                  <span>头像和名称</span>
-                </button>
-                <button class="settings-menu-item active" type="button" data-settings-tab="api-key">
-                  <strong>API Key</strong>
-                  <span>访问密钥</span>
-                </button>
-                <button class="settings-menu-item" type="button" data-settings-tab="remote-management">
-                  <strong>官网远程管理</strong><span>项目接入与授权</span>
-                </button>
-                <button class="settings-menu-item" type="button" data-settings-tab="web-access">
-                  <strong>Web 访问</strong>
-                  <span>端口和登录</span>
-                </button>
-                <button class="settings-menu-item" type="button" data-settings-tab="tcp-listener">
-                  <strong>SDK TCP 连接</strong>
-                  <span>监听地址和端口</span>
-                </button>
-                <button class="settings-menu-item" type="button" data-settings-tab="log-cleanup">
-                  <strong>日志清理</strong>
-                  <span>过期日志</span>
-                </button>
-                <button class="settings-menu-item" type="button" data-settings-tab="qmt-log">
-                  <strong>QMT 日志</strong>
-                  <span>显示开关</span>
-                </button>
-                <button class="settings-menu-item" type="button" data-settings-tab="python-environment">
-                  <strong>Python 环境</strong>
-                  <span>运行解释器</span>
-                </button>
-                <button class="settings-menu-item" type="button" data-settings-tab="transport">
-                  <strong>通信模式</strong>
-                  <span>桥接模式</span>
-                </button>
-                <button class="settings-menu-item" type="button" data-settings-tab="system-info">
-                  <strong>系统信息</strong>
-                  <span>版本和安装位置</span>
-                </button>
-                <button class="settings-menu-item" type="button" data-settings-tab="update">
-                  <strong>系统更新</strong>
-              <span>版本检查与更新</span>
-                </button>
-              </aside>
-              <section class="settings-section" data-settings-tab="profile">
-                <h3>个人资料</h3>
-                <div class="profile-settings">
-                  <div class="profile-preview">
-                    <img id="profileAvatarPreview" src="/avatars/market-blue.svg" alt="">
-                    <div>
-                      <strong id="profilePreviewName">管理员</strong>
-                      <span id="profileAvatarMeta">内置头像</span>
-                    </div>
+              <nav class="settings-menu" aria-label="设置分类">
+                <div class="settings-menu-group"><h3>连接与授权</h3>
+                  <button class="settings-menu-item active" type="button" data-settings-tab="tcp-listener" aria-controls="settings-tcp-listener">
+                    <strong>SDK TCP 连接</strong><span>监听地址与端口</span>
+                  </button>
+                  <button class="settings-menu-item" type="button" data-settings-tab="web-access" aria-controls="settings-web-access">
+                    <strong>网页访问</strong><span>访问范围与登录</span>
+                  </button>
+                  <button class="settings-menu-item" type="button" data-settings-tab="api-key" aria-controls="settings-api-key">
+                    <strong>API 密钥</strong><span>客户端授权与审计</span>
+                  </button>
+                  <button class="settings-menu-item" type="button" data-settings-tab="remote-management" aria-controls="settings-remote-management">
+                    <strong>官网远程管理</strong><span>部署接入与权限</span>
+                  </button>
+                </div>
+                <div class="settings-menu-group"><h3>维护与更新</h3>
+                  <button class="settings-menu-item" type="button" data-settings-tab="update" aria-controls="settings-update">
+                    <strong>系统更新</strong><span>版本更新与回退</span>
+                  </button>
+                  <button class="settings-menu-item" type="button" data-settings-tab="log-cleanup" aria-controls="settings-log-cleanup">
+                    <strong>日志管理</strong><span>显示、保留与查看</span>
+                  </button>
+                  <button class="settings-menu-item" type="button" data-settings-tab="python-environment" aria-controls="settings-python-environment">
+                    <strong>SDK 安装</strong><span>指定 Python 环境</span>
+                  </button>
+                  <button class="settings-menu-item" type="button" data-settings-tab="system-info" aria-controls="settings-system-info">
+                    <strong>系统信息</strong><span>版本与安装位置</span>
+                  </button>
+                </div>
+                <div class="settings-menu-group"><h3>个人设置</h3>
+                  <button class="settings-menu-item" type="button" data-settings-tab="profile" aria-controls="settings-profile">
+                    <strong>个人资料</strong><span>显示名称与头像</span>
+                  </button>
+                </div>
+                <div class="settings-menu-footnote">QMT 运行模式在账号绑定中设置。<button type="button" data-view-jump="bindings">前往账号绑定 <span aria-hidden="true">→</span></button></div>
+              </nav>
+              <label class="settings-mobile-nav" for="settingsCategorySelect"><span>设置分类</span><select id="settingsCategorySelect"></select></label>
+              <section id="settings-tcp-listener" class="settings-section active" data-settings-tab="tcp-listener" aria-labelledby="settings-title-tcp-listener">
+                <div class="settings-page-head">
+                <span class="settings-eyebrow">连接与授权</span><h3 id="settings-title-tcp-listener">SDK TCP 连接</h3>
+                <p class="metric-note">设置 Python SDK 接入 CFQuant 服务的地址。默认开放全部 IPv4 网卡，也可限定到本机或指定网卡。</p>
+                </div>
+                <form id="tcpListenerForm" class="server-settings-form">
+                  <div class="server-access-summary tcp-listener-summary" aria-live="polite">
+                    <div><span>当前实际监听</span><strong id="tcpBoundAddress">--</strong></div>
+                    <div><span>本机 SDK 地址</span><strong id="tcpLocalAddress">--</strong></div>
                   </div>
-                  <form id="userProfileForm" class="profile-form">
-                    <label class="field">
-                      <span>显示名称</span>
-                      <input id="profileDisplayNameInput" type="text" maxlength="40" autocomplete="off" placeholder="管理员">
+                  <div class="settings-form-block"><h4>监听配置</h4>
+                  <div class="server-settings-grid">
+                    <label class="field"><span>TCP 监听地址</span>
+                      <input id="tcpBindHostInput" type="text" required autocomplete="off" spellcheck="false" value="0.0.0.0" aria-describedby="tcpBindHostHint">
                     </label>
-                    <div class="profile-upload-row">
-                      <label class="field">
-                        <span>上传头像</span>
-                        <input id="profileAvatarFileInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif">
-                      </label>
-                      <button id="uploadUserAvatarBtn" type="button">上传头像</button>
-                    </div>
-                    <div class="profile-avatar-picker">
-                      <div class="profile-avatar-picker-head">
-                        <strong>内置头像</strong>
-                        <span>选择后点击保存资料生效</span>
-                      </div>
-                      <div id="builtinAvatarGrid" class="builtin-avatar-grid"></div>
-                    </div>
-                    <div class="profile-actions">
-                      <span id="userProfileStatus" class="metric-note"></span>
-                      <button id="saveUserProfileBtn" class="primary" type="submit">保存资料</button>
-                    </div>
-                  </form>
-                </div>
-              </section>
-              <section class="settings-section active" data-settings-tab="api-key">
-                <h3>MCP / API Key 管理</h3>
-                <p class="metric-note">为每个 AI 客户端创建独立 Key。查询、交易和账号范围由服务端校验；受限 Key 无权修改设置或管理其他 Key。</p>
-                <p id="accessKeyMessage" role="status" aria-live="polite"></p>
-                <form id="accessKeyForm" class="access-key-form">
-                  <input id="accessKeyId" type="hidden">
-                  <label class="field"><span>名称 · 必填</span><input id="accessKeyName" required maxlength="80" placeholder="例如：研究助手、交易客户端" autocomplete="off"></label>
-                  <fieldset><legend>操作权限 · 至少一项</legend>
-                    <label class="checkbox-field"><input id="accessKeyQuery" type="checkbox" checked>查询</label>
-                    <label class="checkbox-field"><input id="accessKeyTrade" type="checkbox">交易（含撤单）</label>
-                  </fieldset>
-                  <fieldset class="access-key-wide"><legend>可访问账号 · 必填</legend>
-                    <label class="checkbox-field"><input id="accessKeyAllAccounts" type="checkbox">全部已绑定账号（含后续新增）</label>
-                    <div id="accessKeyAccounts" class="access-key-accounts"></div>
-                  </fieldset>
-                  <label class="field"><span>每分钟请求数 · 必填</span><input id="accessKeyPerMinute" type="number" min="1" max="100000" step="1" value="60" required></label>
-                  <label class="field"><span>每秒请求数 · 必填</span><input id="accessKeyPerSecond" type="number" min="1" max="100000" step="1" value="5" required></label>
-                  <label class="field"><span>每分钟交易笔数 · 必填</span><input id="accessKeyTrades" type="number" min="1" max="100000" step="1" value="10" required></label>
-                  <p class="metric-note access-key-wide">三个滑动窗口同时生效；每批委托按实际笔数计入交易额度。超限返回 429 和 Retry-After，不会排队执行。</p>
-                  <label class="checkbox-field"><input id="accessKeyEnabled" type="checkbox" checked>启用此 Key</label>
-                  <div class="form-actions access-key-wide">
-                    <button id="saveAccessKeyBtn" class="primary" type="submit">创建 Key</button>
-                    <button id="resetAccessKeyBtn" type="button">清空 / 新建</button>
-                    <button id="refreshAccessKeysBtn" type="button">刷新列表</button>
+                    <label class="field"><span>TCP 端口</span>
+                      <input id="tcpListenPortInput" type="number" required min="1" max="65535" step="1" value="2049">
+                    </label>
                   </div>
+                  <div id="tcpBindHostHint" class="settings-address-guide">
+                    <span><code>0.0.0.0</code> 全部 IPv4 网卡（默认）</span><span><code>127.0.0.1</code> 仅本机</span><span><code>本机网卡 IP</code> 仅指定网卡</span>
+                  </div>
+                  <p class="settings-note">远程客户端调用 <code>configure(host=..., port=...)</code> 时，填写服务器可访问的实际 IP 和上方端口。</p></div>
+                  <div class="settings-save-notice"><strong>保存后自动重启 A</strong><p>连接会短暂中断，运行中的 QMT 保留。修改端口后，请同步更新外部 SDK 和 TCP 模式 QMT 的连接端口。</p></div>
+                  <div class="form-actions">
+                    <button id="saveTcpListenerBtn" class="primary" type="submit" disabled>保存并重启 A</button>
+                    <button id="refreshTcpListenerBtn" type="button">刷新状态</button>
+                  </div>
+                  <p id="tcpListenerStatus" class="metric-note" role="status" aria-live="polite">正在读取 TCP 设置…</p>
                 </form>
-                <div id="accessKeySecretPanel" class="access-key-secret" hidden>
-                  <label class="field"><span id="accessKeySecretLabel">Key 明文</span><input id="accessKeySecret" type="password" readonly autocomplete="off" spellcheck="false"></label>
-                  <div class="form-actions"><button id="showAccessKeySecretBtn" type="button">显示</button><button id="copyAccessKeySecretBtn" type="button">复制</button><button id="hideAccessKeySecretBtn" type="button">关闭并清除</button></div>
-                  <p class="metric-note">仅管理员可查看；查看操作也会留痕。密钥按当前 Windows 用户加密保存，请勿粘贴到 AI 对话中。</p>
+              </section>
+              <section id="settings-web-access" class="settings-section" data-settings-tab="web-access" aria-labelledby="settings-title-web-access" hidden>
+                <div class="settings-page-head">
+                <span class="settings-eyebrow">连接与授权</span><h3 id="settings-title-web-access">网页访问</h3>
+                <p class="settings-note">设置控制台的网页端口、访问范围与登录方式。Python SDK 的连接地址请在「SDK TCP 连接」中设置。</p>
                 </div>
-                <div class="access-key-table-wrap"><table class="access-key-table"><thead><tr><th>名称 / Key</th><th>权限 / 账号范围</th><th>限流</th><th>状态 / 最近使用</th><th>操作</th></tr></thead><tbody id="accessKeyRows"></tbody></table></div>
-                <h3>独立操作审计</h3>
-                <p class="metric-note">记录请求、账号、业务参数、结果、拒绝和限流。停用或删除 Key 不删除历史；请求成功表示接口完成，不代表已成交。pending 表示尚未写入完成结果，需核查。</p>
-                <div class="form-actions"><label class="field"><span>按 Key 筛选</span><select id="accessAuditKeyFilter"><option value="">全部 Key（含已删除）</option></select></label><button id="refreshAccessAuditBtn" type="button">刷新审计</button></div>
-                <p id="accessAuditStatus" role="status"></p>
-                <div class="access-key-table-wrap access-audit-table-wrap"><table class="access-key-table"><thead><tr><th>时间 / 来源</th><th>Key / 账号</th><th>操作 / 接口</th><th>结果 / 详情</th></tr></thead><tbody id="accessAuditRows"></tbody></table></div>
-                <div class="form-actions"><button id="previousAccessAuditBtn" type="button">上一页</button><button id="nextAccessAuditBtn" type="button">下一页</button></div>
-                <details class="access-key-legacy"><summary>管理员 Key（原有兼容入口）</summary>
-                <p class="metric-note">管理员 Key 拥有完整管理权限，请勿交给 MCP 客户端；上方创建的独立 Key 用于细分授权。首次创建前请先配置本 Key 或启用网页登录。</p>
-                <form id="apiKeyForm" class="api-keybar">
-                  <label class="field">
-                    <span>API Key</span>
-                    <input id="apiKeyInput" type="password" autocomplete="off" placeholder="自定义或随机生成">
-                  </label>
-                  <button id="generateApiKeyBtn" type="button">随机生成</button>
-                  <button id="toggleApiKeyBtn" type="button">显示</button>
-                  <button id="copyApiKeyBtn" type="button">复制</button>
-                  <button id="saveApiKeyBtn" class="primary" type="button">保存 API Key</button>
-                  <span id="apiKeyStatus" class="metric-note"></span>
-                </form>
-                </details>
-              </section>
-              <section class="settings-section" data-settings-tab="remote-management">
-                <h3>官网远程管理</h3>
-                <p class="metric-note">先在官网个人中心添加部署，配置项目名称、备注与权限并获取 API Key，再回到这里填写。每套部署使用独立的项目 API Key。</p>
-                <p id="remoteConnectionStatus" role="status" aria-live="polite">尚未加载</p>
-                <form id="remoteConnectionForm" class="server-settings-form">
-                  <label class="checkbox-field"><input name="enabled" type="checkbox">启用官网远程管理</label>
-                  <label class="field"><span>官网项目 API Key</span><input name="api_key" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴官网创建的 cfqr_…"></label>
-                  <p id="remoteKeyHint" class="metric-note">请先在官网添加部署并复制 Key。本地不需要输入官网账号密码；此 Key 与本地交易接口 API Key 不同。</p>
-                  <p id="remoteProjectInfo" class="metric-note" hidden></p>
-                  <fieldset><legend>允许官网执行的操作</legend>
-                    <label class="checkbox-field"><input name="queries" type="checkbox">查询持仓、委托与成交</label>
-                    <label class="checkbox-field"><input name="service_control" type="checkbox">启动、停止、重启 CFQuant</label>
-                    <label class="checkbox-field"><input name="qmt_control" type="checkbox">重启绑定账号的 QMT</label>
-                  </fieldset>
-                  <p class="metric-note">操作需同时获得本地与官网授权。CFQuant 启停保留 QMT；远程代理会继续在线，供后续启动使用。</p>
-                  <div class="form-actions"><button type="submit" class="primary">保存接入配置</button><button id="remoteRefresh" type="button">刷新状态</button><a href="https://cfquant.org/remote.html" target="_blank" rel="noopener noreferrer">前往官网创建或管理 Key ↗</a></div>
-                  <p id="remoteConnectionMessage" role="status" aria-live="polite"></p>
-                </form>
-              </section>
-              <section class="settings-section" data-settings-tab="web-access">
-                <h3>Web 访问</h3>
                 <form id="apiServerForm" class="server-settings-form">
                   <div class="server-access-summary" aria-live="polite">
                     <div>
@@ -1225,19 +1145,6 @@
                   </div>
                   <div class="server-settings-groups">
               <div class="server-settings-group">
-                <h4>通信模式</h4>
-                <div class="server-settings-grid">
-                  <label class="field">
-                    <span>Web 通信模式</span>
-                    <select id="transportModeSelect">
-                      <option value="ctypes">通用模式（ctypes 单桥）</option>
-                      <option value="lite">极致模式（纯 ctypes 自包含）</option>
-                      <option value="socket">高级模式（两个 QMT）</option>
-                    </select>
-                  </label>
-                </div>
-              </div>
-              <div class="server-settings-group">
                 <h4>监听与访问</h4>
                 <div class="server-settings-grid">
                   <label class="field">
@@ -1246,25 +1153,19 @@
                         </label>
                         <label class="toggle api-remote-toggle">
                           <input id="allowApiRemoteAccess" type="checkbox">
-                          <span>允许外网访问</span>
+                          <span>允许其他设备访问</span>
                         </label>
                         <label class="field wide">
-                          <span>域名白名单</span>
-                          <input id="webAllowedDomainsInput" type="text" autocomplete="off" placeholder="example.com,*.example.com,192.168.1.70">
+                          <span>允许访问的域名 / IP</span>
+                          <input id="webAllowedDomainsInput" type="text" autocomplete="off" placeholder="example.com,*.example.com,192.168.1.70" aria-describedby="webAllowedDomainsHint">
+                          <small id="webAllowedDomainsHint">多个地址用逗号分隔，支持 *.example.com。</small>
                         </label>
-                      </div>
-                      <div class="server-settings-actions">
-                        <span id="apiServerStatus" class="metric-note"></span>
-                        <div class="server-action-buttons">
-                          <button id="saveApiServerBtn" class="primary" type="submit">保存设置</button>
-                          <button id="reloadWebServerBtn" type="button">保存并重载</button>
-                        </div>
                       </div>
                     </div>
                     <div class="server-settings-group">
                       <h4>网页登录</h4>
                       <div class="server-settings-grid">
-                        <label class="toggle api-remote-toggle">
+                        <label class="toggle api-remote-toggle wide">
                           <input id="webAuthEnabledInput" type="checkbox">
                           <span>需要账号密码</span>
                         </label>
@@ -1298,80 +1199,204 @@
                       </div>
                     </div>
                   </div>
+                      <div class="server-settings-actions">
+                        <span id="apiServerStatus" class="metric-note" role="status" aria-live="polite"></span>
+                        <div class="server-action-buttons">
+                          <button id="saveApiServerBtn" class="primary" type="submit">保存配置</button>
+                          <button id="reloadWebServerBtn" type="button">保存并重载网页</button>
+                        </div>
+                      </div>
                 </form>
               </section>
-              <section class="settings-section" data-settings-tab="tcp-listener">
-                <h3>SDK TCP 连接</h3>
-                <p class="metric-note">设置 Python SDK 连接的中心 A。默认监听全部 IPv4 网卡，远程程序使用服务器的实际 IP 连接。</p>
-                <form id="tcpListenerForm" class="server-settings-form">
-                  <div class="server-access-summary">
-                    <div><span>当前实际监听</span><strong id="tcpBoundAddress">--</strong></div>
-                    <div><span>本机 SDK 地址</span><strong id="tcpLocalAddress">--</strong></div>
+              <section id="settings-api-key" class="settings-section" data-settings-tab="api-key" aria-labelledby="settings-title-api-key" hidden>
+                <div class="settings-page-head">
+                <span class="settings-eyebrow">连接与授权</span><h3 id="settings-title-api-key">API 密钥</h3>
+                <p class="metric-note">为 MCP、AI 或其他 API 客户端创建独立密钥，分别控制查询、交易权限与账号范围。</p>
+                </div>
+                <p id="accessKeyMessage" role="status" aria-live="polite"></p>
+                <form id="accessKeyForm" class="access-key-form">
+                  <input id="accessKeyId" type="hidden">
+                  <label class="field"><span>名称 · 必填</span><input id="accessKeyName" required maxlength="80" placeholder="例如：研究助手、交易客户端" autocomplete="off"></label>
+                  <fieldset><legend>操作权限 · 至少一项</legend>
+                    <label class="checkbox-field"><input id="accessKeyQuery" type="checkbox" checked>查询</label>
+                    <label class="checkbox-field"><input id="accessKeyTrade" type="checkbox">交易（含撤单）</label>
+                  </fieldset>
+                  <fieldset class="access-key-wide"><legend>可访问账号 · 必填</legend>
+                    <label class="checkbox-field"><input id="accessKeyAllAccounts" type="checkbox">全部已绑定账号（含后续新增）</label>
+                    <div id="accessKeyAccounts" class="access-key-accounts"></div>
+                  </fieldset>
+                  <label class="field"><span>每分钟请求数 · 必填</span><input id="accessKeyPerMinute" type="number" min="1" max="100000" step="1" value="60" required></label>
+                  <label class="field"><span>每秒请求数 · 必填</span><input id="accessKeyPerSecond" type="number" min="1" max="100000" step="1" value="5" required></label>
+                  <label class="field"><span>每分钟交易笔数 · 必填</span><input id="accessKeyTrades" type="number" min="1" max="100000" step="1" value="10" required></label>
+                  <p class="metric-note access-key-wide">三个滑动窗口同时生效；每批委托按实际笔数计入交易额度。超限返回 429 和 Retry-After，不会排队执行。</p>
+                  <label class="checkbox-field"><input id="accessKeyEnabled" type="checkbox" checked>启用此 Key</label>
+                  <div class="form-actions access-key-wide">
+                    <button id="saveAccessKeyBtn" class="primary" type="submit">创建 Key</button>
+                    <button id="resetAccessKeyBtn" type="button">清空 / 新建</button>
+                    <button id="refreshAccessKeysBtn" type="button">刷新列表</button>
                   </div>
-                  <div class="server-settings-grid">
-                    <label class="field"><span>TCP 监听地址</span>
-                      <input id="tcpBindHostInput" type="text" required autocomplete="off" spellcheck="false" value="0.0.0.0" aria-describedby="tcpBindHostHint">
-                    </label>
-                    <label class="field"><span>TCP 端口</span>
-                      <input id="tcpListenPortInput" type="number" required min="1" max="65535" step="1" value="2049">
-                    </label>
-                  </div>
-                  <p id="tcpBindHostHint" class="metric-note">0.0.0.0：全部 IPv4 网卡；127.0.0.1：仅本机；也可填写本机指定网卡的 IP。客户端 configure(host=...) 应填写可访问的实际 IP。</p>
-                  <p class="metric-note">保存后自动重启 A，连接会短暂中断，运行中的 QMT 保留。修改端口后，外部 SDK 和 TCP 模式 QMT 也需使用新端口；网页 HTTP 端口保持原值。</p>
-                  <div class="form-actions">
-                    <button id="saveTcpListenerBtn" class="primary" type="submit" disabled>保存并重启 A</button>
-                    <button id="refreshTcpListenerBtn" type="button">刷新状态</button>
-                  </div>
-                  <p id="tcpListenerStatus" class="metric-note" role="status" aria-live="polite">正在读取 TCP 设置…</p>
                 </form>
-              </section>
-              <section class="settings-section" data-settings-tab="log-cleanup">
-                <h3>日志清理</h3>
-                <p class="settings-note">本地服务日志统一写入项目 <code>log/</code> 目录，默认自动保留最近 30 天；根目录旧日志也会纳入过期清理。</p>
-                <form id="logCleanupForm" class="api-serverbar">
-                  <label>保留天数 <input id="logRetentionDays" type="number" min="1" max="3650" step="1" value="30" required></label>
-                  <label class="toggle api-remote-toggle">
-                    <input id="cleanupQmtUserdataLogs" type="checkbox">
-                    <span>清理 QMT userdata/log 过期日志</span>
-                  </label>
-                  <button id="saveLogCleanupBtn" class="primary" type="submit">保存日志设置</button>
-                  <button id="runLogCleanupBtn" type="button">立即清理</button>
-                  <span id="logCleanupStatus" class="metric-note"></span>
-                </form>
-                <h4>按日期查看日志</h4>
-                <p class="settings-note">按文件日期或最后写入日期筛选。旧版连续日志可能跨天；每次显示文件末尾最多 256 KB，不加载整个文件。</p>
-                <form id="logFilesForm" class="api-serverbar">
-                  <label>日期 <input id="logFilesDate" type="date" required></label>
-                  <button type="submit">查询日志</button>
-                  <label>日志文件 <select id="logFileSelect"><option value="">请选择日志文件</option></select></label>
-                  <button id="readLogFileBtn" type="button">查看 / 刷新</button>
-                </form>
-                <p id="logFileStatus" role="status"></p>
-                <pre id="logFileContent" style="max-height:420px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere"></pre>
-              </section>
-              <section class="settings-section" data-settings-tab="qmt-log">
-                <h3>QMT 日志</h3>
-                <p class="settings-note">全局日志开关用于“跟随全局”的绑定。账号独立的开启或关闭设置，请在“绑定 → 编辑”中修改。</p>
-                <form id="qmtLogLanguageForm" class="api-serverbar">
-                  <label class="toggle api-remote-toggle">
-                    <input id="qmtLogEnabled" type="checkbox" checked>
-                    <span>显示 QMT 桥接日志</span>
-                  </label>
+                <div id="accessKeySecretPanel" class="access-key-secret" hidden>
+                  <label class="field"><span id="accessKeySecretLabel">Key 明文</span><input id="accessKeySecret" type="password" readonly autocomplete="off" spellcheck="false"></label>
+                  <div class="form-actions"><button id="showAccessKeySecretBtn" type="button">显示</button><button id="copyAccessKeySecretBtn" type="button">复制</button><button id="hideAccessKeySecretBtn" type="button">关闭并清除</button></div>
+                  <p class="metric-note">仅管理员可查看；查看操作也会留痕。密钥按当前 Windows 用户加密保存，请勿粘贴到 AI 对话中。</p>
+                </div>
+                <div class="access-key-table-wrap"><table class="access-key-table"><thead><tr><th>名称 / Key</th><th>权限 / 账号范围</th><th>限流</th><th>状态 / 最近使用</th><th>操作</th></tr></thead><tbody id="accessKeyRows"></tbody></table></div>
+                <details class="settings-disclosure"><summary>操作审计<span>查看请求记录、拒绝与限流</span></summary><div class="settings-disclosure-body">
+                <p class="metric-note">记录请求、账号、业务参数、结果、拒绝和限流。停用或删除 Key 不删除历史；请求成功表示接口完成，不代表已成交。pending 表示尚未写入完成结果，需核查。</p>
+                <div class="form-actions"><label class="field"><span>按 Key 筛选</span><select id="accessAuditKeyFilter"><option value="">全部 Key（含已删除）</option></select></label><button id="refreshAccessAuditBtn" type="button">刷新审计</button></div>
+                <p id="accessAuditStatus" role="status"></p>
+                <div class="access-key-table-wrap access-audit-table-wrap"><table class="access-key-table"><thead><tr><th>时间 / 来源</th><th>Key / 账号</th><th>操作 / 接口</th><th>结果 / 详情</th></tr></thead><tbody id="accessAuditRows"></tbody></table></div>
+                <div class="form-actions"><button id="previousAccessAuditBtn" type="button">上一页</button><button id="nextAccessAuditBtn" type="button">下一页</button></div>
+                </div></details>
+                <details class="access-key-legacy settings-disclosure"><summary>管理员密钥<span>完整管理权限与首次接入</span></summary>
+                <p class="metric-note">管理员 Key 拥有完整管理权限，请勿交给 MCP 客户端；上方创建的独立 Key 用于细分授权。首次创建前请先配置本 Key 或启用网页登录。</p>
+                <form id="apiKeyForm" class="api-keybar">
                   <label class="field">
-                    <span>显示语言</span>
-                    <select id="qmtLogLanguageSelect">
-                      <option value="zh">中文</option>
-                      <option value="en">English</option>
-                    </select>
+                    <span>API Key</span>
+                    <input id="apiKeyInput" type="password" autocomplete="off" placeholder="自定义或随机生成">
                   </label>
-                  <button id="saveQmtLogLanguageBtn" class="primary" type="submit">保存日志设置</button>
-                  <span id="qmtLogLanguageStatus" class="metric-note"></span>
+                  <button id="generateApiKeyBtn" type="button">随机生成</button>
+                  <button id="toggleApiKeyBtn" type="button">显示</button>
+                  <button id="copyApiKeyBtn" type="button">复制</button>
+                  <button id="saveApiKeyBtn" class="primary" type="button">保存 API Key</button>
+                  <span id="apiKeyStatus" class="metric-note"></span>
+                </form>
+                </details>
+              </section>
+              <section id="settings-remote-management" class="settings-section" data-settings-tab="remote-management" aria-labelledby="settings-title-remote-management" hidden>
+                <div class="settings-page-head">
+                <span class="settings-eyebrow">连接与授权</span><h3 id="settings-title-remote-management">官网远程管理</h3>
+                <p class="metric-note">先在官网个人中心添加部署，配置项目名称、备注与权限并获取 API Key，再回到这里填写。每套部署使用独立的项目 API Key。</p>
+                </div>
+                <p id="remoteConnectionStatus" role="status" aria-live="polite">尚未加载</p>
+                <form id="remoteConnectionForm" class="server-settings-form">
+                  <label class="checkbox-field"><input name="enabled" type="checkbox">启用官网远程管理</label>
+                  <label class="field"><span>官网项目 API Key</span><input name="api_key" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴官网创建的 cfqr_…"></label>
+                  <p id="remoteKeyHint" class="metric-note">请先在官网添加部署并复制 Key。本地不需要输入官网账号密码；此 Key 与本地交易接口 API Key 不同。</p>
+                  <p id="remoteProjectInfo" class="metric-note" hidden></p>
+                  <fieldset><legend>允许官网执行的操作</legend>
+                    <label class="checkbox-field"><input name="queries" type="checkbox">查询持仓、委托与成交</label>
+                    <label class="checkbox-field"><input name="service_control" type="checkbox">启动、停止、重启 CFQuant</label>
+                    <label class="checkbox-field"><input name="qmt_control" type="checkbox">重启绑定账号的 QMT</label>
+                  </fieldset>
+                  <p class="metric-note">操作需同时获得本地与官网授权。CFQuant 启停保留 QMT；远程代理会继续在线，供后续启动使用。</p>
+                  <div class="form-actions"><button type="submit" class="primary">保存接入配置</button><button id="remoteRefresh" type="button">刷新状态</button><a href="https://cfquant.org/remote.html" target="_blank" rel="noopener noreferrer">前往官网创建或管理 Key ↗</a></div>
+                  <p id="remoteConnectionMessage" role="status" aria-live="polite"></p>
                 </form>
               </section>
-              <section class="settings-section" data-settings-tab="python-environment">
-                <h3>CFQuant SDK 安装环境</h3>
-                <p class="settings-note">此设置指定 CFQuant SDK 的安装目标。程序启动、子服务和重启始终使用自带的 Python。</p>
-                <form id="pythonEnvironmentForm" class="api-serverbar">
+              <section id="settings-update" class="settings-section" data-settings-tab="update" aria-labelledby="settings-title-update" hidden>
+                <div class="settings-section-head settings-page-head">
+                  <div>
+                    <span class="settings-eyebrow">维护与更新</span><h3 id="settings-title-update">系统更新</h3>
+                    <p class="settings-note">一次更新完整版本，并把最新 cfquant 核心同步到所有已绑定 QMT 目录。</p>
+                  </div>
+                </div>
+                <div class="update-workspace">
+                  <section class="update-lane">
+                    <div class="update-status-row">
+                      <span id="projectUpdateStatus" class="metric-note" aria-live="polite">未加载项目更新状态</span>
+                    </div>
+                    <div class="update-safety-panel">
+                      <div>
+                        <span>更新保护</span>
+                        <strong>先备份，再更新</strong>
+                        <small>每次更新前自动创建完整回退点。更新期间网页新委托会暂时锁定；系统会先关闭已绑定且正在运行的 QMT，再覆盖入口文件，请在非交易时段操作。</small>
+                        <label class="update-auto-close-option"><input id="updateAutoCloseQmt" type="checkbox" checked> 更新前自动关闭已绑定且正在运行的 QMT</label>
+                      </div>
+                      <span id="projectUpdateBackupSummary" class="metric-note" aria-live="polite">暂无可回退版本</span>
+                    </div>
+                    <div id="projectUpdateVersionInfo" class="update-version-info"></div>
+                    <div class="update-primary-actions">
+                      <button id="runProjectGithubUpdateBtn" class="primary" type="button">立即更新</button>
+                      <button id="refreshProjectUpdateStatusBtn" type="button">刷新版本</button>
+                    </div>
+                    <div class="update-rollback-row">
+                      <div class="update-rollback-copy">
+                        <span>回退版本</span>
+                        <strong>恢复到更新前的项目版本</strong>
+                        <small>回退前会再次备份当前版本；完成后 Web 服务会重启，QMT 入口脚本需要重新启动。</small>
+                      </div>
+                      <label class="field">
+                        <span>可回退版本备份</span>
+                        <select id="projectRollbackBackupSelect"></select>
+                      </label>
+                      <button id="rollbackProjectUpdateBtn" class="danger" type="button">回滚版本并重启</button>
+                    </div>
+                    <details class="update-advanced">
+                      <summary>高级选项</summary>
+                      <div class="update-action-grid">
+                        <label class="field">
+                          <span>GitHub 回退仓库</span>
+                          <input id="projectUpdateRepoInput" type="text" autocomplete="off" value="https://github.com/95ge/cfquant.git" placeholder="owner/repo 或 https://github.com/owner/repo">
+                        </label>
+                        <label class="field compact">
+                          <span>分支 / 标签</span>
+                          <input id="projectUpdateRefInput" type="text" autocomplete="off" value="main" placeholder="main，可空">
+                        </label>
+                      </div>
+                      <div class="update-action-grid">
+                        <label class="field">
+                          <span>完整版本 zip</span>
+                          <input id="projectUpdateZipInput" type="file" accept=".zip,application/zip">
+                        </label>
+                        <button id="uploadProjectZipUpdateBtn" class="primary" type="button">上传 zip 更新</button>
+                      </div>
+                    </details>
+                    <div id="projectUpdateNoticeBox" class="update-notice hidden"></div>
+                    <details class="update-result-details">
+                      <summary>执行结果</summary>
+                      <pre id="projectUpdateResultBox" class="json-box small-json update-result"></pre>
+                    </details>
+                  </section>
+
+                </div>
+              </section>
+              <section id="settings-log-cleanup" class="settings-section" data-settings-tab="log-cleanup" aria-labelledby="settings-title-log-cleanup" hidden>
+                <div class="settings-page-head">
+                <span class="settings-eyebrow">维护与更新</span><h3 id="settings-title-log-cleanup">日志管理</h3>
+                <p class="settings-note">集中管理 QMT 日志显示、本地日志保留与历史记录。</p>
+                </div>
+                <div class="settings-form-block">
+                  <h4>QMT 日志显示</h4>
+                  <p class="settings-note">应用于选择「跟随全局」的绑定。单个账号的日志开关可在「账号绑定 → 编辑」中设置。</p>
+                  <form id="qmtLogLanguageForm" class="settings-stacked-form">
+                    <div class="server-settings-grid">
+                      <label class="toggle api-remote-toggle"><input id="qmtLogEnabled" type="checkbox" checked><span>显示 QMT 桥接日志</span></label>
+                      <label class="field"><span>显示语言</span><select id="qmtLogLanguageSelect"><option value="zh">中文</option><option value="en">English</option></select></label>
+                    </div>
+                    <div class="form-actions"><button id="saveQmtLogLanguageBtn" class="primary" type="submit">保存显示设置</button><span id="qmtLogLanguageStatus" class="metric-note" role="status" aria-live="polite"></span></div>
+                  </form>
+                </div>
+                <div class="settings-form-block">
+                  <h4>日志保留与清理</h4>
+                  <p class="settings-note">服务日志写入项目 <code>log/</code> 目录，默认保留 30 天。清理仅删除超出保留天数的日志，也包含根目录中的旧日志。</p>
+                  <form id="logCleanupForm" class="settings-stacked-form">
+                    <div class="server-settings-grid">
+                      <label class="field"><span>保留天数</span><input id="logRetentionDays" type="number" min="1" max="3650" step="1" value="30" required></label>
+                      <label class="toggle api-remote-toggle"><input id="cleanupQmtUserdataLogs" type="checkbox"><span>同时清理 QMT userdata/log 过期日志</span></label>
+                    </div>
+                    <div class="form-actions"><button id="saveLogCleanupBtn" class="primary" type="submit">保存保留设置</button><button id="runLogCleanupBtn" type="button">立即清理过期日志</button></div>
+                    <p id="logCleanupStatus" class="metric-note" role="status" aria-live="polite"></p>
+                  </form>
+                </div>
+                <div class="settings-form-block">
+                  <h4>查看历史日志</h4>
+                  <p class="settings-note">按文件日期或最后写入日期筛选，每次显示末尾最多 256 KB。连续写入的旧日志可能跨天。</p>
+                  <form id="logFilesForm" class="settings-log-reader">
+                    <label class="field"><span>日期</span><input id="logFilesDate" type="date" required></label><button type="submit">查询日志</button>
+                    <label class="field"><span>日志文件</span><select id="logFileSelect"><option value="">请选择日志文件</option></select></label><button id="readLogFileBtn" type="button">查看 / 刷新</button>
+                  </form>
+                  <p id="logFileStatus" class="metric-note" role="status" aria-live="polite"></p>
+                  <pre id="logFileContent" class="settings-log-content"></pre>
+                </div>
+              </section>
+              <section id="settings-python-environment" class="settings-section" data-settings-tab="python-environment" aria-labelledby="settings-title-python-environment" hidden>
+                <div class="settings-page-head">
+                <span class="settings-eyebrow">维护与更新</span><h3 id="settings-title-python-environment">SDK 安装</h3>
+                <p class="settings-note">将 CFQuant SDK 安装到运行策略的 Python 环境。此设置仅指定 SDK 安装目标，CFQuant 服务仍使用当前启动的 Python。</p>
+                </div>
+                <form id="pythonEnvironmentForm" class="settings-stacked-form">
                   <label class="field">
                     <span>SDK 安装目标</span>
                     <select id="settingsPythonEnvironmentMode"><option value="default">仅使用程序自带环境</option><option value="custom">安装 SDK 到指定 Python</option></select>
@@ -1380,36 +1405,16 @@
                     <span>Python 解释器路径</span>
                     <input id="settingsPythonExecutable" autocomplete="off" placeholder="例如 D:\Python311\python.exe">
                   </label>
-                  <button id="savePythonEnvironmentBtn" class="primary" type="submit">保存 Python 环境</button>
+                  <div class="form-actions"><button id="savePythonEnvironmentBtn" class="primary" type="submit">保存安装设置</button>
+                  </div>
                   <span id="pythonEnvironmentStatus" class="metric-note" role="status"></span>
                 </form>
                 <div id="settingsQmtDependencies" class="qmt-dependency-status hidden"></div>
               </section>
-              <section class="settings-section" data-settings-tab="transport">
-                <h3>通信模式</h3>
-                <div class="api-serverbar">
-                  <label class="field">
-                    <span>当前模式</span>
-                    <select id="transportModeSelect2">
-                      <option value="ctypes">通用模式（ctypes 单桥）</option>
-                      <option value="lite">极致模式（纯 ctypes 自包含）</option>
-                      <option value="socket">高级模式（两个 QMT）</option>
-                    </select>
-                  </label>
-                  <button id="saveTransportModeBtn" class="primary" type="button">保存模式</button>
-                  <button id="startPipeHubBtn" type="button">启动 PipeHub</button>
-                  <button id="stopPipeHubBtn" type="button">停止 PipeHub</button>
-                  <span id="transportStatusText" class="metric-note"></span>
-                </div>
-                <div id="pipeHubStatusBox" class="guide-callout">
-                  <strong>PipeHub 状态</strong>
-                  <span>--</span>
-                </div>
-              </section>
-              <section class="settings-section" data-settings-tab="system-info">
-                <div class="settings-section-head">
+              <section id="settings-system-info" class="settings-section" data-settings-tab="system-info" aria-labelledby="settings-title-system-info" hidden>
+                <div class="settings-section-head settings-page-head">
                   <div>
-                    <h3>系统信息</h3>
+                    <span class="settings-eyebrow">维护与更新</span><h3 id="settings-title-system-info">系统信息</h3>
                     <p class="settings-note">查看当前 Web 服务加载的版本、安装目录和启动脚本位置。</p>
                   </div>
                   <button id="refreshSystemInfoBtn" type="button">刷新</button>
@@ -1478,78 +1483,43 @@
                   </section>
                 </div>
               </section>
-              <section class="settings-section" data-settings-tab="update">
-                <div class="settings-section-head">
-                  <div>
-                    <h3>系统更新</h3>
-                    <p class="settings-note">一次更新完整版本，并把最新 cfquant 核心同步到所有已绑定 QMT 目录。</p>
-                  </div>
+              <section id="settings-profile" class="settings-section" data-settings-tab="profile" aria-labelledby="settings-title-profile" hidden>
+                <div class="settings-page-head">
+                <span class="settings-eyebrow">个人设置</span><h3 id="settings-title-profile">个人资料</h3>
+                <p class="settings-note">自定义控制台中的显示名称与头像。</p>
                 </div>
-                <div class="update-workspace">
-                  <section class="update-lane">
-                    <div class="update-lane-head">
-                      <div>
-                        <span>版本信息</span>
-                        <strong>完整版本更新</strong>
-                        <small>更新完成后，请完全退出并重启 QMT 加载新版本。</small>
-                      </div>
+                <div class="profile-settings">
+                  <div class="profile-preview">
+                    <img id="profileAvatarPreview" src="/avatars/market-blue.svg" alt="">
+                    <div>
+                      <strong id="profilePreviewName">管理员</strong>
+                      <span id="profileAvatarMeta">内置头像</span>
                     </div>
-                    <div class="update-status-row">
-                      <span id="projectUpdateStatus" class="metric-note" aria-live="polite">未加载项目更新状态</span>
-                    </div>
-                    <div class="update-safety-panel">
-                      <div>
-                        <span>更新保护</span>
-                        <strong>先备份，再更新</strong>
-                        <small>每次更新前自动创建完整回退点。更新期间网页新委托会暂时锁定；系统会先关闭已绑定且正在运行的 QMT，再覆盖入口文件，请在非交易时段操作。</small>
-                        <label class="update-auto-close-option"><input id="updateAutoCloseQmt" type="checkbox" checked> 更新前自动关闭已绑定且正在运行的 QMT</label>
-                      </div>
-                      <span id="projectUpdateBackupSummary" class="metric-note" aria-live="polite">暂无可回退版本</span>
-                    </div>
-                    <div id="projectUpdateVersionInfo" class="update-version-info"></div>
-                    <div class="update-primary-actions">
-                      <button id="runProjectGithubUpdateBtn" class="primary" type="button">立即更新</button>
-                      <button id="refreshProjectUpdateStatusBtn" type="button">刷新版本</button>
-                    </div>
-                    <div class="update-rollback-row">
-                      <div class="update-rollback-copy">
-                        <span>回退版本</span>
-                        <strong>恢复到更新前的项目版本</strong>
-                        <small>回退前会再次备份当前版本；完成后 Web 服务会重启，QMT 入口脚本需要重新启动。</small>
-                      </div>
+                  </div>
+                  <form id="userProfileForm" class="profile-form">
+                    <label class="field">
+                      <span>显示名称</span>
+                      <input id="profileDisplayNameInput" type="text" maxlength="40" autocomplete="off" placeholder="管理员">
+                    </label>
+                    <div class="profile-upload-row">
                       <label class="field">
-                        <span>可回退版本备份</span>
-                        <select id="projectRollbackBackupSelect"></select>
+                        <span>上传头像</span>
+                        <input id="profileAvatarFileInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif">
                       </label>
-                      <button id="rollbackProjectUpdateBtn" class="danger" type="button">回滚版本并重启</button>
+                      <button id="uploadUserAvatarBtn" type="button">上传头像</button>
                     </div>
-                    <details class="update-advanced">
-                      <summary>高级选项</summary>
-                      <div class="update-action-grid">
-                        <label class="field">
-                          <span>GitHub 回退仓库</span>
-                          <input id="projectUpdateRepoInput" type="text" autocomplete="off" value="https://github.com/95ge/cfquant.git" placeholder="owner/repo 或 https://github.com/owner/repo">
-                        </label>
-                        <label class="field compact">
-                          <span>分支 / 标签</span>
-                          <input id="projectUpdateRefInput" type="text" autocomplete="off" value="main" placeholder="main，可空">
-                        </label>
+                    <div class="profile-avatar-picker">
+                      <div class="profile-avatar-picker-head">
+                        <strong>内置头像</strong>
+                        <span>选择后点击保存资料生效</span>
                       </div>
-                      <div class="update-action-grid">
-                        <label class="field">
-                          <span>完整版本 zip</span>
-                          <input id="projectUpdateZipInput" type="file" accept=".zip,application/zip">
-                        </label>
-                        <button id="uploadProjectZipUpdateBtn" class="primary" type="button">上传 zip 更新</button>
-                      </div>
-                    </details>
-                    <div id="projectUpdateNoticeBox" class="update-notice hidden"></div>
-                    <details class="update-result-details">
-                      <summary>执行结果</summary>
-                      <pre id="projectUpdateResultBox" class="json-box small-json update-result"></pre>
-                    </details>
-                  </section>
-
+                      <div id="builtinAvatarGrid" class="builtin-avatar-grid"></div>
+                    </div>
+                    <div class="profile-actions">
+                      <span id="userProfileStatus" class="metric-note"></span>
+                      <button id="saveUserProfileBtn" class="primary" type="submit">保存资料</button>
+                    </div>
+                  </form>
                 </div>
               </section>
             </div>
@@ -2875,9 +2845,9 @@ else:
                     <h3>配置步骤</h3>
                     <ol class="guide-list detailed">
                       <li>在“绑定”页编辑账号，打开“同账号独立市场路由”。</li>
-                      <li>分别填写上海、深圳 QMT 的 <code>bin.x64</code> 目录。</li>
-                      <li>保存后确认两个目录生成市场身份文件。</li>
-                      <li>上海 QMT 加载 <code>_SH.py</code>，深圳 QMT 加载 <code>_SZ.py</code>。</li>
+                      <li>在“账号与目录”填写一个 QMT 的 <code>bin.x64</code> 目录，沪深策略共用此目录。</li>
+                      <li>按需填写上海、深圳中心绑定 Key；保存后同一目录生成两份市场身份文件。</li>
+                      <li>同一 QMT 内分别加载 <code>_SH.py</code>、<code>_SZ.py</code>，对应上海、深圳中心绑定。</li>
                       <li>深圳入口需挂在深市标的运行，例如 <code>SZ399001</code> 或 <code>000001.SZ</code>；不要把 <code>_SZ.py</code> 挂在 <code>SH000300</code> 上。</li>
                     </ol>
                   </div>
@@ -3242,6 +3212,11 @@ else:
           <button id="closeBindingDialogBtn" type="button" aria-label="关闭绑定编辑">关闭</button>
         </div>
       </div>
+      <div id="bindingDraftBanner" class="binding-draft-banner" hidden>
+        <span id="bindingDraftMessage"></span>
+        <button id="restoreBindingDraftBtn" type="button">恢复草稿</button>
+        <button id="deleteBindingDraftBtn" type="button">删除草稿</button>
+      </div>
       <form id="bindingForm" class="form-grid binding-dialog-form">
         <label class="field">
           <span>账号名称（可选）</span>
@@ -3250,7 +3225,7 @@ else:
         <label class="field">
           <span>资金账号</span>
           <input id="bindingAccountId" name="account_id" placeholder="请输入资金账号" autocomplete="off">
-          <small>用于资金、持仓查询和交易。国信 iQuant 的资金账号与 QMT 登录账号不同，需分别填写。</small>
+          <small>用于资金、持仓查询和交易。资金账号与 QMT 登录用户名可能不同，请分别填写。</small>
         </label>
         <label class="field">
           <span>账户类型</span>
@@ -3541,7 +3516,7 @@ else:
           <summary class="market-routing-head">
             <div>
               <strong>同账号独立市场路由</strong>
-              <small>同一资金账号拆成上海、深圳两个 QMT 交易端时使用；持仓查询子账号 Key 只用于独立市场脚本。</small>
+              <small>同一 QMT 内按两地中心绑定运行两套策略：SH 负责上海股票，SZ 负责深圳股票，共用“账号与目录”中的 QMT 目录。</small>
             </div>
           </summary>
           <div class="market-routing-body">
@@ -3549,23 +3524,24 @@ else:
               <input id="bindingMarketRoutingEnabled" name="market_routing_enabled" type="checkbox">
               <span>开启同账号独立市场路由</span>
             </label>
+            <p class="metric-note">普通 QMT 保持关闭；仅为已开通沪深两地中心的账号启用，不按券商或客户端名称区分。启用后请分别填写 QMT 中对应的上海、深圳中心绑定 Key，供各自策略和持仓查询使用。</p>
             <div class="market-route-groups">
               <section class="market-route-group">
                 <div class="market-route-title">
                   <strong>SH 上海</strong>
-                  <span>上海交易端</span>
+                  <span>上海策略 · 共用主 QMT</span>
                 </div>
                 <div class="market-route-fields">
-                  <label class="field wide">
-                    <span>交易端目录</span>
-                    <input id="bindingMarketShQmtDir" name="market_sh_qmt_dir" placeholder="D:\上海QMT交易端 或 D:\上海QMT交易端\bin.x64" autocomplete="off">
+                  <label class="field wide legacy-market-directory" hidden>
+                    <span>已有上海分端目录（兼容旧配置）</span>
+                    <input id="bindingMarketShQmtDir" name="market_sh_qmt_dir" autocomplete="off">
                   </label>
                   <label class="field">
                     <span>bridge_id（可选）</span>
                     <input id="bindingMarketShBridgeId" name="market_sh_bridge_id" placeholder="自动生成" autocomplete="off">
                   </label>
                   <label class="field">
-                    <span>持仓查询子账号 Key（可选）</span>
+                    <span>上海中心绑定 Key（可选）</span>
                     <input id="bindingMarketShPositionAccountId" name="market_sh_position_account_id" placeholder="2____10501____98101____49____资金账号____" autocomplete="off">
                   </label>
                 </div>
@@ -3573,19 +3549,19 @@ else:
               <section class="market-route-group">
                 <div class="market-route-title">
                   <strong>SZ 深圳</strong>
-                  <span>深圳交易端</span>
+                  <span>深圳策略 · 共用主 QMT</span>
                 </div>
                 <div class="market-route-fields">
-                  <label class="field wide">
-                    <span>交易端目录</span>
-                    <input id="bindingMarketSzQmtDir" name="market_sz_qmt_dir" placeholder="D:\深圳QMT交易端 或 D:\深圳QMT交易端\bin.x64" autocomplete="off">
+                  <label class="field wide legacy-market-directory" hidden>
+                    <span>已有深圳分端目录（兼容旧配置）</span>
+                    <input id="bindingMarketSzQmtDir" name="market_sz_qmt_dir" autocomplete="off">
                   </label>
                   <label class="field">
                     <span>bridge_id（可选）</span>
                     <input id="bindingMarketSzBridgeId" name="market_sz_bridge_id" placeholder="自动生成" autocomplete="off">
                   </label>
                   <label class="field">
-                    <span>持仓查询子账号 Key（可选）</span>
+                    <span>深圳中心绑定 Key（可选）</span>
                     <input id="bindingMarketSzPositionAccountId" name="market_sz_position_account_id" placeholder="2____10502____98102____49____资金账号____" autocomplete="off">
                   </label>
                 </div>
@@ -3607,6 +3583,7 @@ else:
         <div class="binding-dialog-actions">
           <button id="reinitializeSetupBtn" type="button">重新初始化默认配置</button>
           <span id="bindingDialogHint" class="metric-note"></span>
+          <button id="saveBindingDraftBtn" type="button">暂存草稿</button>
           <button id="cancelBindingDialogBtn" type="button">取消</button>
           <button class="primary" type="submit">保存绑定</button>
         </div>
@@ -3762,7 +3739,8 @@ else:
   <script src="/trading-monitor.js?v=20261111_runtime_window_01"></script>
   <script src="/navigation.js?v=web_20261108_nav_03"></script>
   <script src="/activity-log.js?v=web_20261108_logs_01"></script>
-  <script src="/app.js?v=web_20261203_01"></script>
+  <script src="/binding-drafts.js?v=20261206_01"></script>
+  <script src="/app.js?v=0.2.93"></script>
   <script src="/remote-management.js?v=20261103"></script>
 </body>
 </html>

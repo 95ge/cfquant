@@ -49,24 +49,9 @@ def _configure_console_encoding():
 
 
 def _package_version():
-    project_file = Path(__file__).resolve().parent.parent / "pyproject.toml"
-    try:
-        for line in project_file.read_text(encoding="utf-8").splitlines():
-            if line.strip().startswith("version"):
-                name, value = line.split("=", 1)
-                if name.strip() == "version":
-                    return value.strip().strip('"').strip("'")
-    except Exception:
-        pass
-
-    try:
-        from importlib import metadata
-
-        dist = metadata.distribution("cfquant")
-        return dist.version
-    except Exception:
-        pass
-    return "unknown"
+    # Distribution metadata is built from this same value. Source/overlay
+    # updates can leave old dist-info behind; report the code actually loaded.
+    return CORE_VERSION
 
 
 def _port(value):

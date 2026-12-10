@@ -407,6 +407,11 @@ LITE_OBJECT_QUERY_METHODS = {
         "_first_present",
         "_smt_response_data",
         "_smt_request",
+        "_generic_xttrader_call",
+        "_account_record_type",
+        "_account_record_status",
+        "_account_record_value",
+        "_query_account_records",
     ):
         replacement = _method_source(core, "TxTradeBridge", name)
         replacement = replacement.replace("account_routing.subscribe(", "account_route_subscribe(")

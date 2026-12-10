@@ -1,7 +1,9 @@
 """SDK独立中心路由的自动化回归测试。"""
 
+import json
 import queue
 import threading
+from types import SimpleNamespace
 
 import pytest
 
@@ -169,3 +171,154 @@ def test_bound_trader_preserves_explicit_request_identity_and_input(wire, explic
         assert explicit == original
     finally:
         trader.stop()
+
+
+@pytest.fixture
+def stale_account_routes(tmp_path, monkeypatch):
+    from cfquant import xttrader
+    from cfquant.bridge_center import CenterRoutes
+
+    local = tmp_path / 'cfquant_web_config.json'
+    local.write_text(json.dumps({'account_configs': {'old': {
+        'account_id': 'TEST_CREDIT', 'account_type': 'CREDIT',
+        'bridge_id': 'old-local', 'enabled': True,
+    }}}), encoding='utf-8')
+    monkeypatch.setattr(xttrader, '_account_bridge_config_paths', lambda: [str(local)])
+    monkeypatch.setattr(xttrader, '_account_bridge_cache', {})
+    monkeypatch.setitem(config._config, 'transport', 'center')
+    monkeypatch.setitem(config._config, 'host', '192.0.2.1')
+    monkeypatch.setitem(config._config, 'bridge_id', 'default')
+    rows = {'remote': dict(account_id='TEST_CREDIT', account_type='CREDIT',
+                           bridge_id='default', enabled=True, mode='lite')}
+    routes = CenterRoutes()
+    monkeypatch.setattr(routes, 'read', lambda: {'account_configs': rows})
+    sent, resolved, receivers = [], [], {}
+
+    class MemoryTx:
+        def __init__(self, *args, **kwargs):
+            self.Q = queue.Queue()
+        def start_tx(self):
+            pass
+        def start_txg(self, channel):
+            receivers[channel] = self
+        def push(self, key, raw, channel):
+            assert channel == 'cfquant.center.request'
+            msg = loads_message(raw)
+            sent.append(msg)
+            action, params = msg['action'], msg['params']
+            try:
+                route = routes.resolve(params.get('action', action), params)
+            except ValueError as error:
+                self.Q.put(pack_response(msg['id'], ok=False, error=error))
+                return
+            resolved.append(route)
+            if action == 'cfquant.center.route':
+                result = route
+            elif action == 'xttrader.query_stock_asset':
+                result = {'cash': 123.0}
+            elif action == 'xttrader.query_stock_positions':
+                result = [{'stock_code': '000001.SZ', 'volume': 100}]
+            elif action == 'cfquant.account_subscription_status':
+                result = {'subscribed': True}
+            else:
+                assert action in ('xttrader.subscribe', 'xttrader.unsubscribe')
+                result = 0
+            self.Q.put(pack_response(msg['id'], result=result))
+        def close(self):
+            self.Q.put(None)
+
+    monkeypatch.setattr(client, '_transport_factory', lambda: MemoryTx)
+    return SimpleNamespace(rows=rows, sent=sent, resolved=resolved, receivers=receivers)
+
+
+@pytest.mark.parametrize('transport', ['auto', 'center', 'tcp', 'socket'])
+@pytest.mark.parametrize('warm_cache', [False, True])
+@pytest.mark.parametrize('remote_bridge', ['default', 'server-bridge'])
+def test_center_ignores_stale_local_mapping_through_account_lifecycle(
+        monkeypatch, stale_account_routes, transport, warm_cache, remote_bridge):
+    from cfquant import xttrader
+    from cfquant.bridge_center import account_channel
+    from cfquant.protocol import pack_event
+    from cfquant.xttype import StockAccount
+
+    env = stale_account_routes
+    env.rows['remote']['bridge_id'] = remote_bridge
+    monkeypatch.setitem(config._config, 'transport', transport)
+    if warm_cache:
+        assert xttrader._account_bridge_pairs()['TEST_CREDIT'] == 'old-local'
+    # Center routing must not even read a leftover deployment file.
+    monkeypatch.setattr(xttrader, '_account_bridge_pairs',
+                        lambda: pytest.fail('center SDK consulted local account mappings'))
+    account = StockAccount('TEST_CREDIT', 'CREDIT')
+    trader = XtQuantTrader(account=account)
+    trader._subscription_interval = 60
+    received, assets = threading.Event(), []
+    def on_asset(asset):
+        assets.append(asset.cash)
+        received.set()
+    trader.callback.on_stock_asset = on_asset
+    try:
+        trader.start()
+        assert trader.query_stock_asset(account).cash == 123.0
+        assert trader.query_stock_positions(account)[0].volume == 100
+        channel = account_channel(remote_bridge, 'TEST_CREDIT', 'CREDIT')
+        env.receivers[channel].Q.put(pack_event('trader:on_stock_asset', {
+            'account_id': 'TEST_CREDIT', 'account_type': 3, 'cash': 456.0,
+        }))
+        assert received.wait(2)
+        assert assets == [456.0]
+        subscription_key, payload = next(iter(trader._subscribed_accounts.items()))
+        assert trader._renew_account_subscription(trader._get_client(), payload,
+                   subscription_key, threading.Event(), {}) == 0
+        assert all(route['bridge_id'] == remote_bridge for route in env.resolved)
+        assert all('bridge_id' not in msg['params']['account'] for msg in env.sent)
+        trader.stop()
+        trader.start()
+        assert trader.query_stock_asset(account).cash == 123.0
+    finally:
+        trader.stop()
+
+
+@pytest.mark.parametrize('explicit_bridge', ['default', 'wrong-bridge'])
+def test_center_preserves_explicit_account_bridge(stale_account_routes, explicit_bridge):
+    from cfquant.xttype import StockAccount
+
+    env = stale_account_routes
+    account = StockAccount('TEST_CREDIT', 'CREDIT', bridge_id=explicit_bridge)
+    trader = XtQuantTrader(account=account)
+    try:
+        if explicit_bridge == 'default':
+            trader.start()
+            assert trader.query_stock_asset(account).cash == 123.0
+        else:
+            with pytest.raises(client.CfquantError, match='no enabled account matches'):
+                trader.start()
+            assert len(env.sent) == 1  # Never retry with a different identity.
+        assert all(msg['params']['account']['bridge_id'] == explicit_bridge for msg in env.sent)
+    finally:
+        trader.stop()
+
+
+def test_center_rejects_ambiguous_account_instead_of_using_local_mapping(stale_account_routes):
+    from cfquant.xttype import StockAccount
+
+    env = stale_account_routes
+    env.rows['other'] = dict(env.rows['remote'], bridge_id='old-local')
+    trader = XtQuantTrader(account=StockAccount('TEST_CREDIT', 'CREDIT'))
+    try:
+        with pytest.raises(client.CfquantError, match='ambiguous account route'):
+            trader.start()
+        assert len(env.sent) == 1
+    finally:
+        trader.stop()
+
+
+@pytest.mark.parametrize('transport', ['pipe', 'ctypes', 'named_pipe', 'named-pipe', 'direct_tcp'])
+def test_direct_transport_keeps_local_account_mapping(monkeypatch, stale_account_routes, transport):
+    from cfquant.xttrader import _account_payload
+    from cfquant.xttype import StockAccount
+
+    monkeypatch.setitem(config._config, 'transport', transport)
+    assert _account_payload(StockAccount('TEST_CREDIT', 'CREDIT'))['bridge_id'] == 'old-local'
+    explicit = StockAccount('TEST_CREDIT', 'CREDIT', bridge_id='explicit')
+    assert _account_payload(explicit)['bridge_id'] == 'explicit'

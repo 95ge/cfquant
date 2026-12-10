@@ -1,4 +1,4 @@
-const FRONTEND_VERSION = 'web_20261203_01';
+const FRONTEND_VERSION = '0.2.93';
 
 const state = {
   accountId: '',
@@ -11,7 +11,7 @@ const state = {
   defaultBridgeId: 'default',
   queryChannel: 'normal',
   currentView: 'overview',
-  settingsTab: 'api-key',
+  settingsTab: 'tcp-listener',
   statusTimer: null,
   accountCacheRefreshInFlight: false,
   lastOrderConfirm: '',
@@ -380,7 +380,7 @@ function qmtDeploymentTargets(values = {}) {
       ...values, market_bridges: values.marketBridges || values.market_bridges || {},
     });
     return ['SH', 'SZ'].map((market) => ({
-      role: `${QMT_MARKET_LABELS[market]} QMT`, qmt_dir: qmtDeploymentPath(routes[market].qmt_dir || ''),
+      role: `${QMT_MARKET_LABELS[market]}策略`, qmt_dir: qmtDeploymentPath(routes[market].qmt_dir || values.qmtDir || values.qmt_dir || ''),
     }));
   }
   if (isAdvancedTransportMode(values.mode)) {
@@ -3326,7 +3326,7 @@ function bindingSaveSummary({
   if (!configBool(enabled, true)) parts.push('已禁用，不参与路由');
   if (marketRoutingEnabled) {
     const missing = ['SH', 'SZ'].filter((market) => !String(marketBridges && marketBridges[market] && marketBridges[market].qmt_dir || '').trim());
-    parts.push(missing.length ? `市场路由已启用，${missing.join('/')}目录未填写` : '市场路由已启用，SH/SZ目录已记录');
+    parts.push(missing.length && !qmtDir ? '市场路由已启用，请填写主 QMT 目录' : '市场路由已启用，SH/SZ 分别运行独立策略');
   } else {
     parts.push(qmtDir ? 'QMT目录已记录' : 'QMT目录未填写');
   }
@@ -3801,6 +3801,11 @@ function renderSystemInfo(info = null, versionInfo = null) {
     : '运行该 bat 可以启动当前 Web 服务。';
 
   setSystemInfoText('systemInfoVersion', versionText);
+  const settingsVersion = $('settingsVersion');
+  if (settingsVersion) {
+    settingsVersion.textContent = coreVersion ? `v${coreVersion}` : '';
+    settingsVersion.hidden = !coreVersion;
+  }
   setSystemInfoText('systemInfoVersionMeta', versionMeta || '当前进程正在使用的版本信息');
   setSystemInfoText('systemInfoUpdatedAt', updatedAt || '--');
   setSystemInfoText('systemInfoCheckedAt', checkedAt);
@@ -5348,7 +5353,10 @@ async function handleManagedAccessKey(event) {
       await refreshAccessAudit(true);
     } else if (action === 'audit') {
       $('accessAuditKeyFilter').value = key.id;
+      const disclosure = $('accessAuditKeyFilter').closest('details');
+      if (disclosure) disclosure.open = true;
       await refreshAccessAudit(true);
+      $('accessAuditKeyFilter').focus({ preventScroll: true });
       $('accessAuditStatus').scrollIntoView({block:'nearest'});
     } else {
       if (action === 'delete' && !window.confirm(`删除“${key.name}”后，此 Key 将立即失效，操作历史保留。确定删除？`)) return;
@@ -5600,49 +5608,6 @@ function renderServerAccess(info) {
   updateApiRequestPreview();
 }
 
-function bindTransportControls() {
-  const select1 = $('transportModeSelect');
-  const select2 = $('transportModeSelect2');
-  const saveBtn = $('saveTransportModeBtn');
-  const startBtn = $('startPipeHubBtn');
-  const stopBtn = $('stopPipeHubBtn');
-  if (select1) {
-    select1.addEventListener('change', () => {
-      if (select2) select2.value = select1.value;
-    });
-  }
-  if (select2) {
-    select2.addEventListener('change', () => {
-      if (select1) select1.value = select2.value;
-    });
-  }
-  if (saveBtn) {
-    saveBtn.addEventListener('click', () => {
-      saveTransportModeFromUi().catch((error) => log('通信模式保存失败', { error: error.message }));
-    });
-  }
-  if (startBtn) {
-    startBtn.addEventListener('click', () => {
-      api('/api/pipe-hub/start', { method: 'POST', body: '{}' })
-        .then((data) => {
-          renderPipeHub(data);
-          log('PipeHub 已启动', data);
-        })
-        .catch((error) => log('PipeHub 启动失败', { error: error.message }));
-    });
-  }
-  if (stopBtn) {
-    stopBtn.addEventListener('click', () => {
-      api('/api/pipe-hub/stop', { method: 'POST', body: '{}' })
-        .then((data) => {
-          renderPipeHub(data);
-          log('PipeHub 已停止', data);
-        })
-        .catch((error) => log('PipeHub 停止失败', { error: error.message }));
-    });
-  }
-}
-
 function renderTransport(info) {
   const transport = (info && info.transport) || info || {};
   const nextMode = transport.mode || info && info.mode;
@@ -5692,21 +5657,6 @@ function renderTransport(info) {
     const labelNode = $('transportStatusLabel');
     if (labelNode) labelNode.textContent = isCtypesTransportMode(currentMode) ? `${transportModeLabel(currentMode, true)}端` : '高级模式';
   }
-  const select1 = $('transportModeSelect');
-  const select2 = $('transportModeSelect2');
-  [select1, select2].forEach((select) => {
-    if (select) select.value = currentMode;
-  });
-  const statusText = $('transportStatusText');
-  if (statusText) {
-    const requestScope = summary.request_scope || transportModeRequestScope(currentMode);
-    statusText.textContent = `${label}（${detailLabel}），${requestScope}`;
-  }
-  const startPipeHubBtn = $('startPipeHubBtn');
-  const stopPipeHubBtn = $('stopPipeHubBtn');
-  [startPipeHubBtn, stopPipeHubBtn].forEach((button) => {
-    if (button) button.disabled = button.dataset.runtimeDisabled === 'true';
-  });
   const startTcpBtn = $('tcpStartBtn');
   const stopTcpBtn = $('tcpStopBtn');
   if (startTcpBtn) startTcpBtn.disabled = startTcpBtn.dataset.runtimeDisabled === 'true';
@@ -5752,17 +5702,6 @@ function syncTransportChannelControls() {
 
 function renderPipeHub(info) {
   state.pipeHubStatus = info || null;
-  const box = $('pipeHubStatusBox');
-  if (!box) return;
-  const lines = [
-    `运行：${info && info.running ? '是' : '否'}`,
-    `管道：${info && info.pipe_name ? info.pipe_name : '--'}`,
-    `进程：${info && info.process_pid ? info.process_pid : '--'}`,
-    `QMT 连接：${info && info.status && info.status.qmt_connected ? '是' : '否'}`,
-    `待处理请求：${info && info.status && info.status.pending_count !== undefined ? info.status.pending_count : '--'}`,
-  ];
-  const span = box.querySelector('span');
-  if (span) span.textContent = lines.join('；');
 }
 
 async function saveServerAccessFromUi(source = 'api', options = {}) {
@@ -5899,18 +5838,6 @@ async function resetWebAuthPasswordFromUi() {
   }
 }
 
-async function saveTransportModeFromUi() {
-  const mode = ($('transportModeSelect2') && $('transportModeSelect2').value) || ($('transportModeSelect') && $('transportModeSelect').value) || 'ctypes';
-  const data = await api('/api/transport', {
-    method: 'POST',
-    body: JSON.stringify({ mode, bridge_id: selectedBridge() }),
-  });
-  renderPipeHub(await api('/api/pipe-hub').catch(() => null));
-  renderTransport(data);
-  await refreshStatus().catch((error) => log('通信模式保存后状态刷新失败', { error: error.message }));
-  log('通信模式已保存', { mode });
-}
-
 async function refreshTransport() {
   try {
     const data = await api('/api/transport');
@@ -5920,8 +5847,6 @@ async function refreshTransport() {
     return data;
   } catch (error) {
     setStatus('transportStatus', false, error.message);
-    const statusText = $('transportStatusText');
-    if (statusText) statusText.textContent = error.message;
     return null;
   }
 }
@@ -6010,6 +5935,10 @@ function syncPythonEnvironmentField(prefix) {
   const custom = mode.value === 'custom';
   input.classList.toggle('hidden', !custom);
   input.disabled = !custom;
+  if (prefix === 'settings') {
+    input.closest('.field').hidden = !custom;
+    $('savePythonEnvironmentBtn').textContent = custom ? '保存并安装 SDK' : '保存安装设置';
+  }
   if (custom) input.required = true;
   else input.required = false;
 }
@@ -9043,7 +8972,7 @@ function setView(view, monitorAuthorized = false) {
   });
   syncHomeToolbar();
   if (view === 'settings') {
-    setSettingsTab(state.settingsTab || localStorage.getItem(SETTINGS_TAB_KEY) || 'api-key', false);
+    setSettingsTab(state.settingsTab || localStorage.getItem(SETTINGS_TAB_KEY) || 'tcp-listener', false);
   }
   if (state.appStarted && view === 'status') {
     refreshStatus().catch((error) => log('状态刷新失败', { error: error.message }));
@@ -9368,7 +9297,7 @@ function normalizeMarketRoutes(config = {}) {
       routes[market] = {
         market,
         bridge_id: String(row.bridge_id || row.id || '').trim(),
-        qmt_dir: String(row.qmt_dir || row.python_dir || '').trim(),
+        qmt_dir: String(row.qmt_dir || row.python_dir || config.qmt_dir || config.qmtDir || '').trim(),
         position_account_key: accountKey,
         query_account_key: accountKey,
         account_unit_key: accountKey,
@@ -9380,7 +9309,7 @@ function normalizeMarketRoutes(config = {}) {
       routes[market] = {
         market,
         bridge_id: '',
-        qmt_dir: '',
+        qmt_dir: String(config.qmt_dir || config.qmtDir || '').trim(),
         position_account_key: '',
         query_account_key: '',
         account_unit_key: '',
@@ -9398,8 +9327,13 @@ function isMarketRoutingEnabled(config = {}) {
   if (Object.prototype.hasOwnProperty.call(config, 'market_routing_enabled')) {
     return configBool(config.market_routing_enabled, false);
   }
-  const routes = normalizeMarketRoutes(config);
-  return Object.values(routes).some((route) => route.bridge_id || route.qmt_dir);
+  // Legacy rows can omit the switch. Only explicit market routes imply it;
+  // the shared main directory is not evidence of independent centers.
+  const routes = config.market_bridges || config.market_routes || {};
+  return ['SH', 'SZ'].some(market => {
+    const route = routes[market] || routes[market.toLowerCase()];
+    return route && typeof route === 'object' && (route.bridge_id || route.id || route.qmt_dir || route.python_dir);
+  });
 }
 
 function marketRouteSummary(config = {}) {
@@ -10288,12 +10222,12 @@ async function saveCurrentAccountPair() {
   const marketBridges = {
     SH: {
       bridge_id: form && form.market_sh_bridge_id ? form.market_sh_bridge_id.value.trim() : '',
-      qmt_dir: form && form.market_sh_qmt_dir ? form.market_sh_qmt_dir.value.trim() : '',
+      qmt_dir: form?.market_sh_qmt_dir?.value.trim() || qmtDir,
       ...marketPositionAccountPayload(form && form.market_sh_position_account_id ? form.market_sh_position_account_id.value : ''),
     },
     SZ: {
       bridge_id: form && form.market_sz_bridge_id ? form.market_sz_bridge_id.value.trim() : '',
-      qmt_dir: form && form.market_sz_qmt_dir ? form.market_sz_qmt_dir.value.trim() : '',
+      qmt_dir: form?.market_sz_qmt_dir?.value.trim() || qmtDir,
       ...marketPositionAccountPayload(form && form.market_sz_position_account_id ? form.market_sz_position_account_id.value : ''),
     },
   };
@@ -10681,10 +10615,10 @@ function syncBindingForm() {
   if (form.enabled) form.enabled.checked = config ? accountConfigEnabled(config) : true;
   const routes = normalizeMarketRoutes(config || {});
   if (form.market_routing_enabled) form.market_routing_enabled.checked = isMarketRoutingEnabled(config || {});
-  if (form.market_sh_qmt_dir) form.market_sh_qmt_dir.value = qmtDeploymentPath(routes.SH.qmt_dir || '');
+  if (form.market_sh_qmt_dir) form.market_sh_qmt_dir.value = routes.SH.qmt_dir && !qmtDirsAreSame(routes.SH.qmt_dir, form.qmt_dir.value) ? qmtDeploymentPath(routes.SH.qmt_dir) : '';
   if (form.market_sh_bridge_id) form.market_sh_bridge_id.value = routes.SH.bridge_id || '';
   if (form.market_sh_position_account_id) form.market_sh_position_account_id.value = marketPositionAccountValue(routes.SH);
-  if (form.market_sz_qmt_dir) form.market_sz_qmt_dir.value = qmtDeploymentPath(routes.SZ.qmt_dir || '');
+  if (form.market_sz_qmt_dir) form.market_sz_qmt_dir.value = routes.SZ.qmt_dir && !qmtDirsAreSame(routes.SZ.qmt_dir, form.qmt_dir.value) ? qmtDeploymentPath(routes.SZ.qmt_dir) : '';
   if (form.market_sz_bridge_id) form.market_sz_bridge_id.value = routes.SZ.bridge_id || '';
   if (form.market_sz_position_account_id) form.market_sz_position_account_id.value = marketPositionAccountValue(routes.SZ);
   if (form.qmt_auto_login) {
@@ -10734,10 +10668,10 @@ function fillBindingForm(values = {}) {
   if (form.enabled) form.enabled.checked = configBool(values.enabled, true);
   const routes = normalizeMarketRoutes({ market_bridges: values.marketBridges || {} });
   if (form.market_routing_enabled) form.market_routing_enabled.checked = !!values.marketRoutingEnabled;
-  if (form.market_sh_qmt_dir) form.market_sh_qmt_dir.value = qmtDeploymentPath(routes.SH.qmt_dir || '');
+  if (form.market_sh_qmt_dir) form.market_sh_qmt_dir.value = routes.SH.qmt_dir && !qmtDirsAreSame(routes.SH.qmt_dir, form.qmt_dir.value) ? qmtDeploymentPath(routes.SH.qmt_dir) : '';
   if (form.market_sh_bridge_id) form.market_sh_bridge_id.value = routes.SH.bridge_id || '';
   if (form.market_sh_position_account_id) form.market_sh_position_account_id.value = marketPositionAccountValue(routes.SH);
-  if (form.market_sz_qmt_dir) form.market_sz_qmt_dir.value = qmtDeploymentPath(routes.SZ.qmt_dir || '');
+  if (form.market_sz_qmt_dir) form.market_sz_qmt_dir.value = routes.SZ.qmt_dir && !qmtDirsAreSame(routes.SZ.qmt_dir, form.qmt_dir.value) ? qmtDeploymentPath(routes.SZ.qmt_dir) : '';
   if (form.market_sz_bridge_id) form.market_sz_bridge_id.value = routes.SZ.bridge_id || '';
   if (form.market_sz_position_account_id) form.market_sz_position_account_id.value = marketPositionAccountValue(routes.SZ);
   if (form.qmt_auto_login) {
@@ -10750,13 +10684,22 @@ function fillBindingForm(values = {}) {
 }
 
 // Keep the original controls in the same form so saving and editing retain all values.
+function syncBindingMarketDirectories() {
+  const form = $('bindingForm');
+  if (!form) return;
+  for (const market of ['Sh', 'Sz']) {
+    const input = $(`bindingMarket${market}QmtDir`);
+    if (input) input.closest('.legacy-market-directory').hidden = !input.value.trim()
+      || qmtDirsAreSame(input.value, form.qmt_dir.value);
+  }
+}
+
 function bindingRequiredFields() {
   const form = $('bindingForm');
   const enabled = $('bindingEnabled').checked;
   const autoLogin = $('bindingQmtAutoLogin').checked;
   const credentials = autoLogin && qmtAutoFillCredentials('binding');
   const strategy = enabled && !!$('bindingStrategyEnabled')?.checked;
-  const market = strategy && $('bindingMarketRoutingEnabled').checked;
   const proxy = $('bindingQmtProxyEnabled').checked;
   const webhook = $('bindingWebhookEnabled').checked;
   const webhookPanel = $('bindingWebhookSettings');
@@ -10764,13 +10707,11 @@ function bindingRequiredFields() {
     && $('bindingWebhookProvider').value === webhookPanel.dataset.provider;
   return {
     bindingAccountId: true,
-    bindingQmtDir: autoLogin || (enabled && isAdvancedTransportMode(form.mode.value)) || (strategy && !market),
+    bindingQmtDir: autoLogin || (enabled && isAdvancedTransportMode(form.mode.value)) || strategy,
     bindingQmtTradeDir: enabled && isAdvancedTransportMode(form.mode.value),
     bindingQmtLoginAccount: credentials,
     bindingQmtLoginPassword: credentials && !canReuseQmtLoginPassword('binding',
       $('bindingQmtLoginAccount').value.trim(), $('bindingQmtDir').value),
-    bindingMarketShQmtDir: market,
-    bindingMarketSzQmtDir: market,
     bindingQmtTimerInterval: form.mode.value !== 'socket',
     bindingQmtProxyHost: proxy,
     bindingQmtProxyPort: proxy,
@@ -10783,6 +10724,7 @@ function bindingRequiredFields() {
 function syncBindingFieldRequirements() {
   const form = $('bindingForm');
   if (!form) return;
+  syncBindingMarketDirectories();
   const requiredFields = bindingRequiredFields();
   form.querySelectorAll('.field').forEach((field) => {
     const control = field.querySelector('input:not([type=checkbox]), select, textarea');
@@ -10865,7 +10807,7 @@ function initBindingNavigation() {
     ['account', '账号与目录', '填写资金账号并选择对应的 QMT 目录。'],
     ['environment', '运行环境', '检测并安装 QMT 所需的 Python 运行库。'],
     ['login', '启动与登录', '设置 QMT 启动、登录方式和交易日重启时间。'],
-    ['market', '独立市场', '仅在上海、深圳分别使用不同 QMT 时配置。'],
+    ['market', '独立市场', '同一 QMT 内按沪、深两地中心绑定两套策略，共用主 QMT 目录。'],
     ['proxy', 'QMT 网络代理', '按需为此绑定配置网络代理。'],
     ['runtime', '调度与日志', '调整调度间隔，或在排查问题时开启桥接日志。'],
     ['webhook', '消息推送', '配置此资金账号的默认消息推送。'],
@@ -10965,6 +10907,7 @@ function revealBindingControl(control) {
 
 function openBindingDialog(options = {}) {
   initBindingNavigation();
+  window.CfquantBindingDrafts?.onOpen();
   delete $('bindingForm').dataset.validationAttempted;
   $('bindingForm').querySelectorAll('[aria-invalid]').forEach(control => control.removeAttribute('aria-invalid'));
   $('bindingForm').querySelectorAll('.binding-field-error').forEach(hint => { hint.textContent = ''; });
@@ -11351,11 +11294,14 @@ function bindingPythonRuntimeTargetKey(target) {
 
 function storeBindingPythonRuntimeContext() {
   if (!state.bindingPythonRuntimeContext) return;
-  state.bindingPythonRuntimeContexts[state.bindingPythonRuntimeContext] = {
+  const cached = reconcileBindingPythonRuntimeContext(state.bindingPythonRuntimeContext, {
     status: state.bindingPythonRuntime, choice: state.bindingPythonRuntimeChoice,
     dirty: state.bindingPythonRuntimeChoiceDirty, deferred: state.bindingPythonRuntimeDeferred,
     error: state.bindingPythonRuntimeError,
-  };
+  });
+  state.bindingPythonRuntimeChoiceDirty = !!cached.dirty;
+  state.bindingPythonRuntimeDeferred = !!cached.deferred;
+  state.bindingPythonRuntimeContexts[state.bindingPythonRuntimeContext] = cached;
 }
 
 function restoreBindingPythonRuntimeContext(context) {
@@ -11432,6 +11378,29 @@ function bindingPythonRuntimeBinding(status = state.bindingPythonRuntime) {
   return status && status.binding ? status.binding : (status || {});
 }
 
+function bindingPythonRuntimeSelection(status, runtime) {
+  const binding = bindingPythonRuntimeBinding(status);
+  const installed = !!binding.runtimes?.[runtime]?.installed;
+  return {
+    ready: installed && binding.selected_runtime === runtime && binding.state === 'ready'
+      && (!binding.configured_runtime || binding.configured_runtime === runtime),
+    installedBeforeLogin: installed && binding.state === 'account_config_missing' && !binding.config_exists,
+  };
+}
+
+function reconcileBindingPythonRuntimeContext(context, cached) {
+  if (!cached.status || cached.error
+      || (state.bindingPythonRuntimeJobId && state.bindingPythonRuntimeJobContext === context)) return cached;
+  const { ready, installedBeforeLogin } = bindingPythonRuntimeSelection(cached.status, cached.choice);
+  // No account config can be switched before its first login. Match the
+  // panel's save-first workflow for preinstalled libraries as well as downloads.
+  if (ready || installedBeforeLogin) return { ...cached, dirty: false, deferred: installedBeforeLogin };
+  if (cached.deferred && bindingPythonRuntimeBinding(cached.status).config_exists) {
+    return { ...cached, dirty: true, deferred: false };
+  }
+  return cached;
+}
+
 function renderBindingPythonRuntimeProgress() {
   const wrap = $('bindingPythonRuntimeProgressWrap');
   const bar = $('bindingPythonRuntimeProgressBar');
@@ -11502,9 +11471,7 @@ function renderBindingPythonRuntimeStatus(status = state.bindingPythonRuntime, e
   const canApply = detected && !error && !!qmtDir && !!accountId
     && (binding.config_exists || missingAccountConfig)
     && binding.state !== 'account_config_unreadable';
-  const installedBeforeLogin = missingAccountConfig && !!selected.installed;
-  const ready = !!selected.installed && binding.selected_runtime === runtime && binding.state === 'ready'
-    && (!binding.configured_runtime || binding.configured_runtime === runtime);
+  const { ready, installedBeforeLogin } = bindingPythonRuntimeSelection(status, runtime);
   button.disabled = !canApply || ready || installedBeforeLogin || checking || running;
   button.textContent = running ? 'Python 库任务进行中...' : (ready ? `${bindingPythonRuntimeName(runtime)} 已就绪`
     : missingAccountConfig ? (selected.installed ? `已安装 ${bindingPythonRuntimeName(runtime)}，登录后应用`
@@ -11532,6 +11499,12 @@ function renderBindingPythonRuntimeStatus(status = state.bindingPythonRuntime, e
     return;
   }
   const versionText = binding.qmt_version ? `QMT ${binding.qmt_version}` : 'QMT 版本未知';
+  if (binding.state === 'account_config_ambiguous') {
+    statusNode.textContent = `${versionText}，资金账号对应多个 QMT 登录用户，无法唯一确定 Python 配置。`;
+    choiceHint.textContent = '请确认实际使用的 QMT 登录用户；不会自动选择或修改其他用户的执行器。';
+    renderBindingPythonRuntimeProgress();
+    return;
+  }
   const libraryText = selected.installed ? (ready ? '已安装并配置'
     : installedBeforeLogin ? '已安装，登录后应用' : '已安装，等待切换') : '尚未安装';
   statusNode.textContent = `${versionText}，所选 ${bindingPythonRuntimeName(runtime)}：${libraryText}。`;
@@ -11690,14 +11663,9 @@ async function refreshBindingPythonRuntime(options = {}) {
     reports.forEach((report, index) => {
       const key = bindingPythonRuntimeTargetKey(targets[index]);
       const cached = state.bindingPythonRuntimeContexts[key] || {};
-      state.bindingPythonRuntimeContexts[key] = { ...cached,
+      state.bindingPythonRuntimeContexts[key] = reconcileBindingPythonRuntimeContext(key, { ...cached,
         status: report.status === 'fulfilled' ? report.value : null,
-        error: report.status === 'rejected' ? report.reason : null };
-      if (report.status === 'fulfilled') {
-        const detected = bindingPythonRuntimeBinding(report.value);
-        if (detected.state === 'ready' && detected.selected_runtime === cached.choice
-            && detected.runtimes?.[cached.choice]?.installed) state.bindingPythonRuntimeContexts[key].dirty = false;
-      }
+        error: report.status === 'rejected' ? report.reason : null });
       if (key === context) {
         if (report.status === 'fulfilled') data = report.value;
         else selectedError = report.reason;
@@ -11714,10 +11682,7 @@ async function refreshBindingPythonRuntime(options = {}) {
     } else if (!available.includes(state.bindingPythonRuntimeChoice)) {
       state.bindingPythonRuntimeChoice = available.includes(binding.selected_runtime) ? binding.selected_runtime : 'py36';
     }
-    if (binding.selected_runtime === state.bindingPythonRuntimeChoice && binding.state === 'ready'
-        && binding.runtimes?.[state.bindingPythonRuntimeChoice]?.installed) {
-      state.bindingPythonRuntimeChoiceDirty = false;
-    }
+    storeBindingPythonRuntimeContext();
     return data;
   } catch (error) {
     if (token === state.bindingPythonRuntimeCheckToken && context === bindingPythonRuntimeContextKey()) {
@@ -11835,7 +11800,14 @@ async function submitBindingForm(event) {
     $('bindingPythonRuntimeTarget').value = pendingRuntime.role;
     restoreBindingPythonRuntimeContext(bindingPythonRuntimeTargetKey(pendingRuntime));
     renderBindingPythonRuntimeStatus();
-    setBindingNotice('所选 Python 执行器尚未应用，请先点击运行库区域的下载或切换按钮，完成后再保存绑定。', 'warn', { autoHide: false });
+    const binding = bindingPythonRuntimeBinding();
+    const choice = state.bindingPythonRuntimeChoice;
+    const detail = binding.state === 'account_config_ambiguous'
+      ? '资金账号对应多个 QMT 登录用户，请先确认目标用户的配置。'
+      : !binding.runtimes?.[choice]?.installed
+        ? `${bindingPythonRuntimeName(choice)} 运行库尚未安装，请点击“下载并使用”完成安装。`
+        : `所选 ${bindingPythonRuntimeName(choice)} 已安装，但当前账号配置${binding.configured_runtime ? `为 ${bindingPythonRuntimeName(binding.configured_runtime)}` : '尚未选择该执行器'}，请点击“切换”完成配置。`;
+    setBindingNotice(`所选 Python 执行器尚未应用：${detail}`, 'warn', { autoHide: false });
     revealBindingControl($('bindingPythonRuntimePanel'));
     $('bindingPythonRuntimePanel')?.scrollIntoView({ block: 'center' });
     return;
@@ -11870,12 +11842,12 @@ async function submitBindingForm(event) {
   const marketBridges = {
     SH: {
       bridge_id: form.market_sh_bridge_id ? form.market_sh_bridge_id.value.trim() : '',
-      qmt_dir: form.market_sh_qmt_dir ? qmtDeploymentPath(form.market_sh_qmt_dir.value) : '',
+      qmt_dir: qmtDeploymentPath(form.market_sh_qmt_dir?.value || qmtDir),
       ...marketPositionAccountPayload(form.market_sh_position_account_id ? form.market_sh_position_account_id.value : ''),
     },
     SZ: {
       bridge_id: form.market_sz_bridge_id ? form.market_sz_bridge_id.value.trim() : '',
-      qmt_dir: form.market_sz_qmt_dir ? qmtDeploymentPath(form.market_sz_qmt_dir.value) : '',
+      qmt_dir: qmtDeploymentPath(form.market_sz_qmt_dir?.value || qmtDir),
       ...marketPositionAccountPayload(form.market_sz_position_account_id ? form.market_sz_position_account_id.value : ''),
     },
   };
@@ -11889,8 +11861,8 @@ async function submitBindingForm(event) {
   if (enabled && strategySettings && strategySettings.enabled && marketRoutingEnabled) {
     const missingMarkets = ['SH', 'SZ'].filter((market) => !marketBridges[market].qmt_dir);
     if (missingMarkets.length) {
-      setBindingNotice(`自动导入策略需要填写 ${missingMarkets.join('/')} 市场的 QMT 目录；单个 QMT 请关闭同账号独立市场路由。`, 'error', { autoHide: false });
-      const input = form[`market_${missingMarkets[0].toLowerCase()}_qmt_dir`];
+      setBindingNotice('自动导入独立市场策略需要填写主 QMT 目录，SH/SZ 共用此目录。', 'error', { autoHide: false });
+      const input = form.qmt_dir;
       if (input) { revealBindingControl(input); input.focus(); }
       return;
     }
@@ -12001,7 +11973,9 @@ async function submitBindingForm(event) {
       refreshError = error;
       log('绑定状态刷新失败', { error: error.message });
     }
+    const savedDraftId = form.dataset.draftId;
     closeBindingDialog();
+    await window.CfquantBindingDrafts?.onSaved(savedDraftId);
     await restartBindingQmtProcessesAfterSave();
     const deployIssue = qmtCoreDeployHasIssues(data.qmt_core_deploy);
     const noticeLevel = refreshError || deployIssue || data.legacy_fallback || bindingMarketRouteHasMissingDir(marketRoutingEnabled, marketBridges) ? 'warn' : 'success';
@@ -12084,8 +12058,6 @@ async function refreshConfig() {
   state.setup = data.setup || null;
   state.pythonEnvironment = data.python_environment || (data.setup && data.setup.python_environment) || null;
   renderPythonEnvironmentSettings(state.pythonEnvironment);
-  state.pythonEnvironment = data.python_environment || (data.setup && data.setup.python_environment) || null;
-  renderPythonEnvironmentSettings(state.pythonEnvironment);
   state.defaultAccountId = Object.prototype.hasOwnProperty.call(data, 'default_account_id')
     ? (data.default_account_id || '')
     : ((data.setup && data.setup.default_account_id) || '');
@@ -12109,6 +12081,7 @@ async function refreshConfig() {
 }
 
 function renderPythonEnvironmentSettings(info = state.pythonEnvironment || {}) {
+  info = info || {};
   const mode = $('settingsPythonEnvironmentMode');
   const input = $('settingsPythonExecutable');
   if (mode) mode.value = info.mode || 'default';
@@ -12135,8 +12108,8 @@ async function savePythonEnvironmentFromUi(event) {
     state.setup = data.setup || state.setup;
     renderPythonEnvironmentSettings(state.pythonEnvironment);
     if (status) status.textContent = mode === 'custom'
-      ? '指定环境的 SDK 已安装；程序继续使用自带的 Python。'
-      : '已保存；程序使用自带的 Python。';
+      ? '指定环境的 SDK 已安装；CFQuant 服务继续使用当前启动的 Python。'
+      : '已保存；CFQuant 服务继续使用当前启动的 Python。';
     log('Python 环境设置已保存', { mode, configured: !!executable });
   } catch (error) {
     if (status) status.textContent = `保存失败：${error.message}`;
@@ -12819,6 +12792,8 @@ async function loadConfigLegacy() {
 async function loadConfig() {
   const data = await api('/api/config');
   renderQmtDependencyStatus(data.qmt_login_dependencies);
+  state.pythonEnvironment = data.python_environment || (data.setup && data.setup.python_environment) || null;
+  renderPythonEnvironmentSettings(state.pythonEnvironment);
   state.defaultAccountId = data.default_account_id || '';
   state.defaultAccountType = normalizeAccountType(data.default_account_type || (data.setup && data.setup.default_account_type) || 'STOCK');
   state.defaultAccountKey = data.default_account_key || (data.setup && data.setup.default_account_key) || '';
@@ -16177,20 +16152,28 @@ function openOnboardingGuide(options = {}) {
 
 function setSettingsTab(name, shouldPersist = true) {
   clearAccessKeySecret();
-  if (!document.querySelector(`.settings-menu-item[data-settings-tab="${name}"]`)) {
-    name = 'api-key';
-  }
+  // Preserve saved navigation from versions with separate transport / QMT log pages.
+  if (name === 'transport') name = 'tcp-listener';
+  if (name === 'qmt-log') name = 'log-cleanup';
+  const items = [...document.querySelectorAll('.settings-menu-item')];
+  if (!items.some(item => item.dataset.settingsTab === name)) name = 'tcp-listener';
   state.settingsTab = name;
   if (shouldPersist) {
     localStorage.setItem(SETTINGS_TAB_KEY, name);
   }
   document.body.dataset.settingsTab = name;
-  document.querySelectorAll('.settings-menu-item').forEach((item) => {
-    item.classList.toggle('active', item.dataset.settingsTab === name);
-    item.setAttribute('aria-pressed', item.dataset.settingsTab === name ? 'true' : 'false');
+  items.forEach((item) => {
+    const active = item.dataset.settingsTab === name;
+    item.classList.toggle('active', active);
+    item.setAttribute('aria-pressed', String(active));
+    if (active) item.setAttribute('aria-current', 'page');
+    else item.removeAttribute('aria-current');
   });
+  if ($('settingsCategorySelect')) $('settingsCategorySelect').value = name;
   document.querySelectorAll('.settings-section').forEach((panel) => {
-    panel.classList.toggle('active', panel.dataset.settingsTab === name);
+    const active = panel.dataset.settingsTab === name;
+    panel.classList.toggle('active', active);
+    panel.hidden = !active;
   });
   if (name === 'api-key' && state.appStarted) {
     refreshAccessKeys().then(() => refreshAccessAudit(true)).catch(error => accessKeyMessage(error.message));
@@ -16326,6 +16309,19 @@ function wireSettingsNavigation() {
   document.querySelectorAll('.settings-menu-item').forEach((item) => {
     item.addEventListener('click', () => setSettingsTab(item.dataset.settingsTab));
   });
+  const categorySelect = $('settingsCategorySelect');
+  if (categorySelect) {
+    categorySelect.replaceChildren();
+    document.querySelectorAll('.settings-menu-group').forEach((group) => {
+      const options = document.createElement('optgroup');
+      options.label = group.querySelector('h3').textContent;
+      group.querySelectorAll('.settings-menu-item').forEach((item) => {
+        options.append(new Option(item.querySelector('strong').textContent, item.dataset.settingsTab));
+      });
+      categorySelect.append(options);
+    });
+    categorySelect.addEventListener('change', () => setSettingsTab(categorySelect.value));
+  }
   const systemInfoPanel = document.querySelector('.settings-section[data-settings-tab="system-info"]');
   if (systemInfoPanel) {
     systemInfoPanel.addEventListener('click', (event) => {
@@ -16341,7 +16337,7 @@ function wireSettingsNavigation() {
         .catch((error) => log('系统信息刷新失败', { error: error.message }));
     });
   }
-  setSettingsTab(localStorage.getItem(SETTINGS_TAB_KEY) || 'api-key');
+  setSettingsTab(localStorage.getItem(SETTINGS_TAB_KEY) || 'tcp-listener');
 }
 
 function wireUserProfile() {
@@ -17023,7 +17019,6 @@ async function boot() {
   $('accountInput').addEventListener('change', handleAccountChange);
   $('queryChannel').addEventListener('change', selectedChannel);
   $('tradeChannel').addEventListener('change', selectedTradeChannel);
-  bindTransportControls();
   state.webAuthToken = savedWebAuthToken();
   await loadConfig();
   loadApiOpenGroups();

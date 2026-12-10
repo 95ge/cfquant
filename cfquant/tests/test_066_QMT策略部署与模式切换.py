@@ -940,22 +940,30 @@ def test_changing_only_live_and_autorun_updates_model_without_reimport(deploymen
 def test_market_routes_only_import_market_entries_and_use_their_own_stock(deployment):
     manager, row, infos, running, root = deployment
     row["market_routing_enabled"] = True
+    # Current center selections override stale keys retained by older forms.
+    row["qmt_strategy"]["account_keys"] = {market: '3____999____201____49____%s____' % ACCOUNT for market in ('SH', 'SZ')}
     market_infos = []
     for market in ("SH", "SZ"):
         identity = json.loads(Path(infos[0]["path"]).read_text())
-        identity.update(market=market, bridge_id="bridge_" + market)
+        identity.update(market=market, bridge_id="bridge_" + market,
+                        position_account_key='3____%s____201____49____%s____' % ('101' if market == 'SH' else '102', ACCOUNT))
         path = root / "bin.x64" / (market + ".json")
         _write_json(path, identity)
         market_infos.append(dict(infos[0], path=str(path), market=market))
     manager.configure(row, infos + market_infos)
     job = next(iter(manager.jobs.values()))
     assert {role["role"] for role in job["roles"]} == {"SH", "SZ"}
+    assert len(manager.jobs) == 1
     finish_import(manager, root)
     manager.process_once()
     for role in job["roles"]:
         model = models(root)[role["name"]]
         assert model.getAttribute("stock") == {"SH": "SH000300", "SZ": "SZ399001"}[role["role"]]
+        assert model.getAttribute('m_strAccountKey') == role['identity']['position_account_key']
     assert {role["name"] for role in job["roles"]} == {"CFQ_%s_CREDIT_CTYPES_SH" % ACCOUNT, "CFQ_%s_CREDIT_CTYPES_SZ" % ACCOUNT}
+    row["qmt_strategy"]["live"] = not row["qmt_strategy"].get("live", False)
+    manager.configure(row, infos + market_infos)
+    assert all(role['account_key'] == role['identity']['position_account_key'] for role in job['roles'])
 
 
 def descriptor(tmp_path, generation, role="normal"):

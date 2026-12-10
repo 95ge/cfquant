@@ -21,6 +21,7 @@ from .version import __version__
 
 
 logger = get_logger(__name__)
+STRATEGY_CONTROL_INTERVAL_SECONDS = 1.0
 
 
 def _strategy_pipe_timeout_seconds():
@@ -51,15 +52,6 @@ def _is_pipe_sync_retryable(error):
         or "qmt pipe bridge not connected" in text
         or "pipe connection closed" in text
     )
-
-
-def _pipe_sync_retry_delay(failures):
-    failures = max(1, int(failures or 1))
-    if failures == 1:
-        return 5.0
-    if failures == 2:
-        return 15.0
-    return 60.0
 
 
 SCRIPTS = {"ctypes": "CFQUANT_CTYPE_ALL_LOWLAT.py", "lite": "CFQUANT_LITE.py",
@@ -172,7 +164,7 @@ def account_qmt_roots(row):
     if row.get("mode") in ("socket", "lite_advanced"):
         paths.append(row.get("qmt_trade_dir"))
     if row.get("market_routing_enabled"):
-        paths = [route.get("qmt_dir") for route in (row.get("market_bridges") or {}).values()
+        paths = [route.get("qmt_dir") or row.get("qmt_dir") for route in (row.get("market_bridges") or {"SH": {}, "SZ": {}}).values()
                  if isinstance(route, dict) and route.get("enabled", True)]
     return {os.path.normcase(str(qmt_root(path))) for path in paths if path}
 
@@ -705,7 +697,8 @@ class QmtStrategyManager:
                     grouped.setdefault(group_key, dict(group, roles=[]))["roles"].append({
                         "role": role, "source": str(source_path), "entry_script": filename, "identity": identity,
                         "source_sha256": hashlib.sha256(source_path.read_bytes()).hexdigest(),
-                        "account_key": settings["account_keys"].get(role, "")})
+                        "account_key": (identity.get("position_account_key", "") if market else "")
+                            or settings["account_keys"].get(role, "")})
                 if not grouped:
                     raise ValueError("自动导入策略需要填写 QMT 目录")
             for key, group in grouped.items():
@@ -723,7 +716,9 @@ class QmtStrategyManager:
                     if previous["settings"] != settings:
                         previous["settings"] = settings
                         for role in previous["roles"]:
-                            role["account_key"] = settings["account_keys"].get(role["role"], "")
+                            role["account_key"] = (
+                                role["identity"].get("position_account_key", "") if role["role"] in ("SH", "SZ") else ""
+                            ) or settings["account_keys"].get(role["role"], "")
                             role["model_prepared"] = False
                         self._state(previous, "waiting_exit")
                     if previous.get("state") == "error":
@@ -835,9 +830,10 @@ class QmtStrategyManager:
             retry_key = sync.get("retry_key")
             retry_at = float(sync.get("retry_at") or 0)
             if retry_key == desired_key and retry_at > time.time():
-                # A missing QMT endpoint is an expected transient state while
-                # QMT is restarting. Do not reconnect a new client every two
-                # seconds; the next scheduled retry will still recover it.
+                # Also shorten persisted cooldowns from older versions. Keep
+                # the shortened deadline so frequent wakeups cannot defer it.
+                retry_at = min(retry_at, time.time() + STRATEGY_CONTROL_INTERVAL_SECONDS)
+                sync["retry_at"] = retry_at
                 sync["next_retry_at"] = retry_at
                 continue
             sync.update(last_attempt_at=time.time(), pipe_name=identity.get("pipe_name"),
@@ -863,8 +859,7 @@ class QmtStrategyManager:
                 sync["last_error"] = detail
                 if _is_pipe_sync_retryable(error):
                     failures = int(sync.get("failure_count") or 0) + 1
-                    delay = _pipe_sync_retry_delay(failures)
-                    retry_at = time.time() + delay
+                    retry_at = time.time() + STRATEGY_CONTROL_INTERVAL_SECONDS
                     sync.update(
                         failure_count=failures,
                         retry_key=desired_key,
@@ -1215,7 +1210,7 @@ class QmtStrategyManager:
                 # Per-target errors are reported by process_once; a state-file
                 # write failure will be retried without terminating the worker.
                 pass
-            self.event.wait(2.0)
+            self.event.wait(STRATEGY_CONTROL_INTERVAL_SECONDS)
             self.event.clear()
 
     def close(self):

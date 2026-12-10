@@ -30,6 +30,8 @@ def _lite_bridge_class(path):
         "_smt_request", "_smt_response_data", "_format_transfer_result", "_format_compat_query_objects",
         "_format_compat_query_object", "_known_query_fields", "_plain_object",
         "_first_present",
+        "_generic_xttrader_call", "_query_account_records", "_account_record_type",
+        "_account_record_status", "_account_record_value", "_get_value",
     }
     class_node.bases = [ast.Name(id="BaseTradeBridge", ctx=ast.Load())]
     class_node.body = [
@@ -41,6 +43,7 @@ def _lite_bridge_class(path):
         "LITE_OBJECT_QUERY_METHODS", "_LITE_CREDIT_FIELD_ALIASES",
         "L2_GET_PERIODS", "L2_PERIODS", "KLINE_PERIODS",
         "XTDATA_COMPAT_CANDIDATES", "XTDATA_MAINCHAIN_UNSUPPORTED",
+        "XTTRADER_COMPAT_CANDIDATES",
     }
     body = [
         node for node in tree.body

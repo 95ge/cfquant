@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """cfquant core version metadata."""
 
-__version__ = "0.2.91"
-WEB_VERSION = "web_20261203_01"
+__version__ = "0.2.93"
+# One release version for the Python distribution, core and local Web console.
+WEB_VERSION = __version__

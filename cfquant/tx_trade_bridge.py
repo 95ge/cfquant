@@ -2437,8 +2437,12 @@ class TxTradeBridge(object):
 
     def _generic_xttrader_call(self, method, params):
         candidates = XTTRADER_COMPAT_CANDIDATES.get(method, (method,))
+        if method == "query_account_info":
+            candidates += ("query_account_infos", "get_account_infos")
         func = self._get_callable(*candidates)
         if not func:
+            if method in ("query_account_info", "query_account_infos", "query_account_status"):
+                return self._query_account_records(method, params)
             raise NotImplementedError(
                 "xttrader.%s requires QMT callable: %s"
                 % (method, ", ".join(candidates))
@@ -2463,6 +2467,98 @@ class TxTradeBridge(object):
             ((params,), {}),
         ])
         return self._call_variants(func, variants)
+
+    def _account_record_type(self, value):
+        # Match the account types accepted by QMT's trade-detail API. Keep
+        # unknown values explicit instead of silently treating them as STOCK.
+        names = {"FUTURE": 1, "STOCK": 2, "SECURITY": 2, "CREDIT": 3,
+                 "FUTURE_OPTION": 5, "STOCK_OPTION": 6, "HUGANGTONG": 7,
+                 "NEW3BOARD": 10, "SHENGANGTONG": 11}
+        text = str(self._plain_value(value)).strip().upper()
+        result = names.get(text)
+        if result is None and text.isdigit():
+            result = int(text)
+        if isinstance(value, bool) or result not in names.values():
+            raise ValueError("unsupported account type for QMT account query: %s" % text)
+        return result
+
+    def _account_record_status(self, data):
+        # Do not infer login state from a successful RPC or a cached balance.
+        names = ("login_status", "m_nLoginStatus", "status", "m_nStatus", "m_strStatus")
+        states = {"无效": -1, "正常": 0, "连接中": 1, "登录中": 2, "登陆中": 2,
+                  "失败": 3, "初始化中": 4, "数据刷新校正中": 5, "收盘后": 6,
+                  "穿透副链接断开": 7, "系统停用": 8, "用户停用": 9}
+        for name in names:
+            value = data.get(name)
+            if value is None or value == "":
+                continue
+            text = str(value).strip()
+            if not isinstance(value, bool) and text in {str(i) for i in range(-1, 10)}:
+                return int(text)
+            if text in states:
+                return states[text]
+            # An unrecognized explicit status must not become a stale "OK"
+            # from a lower-priority alias.
+            return None
+        return None
+
+    def _account_record_value(self, row, name):
+        # Some standalone QMT builds expose mstrAccountID/mnBrokerType.
+        value = self._get_value(row, name)
+        if value is None and name.startswith("m_"):
+            value = self._get_value(row, "m" + name[2:])
+        return value
+
+    def _query_account_records(self, method, params):
+        func = self._get_callable("get_trade_detail_data")
+        if not func:
+            raise NotImplementedError(
+                "xttrader.%s requires QMT account query functions or "
+                "get_trade_detail_data(account_id, account_type, 'account')" % method)
+        account_id = self._query_account_id(params)
+        account = params.get("account") or {}
+        requested_type = account.get("account_type") or params.get("account_type") or self.account_type or "STOCK"
+        account_type = self._account_record_type(requested_type)
+        rows = self._call_trade_detail_data(func, account_id, self._account_type_name(account_type).lower(), "account")
+        if rows is None:
+            return []
+        if isinstance(rows, (str, bytes, dict)):
+            raise ValueError("get_trade_detail_data returned an invalid account query result")
+        result = []
+        identity_fields = ("account_id", "m_strAccountID", "m_strAccountId", "m_strAccount", "fund_account", "m_strFundAccount")
+        type_fields = ("account_type", "m_nAccountType", "m_strAccountType", "broker_type", "m_nBrokerType")
+        aliases = {"platform_id": ("platform_id", "m_nPlatformID"),
+                   "account_classification": ("account_classification", "m_nAccountClassification")}
+        status_fields = ("login_status", "m_nLoginStatus", "status", "m_nStatus", "m_strStatus")
+        fields = identity_fields + type_fields + status_fields + tuple(name for group in aliases.values() for name in group)
+        for row in rows:
+            # Read native C++ properties as well as dicts, including compact
+            # field spellings; never expose unrelated native row attributes.
+            data = {name: self._account_record_value(row, name) for name in fields}
+            if not any(data.get(name) not in (None, "") for name in identity_fields):
+                raise ValueError("get_trade_detail_data returned an account row without account_id")
+            for name in identity_fields:
+                if data[name] not in (None, "") and str(data[name]).strip() != account_id:
+                    raise ValueError("get_trade_detail_data returned a different account")
+            for name in type_fields:
+                if data[name] not in (None, "") and self._account_record_type(data[name]) != account_type:
+                    raise ValueError("get_trade_detail_data returned a different account type")
+            status = self._account_record_status(data)
+            item = {"account_id": account_id, "account_type": account_type,
+                    "cfquant_source": "get_trade_detail_data"}
+            if method == "query_account_status":
+                item["status"] = status
+                missing = ["status"] if status is None else []
+            else:
+                item.update(broker_type=account_type, login_status=status)
+                for target, sources in aliases.items():
+                    item[target] = next((data[name] for name in sources if data[name] not in (None, "")), None)
+                missing = [name for name in ("platform_id", "account_classification", "login_status")
+                           if item[name] is None]
+            item["cfquant_missing_fields"] = missing
+            item["cfquant_qmt_status"] = {name: data[name] for name in status_fields if data[name] is not None}
+            result.append(item)
+        return result
 
     def _dispatch_timed_account_query(self, action, params, msg, detail_type):
         started = time.perf_counter()

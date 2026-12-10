@@ -3,6 +3,8 @@ Option Explicit
 Dim shell, fso, scriptPath, command, i
 Set shell = CreateObject("WScript.Shell")
 Set fso = CreateObject("Scripting.FileSystemObject")
+rem Hidden automation must inherit administrator rights, never wait for UAC.
+shell.Environment("Process")("CFQUANT_ADMIN_NO_PROMPT") = "1"
 
 If WScript.Arguments.Count < 1 Then WScript.Quit 2
 scriptPath = fso.GetAbsolutePathName(WScript.Arguments(0))

@@ -111,7 +111,8 @@ cfquant 的本质是把外部程序、Web 控制台和大 QMT 策略环境连起
 
 | 能力 | 当前情况 | 后续建议 |
 | --- | --- | --- |
-| `xttrader` 扩展查询 | `query_account_info`、`query_account_infos`、`query_account_status`、`query_secu_account`、`query_data`、`export_data` 等已通过候选 callable 转发。 | 用真实券商 QMT 逐项确认 callable 名称、参数和返回结构；稳定后再提升为明确签名。 |
+| 账号信息与状态 | `query_account_info`、`query_account_infos`、`query_account_status` 优先使用券商原生函数；缺失时从当前路由账号的 `get_trade_detail_data(..., 'account')` 返回兼容对象，已有异步接口复用相同行为。 | 未知状态和缺失元数据保持 `None`；结果范围、字段与升级方式见[账号信息查询兼容说明](账号信息查询兼容说明.md)。 |
+| 其他 `xttrader` 扩展查询 | `query_secu_account`、`query_data`、`export_data` 等通过候选 callable 转发。 | 用真实券商 QMT 逐项确认 callable 名称、参数和返回结构；稳定后再提升为明确签名。 |
 | 银证/资金/证券划转 | `query_bank_info`、`query_bank_amount`、`query_bank_transfer_stream`、`bank_transfer_in`、`bank_transfer_out`、`fund_transfer`、`secu_transfer`、CTP 相关划转入口已有转发。 | 只在客户 QMT 明确暴露对应 callable 且已完成小额验证后开放给页面操作。 |
 | SMT 兼容入口 | 查询要求字典列表；申请、撤销、归还和展期仅在扩展函数返回明确业务结果时派发 `XtSmtAppointmentResponse`，关联本地 seq，不自动重复提交。 | 内置 API 尚无可确认的对应调用及异步协议；缺失函数明确报未支持，仅有受理编号报结果未知。不能视为原生 SMT 完整适配。 |
 | `xtdata` 泛化条件入口 | `cfquant.xtdata` 已导出公式、L2、表格、板块维护、若干下载类条件方法，桥接端用 `*args/**kwargs` 透传到 QMT callable。 | 高频接口应在真实 QMT 验证后补明确签名、错误提示和 Web 表单。 |

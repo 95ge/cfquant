@@ -175,7 +175,10 @@ def test_internal_http_api_enforces_its_own_scope(monkeypatch):
     })
     monkeypatch.setattr(web, "WEB_CONFIG", config)
     monkeypatch.setattr(web, "STATUS_MONITOR", monitor)
-    monkeypatch.setattr(web, "PIPE_HUB", SimpleNamespace(status=lambda: {"running": True}))
+    monkeypatch.setattr(web, "PIPE_HUB", SimpleNamespace(
+        status=lambda: {"running": True},
+        _read_status_file=lambda: {},
+    ))
     monkeypatch.setattr(web, "internal_api_key", lambda: "internal-secret")
     monkeypatch.setattr(web, "web_auth_token_info", lambda token: None)
     monkeypatch.setattr(
@@ -214,7 +217,7 @@ def test_internal_http_api_enforces_its_own_scope(monkeypatch):
         server.server_close()
         thread.join(timeout=2)
 
-    assert health_status == 200
+    assert health_status == 200, health
     assert health["data"]["status"] == "ok"
     assert denied_status == 401
     assert route_status == 200

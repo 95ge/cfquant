@@ -278,7 +278,7 @@ def current_core_version_info():
         "path": CORE_VERSION_PATH if file_version else "",
         "file_version": file_version,
         "imported_version": CORE_VERSION,
-        "project_version": WEB_VERSION,
+        "project_version": version,
         "import_stale": bool(file_version and file_version != CORE_VERSION),
         "checked_at": checked_at,
         "checked_at_text": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(checked_at)),
@@ -475,6 +475,7 @@ PUBLIC_AI_DOCUMENT_PATHS = frozenset((
 
 
 def read_static_asset(path):
+    from cfquant.web_view import stamp_release_version
     rel_path = _safe_static_rel_path(path)
     if not rel_path:
         raise PermissionError("forbidden static path")
@@ -489,12 +490,16 @@ def read_static_asset(path):
     try:
         if os.path.commonpath([static_root, full_path]) == static_root and os.path.isfile(full_path):
             with open(full_path, "rb") as f:
-                return rel_path, f.read()
+                raw = f.read()
+                return rel_path, (stamp_release_version(rel_path, raw, current_core_version())
+                                  if rel_path in {"index.html", "app.js"} else raw)
     except ValueError:
         pass
     node = _package_static_file(rel_path)
     if node is not None:
-        return rel_path, node.read_bytes()
+        raw = node.read_bytes()
+        return rel_path, (stamp_release_version(rel_path, raw, current_core_version())
+                          if rel_path in {"index.html", "app.js"} else raw)
     return rel_path, None
 
 
@@ -637,6 +642,7 @@ MANAGEMENT_READY = False
 MANAGEMENT_API_PATHS = frozenset({
     "/api/management/status", "/api/management/restart", "/api/management/stop",
     "/api/setup/initialize", "/api/account-config", "/api/account-config/delete", "/api/account-config/qmt-password",
+    "/api/account-config/draft",
     "/api/bindings/status", "/api/project-updates/status", "/api/project-updates/official",
     "/api/project-updates/github", "/api/project-updates/rollback", "/api/project-updates/ensure-latest",
     "/api/version", "/api/config", "/api/remote-management", "/api/qmt/strategies/recover", "/api/tcp-listener",
@@ -2054,7 +2060,7 @@ def looks_like_qmt_account_unit_key(value):
     return bool(text and "____" in text and text.count("____") >= 4)
 
 
-def normalize_market_bridge_config(value, account_id="", account_type="STOCK", parent_bridge_id=None, enabled=False):
+def normalize_market_bridge_config(value, account_id="", account_type="STOCK", parent_bridge_id=None, enabled=False, default_qmt_dir=""):
     raw = value if isinstance(value, dict) else {}
     result = {}
     for market in MARKET_ROUTE_MARKETS:
@@ -2065,7 +2071,7 @@ def normalize_market_bridge_config(value, account_id="", account_type="STOCK", p
             item = {}
         has_input = bool(item)
         qmt_dir = normalize_optional_path(
-            item.get("qmt_dir") or item.get("python_dir") or item.get("core_dir")
+            item.get("qmt_dir") or item.get("python_dir") or item.get("core_dir") or default_qmt_dir
         )
         bridge_id = str(item.get("bridge_id") or item.get("id") or "").strip()
         position_account_key = str(
@@ -2123,6 +2129,7 @@ def account_config_market_bridge_ids(config, account_id="", account_type="STOCK"
         account_type=normalize_account_type(config.get("account_type") or account_type or "STOCK"),
         parent_bridge_id=config.get("bridge_id") or parent_bridge_id,
         enabled=True,
+        default_qmt_dir=config.get("qmt_dir") or config.get("python_dir"),
     )
     bridge_ids = []
     for route in routes.values():
@@ -3096,14 +3103,17 @@ class WebRuntimeConfig(object):
                 account_type=account_type,
                 parent_bridge_id=bridge_id,
                 enabled=market_routing_enabled,
+                default_qmt_dir=qmt_dir,
             )
             market_routing_enabled = bool(market_routing_enabled and market_routes)
             if strategy_settings["enabled"] and market_routing_enabled:
                 missing_markets = [market for market, route in market_routes.items()
                                    if route.get("enabled", True) and not route.get("qmt_dir")]
                 if enabled and missing_markets:
-                    raise ValueError("自动导入策略需要填写 %s 市场的 QMT 目录；单个 QMT 请关闭同账号独立市场路由"
-                                     % "/".join(missing_markets))
+                    raise ValueError("自动导入独立市场策略需要填写主 QMT 目录，SH/SZ 共用此目录")
+                if len({route["bridge_id"] for route in market_routes.values() if route.get("enabled", True)}) != sum(
+                        bool(route.get("enabled", True)) for route in market_routes.values()):
+                    raise ValueError("上海与深圳策略必须使用不同的通道标识")
                 requested_channels = {route["bridge_id"] for route in market_routes.values() if route.get("enabled", True)}
                 for other in configs.values():
                     if not isinstance(other, dict) or (other.get("account_id") == account_id
@@ -4016,6 +4026,7 @@ class WebRuntimeConfig(object):
                         account_type=account_type,
                         parent_bridge_id=bridge_id,
                         enabled=parse_config_bool(item.get("market_routing_enabled"), False),
+                        default_qmt_dir=item.get("qmt_dir") or item.get("python_dir"),
                     ),
                     "qmt_auto_login": normalize_qmt_auto_login_settings(item.get("qmt_auto_login")),
                     "qmt_vm": normalize_qmt_vm_settings(item.get("qmt_vm")),
@@ -4079,6 +4090,7 @@ class WebRuntimeConfig(object):
                     account_type=account_type,
                     parent_bridge_id=bridge_id,
                     enabled=parse_config_bool(item.get("market_routing_enabled"), False),
+                    default_qmt_dir=item.get("qmt_dir") or item.get("python_dir"),
                 ),
                 "updated_at": float(item.get("updated_at") or 0),
             }
@@ -4352,6 +4364,7 @@ def account_market_route_config(account_id=None, account_type=None, bridge_id=No
         account_type=normalize_account_type(config.get("account_type") or account_type or "STOCK"),
         parent_bridge_id=config.get("bridge_id") or bridge_id,
         enabled=enabled,
+        default_qmt_dir=config.get("qmt_dir") or config.get("python_dir"),
     )
     if not enabled:
         routes = {}
@@ -8211,6 +8224,7 @@ class CallbackEventStore(object):
                     account_type=config.get("account_type") or "STOCK",
                     parent_bridge_id=config.get("bridge_id") or DEFAULT_BRIDGE_ID,
                     enabled=True,
+                    default_qmt_dir=config.get("qmt_dir") or config.get("python_dir"),
                 )
                 for route in market_routes.values():
                     child_bridge_id = normalize_bridge_id(route.get("bridge_id") or "")
@@ -11559,6 +11573,7 @@ def write_qmt_market_bridge_identities(row):
         account_type=account_type,
         parent_bridge_id=parent_bridge_id,
         enabled=True,
+        default_qmt_dir=row.get("qmt_dir") or row.get("python_dir"),
     )
     accounts = [{
         "account_key": account_key,
@@ -11810,6 +11825,7 @@ def auto_deploy_qmt_core_for_account(row, enabled=True):
             account_type=row.get("account_type") or "STOCK",
             parent_bridge_id=row.get("bridge_id") or DEFAULT_BRIDGE_ID,
             enabled=True,
+            default_qmt_dir=row.get("qmt_dir") or row.get("python_dir"),
         )
         for market, route in routes.items():
             if route.get("enabled", True) is False:
@@ -13766,6 +13782,7 @@ def auto_deploy_qmt_core_for_all_accounts(source_dir=None, sync_entry_scripts=Fa
                 account_type=row.get("account_type") or "STOCK",
                 parent_bridge_id=row.get("bridge_id") or DEFAULT_BRIDGE_ID,
                 enabled=True,
+                default_qmt_dir=row.get("qmt_dir") or row.get("python_dir"),
             )
             for market, route in routes.items():
                 if route.get("enabled", True) is False:
@@ -17222,7 +17239,8 @@ def management_version_state():
     installed = current_core_version()
     version_text = _read_text_file(CORE_VERSION_PATH)
     web_match = re.search(r"(?m)^WEB_VERSION\s*=\s*['\"]([^'\"]+)['\"]", version_text)
-    installed_web = web_match.group(1) if web_match else WEB_VERSION
+    unified_web = re.search(r"(?m)^WEB_VERSION\s*=\s*__version__\s*(?:#.*)?$", version_text)
+    installed_web = installed if unified_web else (web_match.group(1) if web_match else WEB_VERSION)
     receipt = PROJECT_UPDATER._read_install_meta()
     pending = float(receipt.get("updated_at") or 0) > MANAGEMENT_STARTED_AT
     center = center_version_status(installed, receipt.get("updated_at"))
@@ -17785,6 +17803,11 @@ def _remote_project_version_info(repo_url=None, ref=None, force=False):
         changelog = release.get("changelog") if isinstance(release.get("changelog"), dict) else {}
         core_version = str(release.get("core_version") or release.get("version") or "")
         web_version = str(release.get("web_version") or "")
+        # A historical date-based Web label must not create a false update
+        # after migrating the local console to the core release number.
+        if WEB_VERSION == CORE_VERSION and re.fullmatch(r"\d+\.\d+\.\d+", core_version):
+            if not web_version or web_version.startswith("web_"):
+                web_version = core_version
         result.update({
             "version": core_version,
             "core_version": core_version,
@@ -19535,6 +19558,20 @@ class CfquantWebHandler(BaseHTTPRequestHandler):
                     threading.Thread(target=self.server.shutdown, daemon=True).start()
             elif parsed.path == "/api/account-config":
                 self._write_json(ok(save_account_runtime_config(body)))
+            elif parsed.path == "/api/account-config/draft":
+                from cfquant.binding_drafts import BindingDraftStore
+                store = BindingDraftStore(WEB_CONFIG.path)
+                action = body.get("action", "save")
+                draft_id = body.get("draft_id", "")
+                if action == "save":
+                    result = store.save(draft_id, body.get("draft"))
+                elif action == "load":
+                    result = store.load(draft_id)
+                elif action == "delete":
+                    result = store.delete(draft_id)
+                else:
+                    raise ValueError("未知草稿操作")
+                self._write_json(ok(result), extra_headers=[("Cache-Control", "no-store"), ("Pragma", "no-cache")])
             elif parsed.path == "/api/account-config/qmt-password":
                 self._write_json(ok(reveal_account_qmt_password(body)),
                                  extra_headers=[("Cache-Control", "no-store"), ("Pragma", "no-cache")])
