@@ -60,7 +60,7 @@ def test_account_burst_survives_paused_server_and_sdk_consumer(endpoint):
     server, connect = endpoint
     sub = connect()
     sub.start_txg('account-events')
-    payloads = [str(i) for i in range(8192)]
+    payloads = [str(i) for i in range(32768)]
     done, errors = threading.Event(), []
     def burst():
         # One loop turn: the peer writer cannot drain until all callbacks arrive.

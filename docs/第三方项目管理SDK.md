@@ -6,6 +6,8 @@
 
 先在第三方项目的 Python 环境安装支持管理 SDK 的 cfquant。首次部署时关闭目标 QMT；下面的示例不会下单。
 
+**Windows 权限**：请以管理员身份运行负责启动和管理本机 CFQuant 的宿主程序（例如从管理员终端启动 Python），让后台服务继承管理员权限，以便完成 QMT 登录自动化等操作。直接调用 Python 或管理 SDK 不经过批处理入口的 UAC 提权检查；Windows 管理员权限与管理 API 的访问凭据分别配置，接口鉴权见下文[生命周期、鉴权和目录](#生命周期鉴权和目录)。
+
 调用方 SDK 和后台服务都需要包含所用接口。升级后台不会替换第三方进程已经导入的 SDK；升级 SDK 后需重启调用方进程，升级后台后需重启后台服务。
 
 `pip install -U cfquant` 不会覆盖已经创建的 `home/service` 独立服务目录；请使用该实例的 `runtime.updates.ensure_latest()` 或 `apply()` 更新服务。`runtime.restart()` 会重新启动 A 和业务工作进程，等待新的启动标识并核对运行版本；如果只重启了业务进程或运行版本与目标不符，会抛出 `ManagementError(code="restart_incomplete")`。0.2.82/0.2.83 的旧发布服务不具备完整的 A 重启验证，首次升级到包含此修复的版本时仍应核对 A 的进程和运行版本。
@@ -206,16 +208,17 @@ else:
 | `start_requested` | 已提交启动，等待后续检测及桥接回连 |
 | `ineligible` | 不满足恢复条件，具体原因在 `reason`、`message`；例如 `deployment_pending`、`automation_disabled` |
 | `waiting_whitelist` | QMT 白名单尚未就绪，等待后续检测 |
-| `backoff` / `retry_exhausted` | 正在冷却或已达到重试上限，接口不会重置重试计数 |
+| `backoff` / `retry_exhausted` | 等待下一次状态检查或失败冷却；连续 20 次确认停止且未配置终端重启回调时返回 `retry_exhausted` |
+| `terminal_restart_requested` / `terminal_restart_pending` / `terminal_restart_failed` | 已请求重启、等待新进程或重启失败；失败后至少等待 60 秒再试 |
 | `detection_only` / `unsupported` | 当前终端缺少启动接口或核心查询接口 |
 | `binding_changed` / `unavailable` | 绑定变化或本次原生操作不可用，查看详细状态与错误 |
 | `cancelled` | 服务正在停止，此目标未执行恢复 |
 
-调用与后台检测共用执行锁和恢复状态。后台正忙或另一请求正在执行时，HTTP 返回 `409`、`code="strategy_recovery_busy"`，SDK 抛出 `ManagementError`；调用者可稍后查询状态或重试。即时检测会跳过常规轮询等待，但保留失败冷却、重试上限、绑定核对和 QMT 自身的白名单校验。旧 QMT 缺少独立白名单就绪查询时，仍可使用其原生策略启动接口；支持该查询且明确返回未就绪时等待。请求超时不代表服务端尚未执行，应先用 `runtime.accounts.status()`（HTTP `GET /api/bindings/status`）查看对应绑定的 `qmt_strategy_deploy.targets[].recovery`，避免循环重发。
+调用与后台检测共用执行锁和恢复状态。后台正忙或另一请求正在执行时，HTTP 返回 `409`、`code="strategy_recovery_busy"`，SDK 抛出 `ManagementError`；调用者可稍后查询状态或重试。即时检测会跳过常规轮询等待，但连续停止计数仍至少间隔 5 秒；提交一次启动后，连续 20 次有效检查仍停止才请求重启终端。`recovery.stop_observations[策略名称].checks` 可查看进度，`attempts` 仍表示启动尝试次数。检测运行立即清零，查询异常、登录中或必要接口缺失不累计。接口保留失败冷却、绑定核对和 QMT 自身的白名单校验。旧 QMT 缺少独立白名单就绪查询时，仍可使用其原生策略启动接口；支持该查询且明确返回未就绪时等待并中断计数。请求超时不代表服务端尚未执行，应先用 `runtime.accounts.status()`（HTTP `GET /api/bindings/status`）查看对应绑定的 `qmt_strategy_deploy.targets[].recovery`，避免循环重发。
 
 账号存在当前启用的部署任务时，恢复结果仅汇总这些任务，历史已停用的目录或模式不会让成功恢复显示为 `partial`。当前部署全部停用时，返回 `ineligible` 及停用原因。
 
-此接口恢复当前绑定的托管策略，不重启 QMT、不重新导入策略、不强制重启已运行模型。有关兼容性和部署条件，见 [QMT 策略自动恢复](QMT策略自动恢复.md)。
+此接口恢复当前绑定的托管策略，并沿用后台达到连续停止阈值后重启 QMT 的规则；不重新导入策略、不强制重启已运行模型。有关兼容性和部署条件，见 [QMT 策略自动恢复](QMT策略自动恢复.md)。
 
 ## 生命周期、鉴权和目录
 

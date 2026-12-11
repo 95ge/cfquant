@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>cfquant 控制台</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-  <link rel="stylesheet" href="/styles.css?v=0.2.94">
+  <link rel="stylesheet" href="/styles.css?v=0.2.95">
   <link rel="stylesheet" href="/settings.css?v=settings_20261204_01">
 </head>
 <body>
@@ -2619,7 +2619,7 @@ else:
                     <div class="guide-recommend"><strong>首次部署使用极致模式</strong><span>一个 QMT 即可。首次绑定前可以不登录，系统按配置准备运行库、身份和策略；需要双端分工时再选择高级模式。</span></div>
                     <div class="deploy-primer-grid">
                       <div><strong>1. 启动服务</strong><span>运行 <code>start_cfquant.bat</code> 或 <code>cfquant run</code>，打开 <code>http://127.0.0.1:8765/</code>。</span></div>
-                      <div><strong>2. 保存绑定</strong><span>填写资金账号、账户类型和实际 QMT 目录，在“运行环境”检查执行器，确认登录与自动运行设置。</span></div>
+                      <div><strong>2. 保存绑定</strong><span>在“账号与环境”填写资金账号、QMT 目录和登录凭据，同页自动检测 Python 环境。</span></div>
                       <div><strong>3. 检测连接</strong><span>等待托管策略运行和通道在线，查询行情、资金与持仓，核对返回账号。</span></div>
                     </div>
                   </div>
@@ -2633,7 +2633,7 @@ else:
                         <h3>极致模式自动部署</h3>
                         <ol class="guide-list detailed">
                           <li><strong>填写绑定。</strong>资金账号保留前导零，普通证券选 STOCK，信用选 CREDIT；选择 QMT 安装目录或 bin.x64，默认关闭“同账号独立市场路由”。</li>
-                          <li><strong>准备环境。</strong>在“运行环境”检查该目录可用的 Python 执行器，按提示安装或切换。QMT 执行器与外部策略的 Python 环境分别管理。</li>
+                          <li><strong>准备环境。</strong>在“账号与环境”检查自动检测的 Python 执行器，按提示安装或切换。QMT 执行器与外部策略的 Python 环境分别管理。</li>
                           <li><strong>保存绑定。</strong>确认模拟／实盘、自动启动和策略自动运行设置。系统生成身份与通道配置，部署自包含托管策略，无需手工复制入口或新建模型。</li>
                           <li><strong>完成登录。</strong>自动填写开启且客户端支持时，使用保存的 QMT 登录信息；关闭自动填写或需人工验证时按提示处理。QMT 登录账号可能与资金账号不同。</li>
                           <li><strong>验证就绪。</strong>等待“托管策略已运行”，点击“检测连接”，确认查询、交易和回调通道在线，再查询行情、资金与持仓。</li>
@@ -2680,7 +2680,7 @@ else:
                     <h3>配置步骤</h3>
                     <ol class="guide-list detailed">
                       <li>在“绑定”页编辑账号，打开“同账号独立市场路由”。</li>
-                      <li>在“账号与目录”填写一个 QMT 的 <code>bin.x64</code> 目录，沪深策略共用此目录。</li>
+                      <li>在“账号与环境”填写一个 QMT 的 <code>bin.x64</code> 目录，沪深策略共用此目录。</li>
                       <li>按需填写上海、深圳中心绑定 Key；保存后同一目录生成两份市场身份文件。</li>
                       <li>保存后系统在同一 QMT 部署并管理 <code>CFQUANT_LITE_SH.py</code>、<code>CFQUANT_LITE_SZ.py</code>，对应沪深中心绑定。</li>
                       <li>检测沪深两个市场通道及绑定 Key。ctypes 高级模式不能同时开启此选项；旧版分端目录配置以绑定页的实际状态为准。</li>
@@ -2988,8 +2988,9 @@ else:
       </div>
       <form id="bindingForm" class="form-grid binding-dialog-form">
         <label class="field">
-          <span>账号名称（可选）</span>
-          <input id="bindingDisplayName" name="display_name" placeholder="主账户 / 信用账户 / 家人账户" autocomplete="off">
+          <span>账号名称 <button type="button" class="help-tooltip-trigger" aria-label="账号名称填写说明" aria-expanded="false" data-help-text="请填写一个方便识别的名称，例如“主交易账户”“信用账户”或“策略测试账户”。建议按用途或账户归属命名，并为不同账号使用不同名称。此名称用于交易监控和实例列表展示；仅修改名称无需重新绑定 QMT。">?</button></span>
+          <input id="bindingDisplayName" name="display_name" placeholder="例如：主交易账户、信用账户" autocomplete="off" required maxlength="200" aria-describedby="bindingDisplayNameHint">
+          <small id="bindingDisplayNameHint" class="muted">按用途或归属命名，方便在监控中识别；请为不同账号填写不同名称。</small>
         </label>
         <label class="field">
           <span>资金账号</span>
@@ -3013,10 +3014,10 @@ else:
           <span>启用此绑定账号</span>
         </label>
         <label class="field wide">
-          <span>QMT 安装目录或核心目录（可选）</span>
+          <span>QMT 安装目录或核心目录</span>
           <input id="bindingQmtDir" name="qmt_dir" placeholder="D:\国金证券QMT交易端 或 D:\国金证券QMT交易端\bin.x64" autocomplete="off">
           <div id="bindingQmtProcessStatus" class="metric-note" role="status" aria-live="polite">输入目录后将检测对应 QMT 进程和 PID。</div>
-          <small>保存后自动同步项目代码、QMT 内部策略代码和身份配置到对应目录；无需手工复制。留空时该账号仍可运行，但自动同步、自动更新、脚本定位和多 QMT 部署辅助会失效。</small>
+          <small>必填。保存后自动同步代码、导入并管理策略，无需手工复制文件。</small>
         </label>
         <section id="bindingQmtProxySettings" class="binding-runtime-settings binding-dialog-wide-row" aria-labelledby="bindingQmtProxyTitle">
           <div class="binding-qmt-autostart-head">
@@ -3085,8 +3086,8 @@ else:
         <section id="bindingPythonRuntimePanel" class="binding-python-runtime-panel binding-dialog-wide-row" aria-labelledby="bindingPythonRuntimeTitle">
           <div class="binding-python-runtime-head">
             <div>
-              <strong id="bindingPythonRuntimeTitle">QMT Python 运行库</strong>
-              <span id="bindingPythonRuntimeHint" class="metric-note">填写账号和 QMT 目录后自动检测。</span>
+              <strong id="bindingPythonRuntimeTitle">Python 运行环境 · 自动检测</strong>
+              <span id="bindingPythonRuntimeHint" class="metric-note">优先使用可用的 Python 3.12，否则使用 Python 3.6。</span>
             </div>
             <button id="bindingPythonRuntimeRefreshBtn" type="button">重新检测</button>
           </div>
@@ -3105,7 +3106,7 @@ else:
             <select id="bindingPythonRuntimeSelect" disabled aria-describedby="bindingPythonRuntimeHint bindingPythonRuntimeChoiceHint">
               <option value="py36">Python 3.6</option>
             </select>
-            <small id="bindingPythonRuntimeChoiceHint">检测 QMT 版本后显示支持的执行器；选择后点击下方按钮应用。</small>
+            <small id="bindingPythonRuntimeChoiceHint">填写目录后自动选择可用环境，需要安装或切换时在此完成。</small>
           </label>
           <div id="bindingPythonRuntimeProgressWrap" class="binding-python-runtime-progress hidden">
             <div class="download-progress-meter" aria-hidden="true"><span id="bindingPythonRuntimeProgressBar"></span></div>
@@ -3130,7 +3131,7 @@ else:
           <small id="bindingQmtAutoFillHint">勾选后会清空登录框并填写此绑定保存的账号和密码，再提交登录，适合国金等需要补填密码的客户端。若 QMT 已能自行自动登录，可取消勾选；项目仍会启动和定时重启，但不会填写账号密码或点击登录，也不再要求填写下方登录信息。仅“记住密码”不等于自动登录，可能仍需手动点击登录。</small>
           <label class="toggle"><input id="bindingQmtAutoUpdate" type="checkbox" checked aria-describedby="bindingQmtAutoUpdateHint"><span>允许 QMT 自动更新（新绑定默认开启）</span></label>
           <small id="bindingQmtAutoUpdateHint">勾选后在版本更新提示中选择“是”（取消勾选则选择“否”），等待下载和安装完成，再自动重启此绑定的 QMT，并按上方设置登录；更新期间暂时无法连接。无需模拟鼠标或键盘。未识别的更新提示会保留并提示人工处理。</small>
-          <label class="field"><span>QMT 登录账号（自动输入时必填）</span>
+          <label class="field"><span>QMT 登录账号</span>
             <input id="bindingQmtLoginAccount" name="qmt_login_account" autocomplete="off" placeholder="QMT 登录界面的账号，可能不同于资金账号">
           </label>
           <div class="field"><label for="bindingQmtLoginPassword">QMT 登录密码</label>
@@ -3178,11 +3179,11 @@ else:
           <span>账号模式</span>
           <select id="bindingMode" name="mode">
             <option value="lite" selected>极致模式（默认）</option>
-            <option value="lite_advanced">高级模式</option>
+            <option value="lite_advanced">高级模式（不推荐）</option>
             <option value="ctypes" hidden>通用模式（已有配置）</option>
-            <option value="socket" hidden>高级模式</option>
+            <option value="socket" hidden>高级模式（不推荐）</option>
           </select>
-          <small>极致模式使用一个 QMT；高级模式使用两个 QMT，将行情与回调和交易分开运行。</small>
+          <small>默认使用极致模式。高级模式需要两个 QMT 分别运行，配置更复杂，不推荐常规使用。</small>
         </label>
         <label id="bindingAdvancedTransportField" class="field wide hidden">
           <span>高级模式通信类型</span>
@@ -3285,7 +3286,7 @@ else:
           <summary class="market-routing-head">
             <div>
               <strong>同账号独立市场路由</strong>
-              <small>同一 QMT 内按两地中心绑定运行两套策略：SH 负责上海股票，SZ 负责深圳股票，共用“账号与目录”中的 QMT 目录。</small>
+              <small>同一 QMT 内按两地中心绑定运行两套策略：SH 负责上海股票，SZ 负责深圳股票，共用“账号与环境”中的 QMT 目录。</small>
             </div>
           </summary>
           <div class="market-routing-body">
@@ -3509,7 +3510,7 @@ else:
   <script src="/navigation.js?v=web_20261108_nav_03"></script>
   <script src="/activity-log.js?v=web_20261108_logs_01"></script>
   <script src="/binding-drafts.js?v=20261206_01"></script>
-  <script src="/app.js?v=0.2.94"></script>
+  <script src="/app.js?v=0.2.95"></script>
   <script src="/remote-management.js?v=20261103"></script>
 </body>
 </html>

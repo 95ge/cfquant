@@ -288,10 +288,13 @@ class BridgeCenter:
         from .tcp_listener import load_settings
         cfg = get_config()
         try:
+            from .buffer_settings import load_settings as load_budgets
+            budgets = load_budgets()
             listener = load_settings(default_port=cfg['port'])
             self.tx = TcpServer(listener['bind_host'], listener['port'], cfg['token'], on_message=self._on_tcp_message,
                                 on_demand=self._demand_changed.set,
-                                on_source_lost=self.quote_source_lost).start()
+                                on_source_lost=self.quote_source_lost, max_frames=budgets['tcp_frames'],
+                                max_bytes=budgets['tcp_mib'] * 1048576).start()
         except BaseException:
             self.guard.close()
             raise

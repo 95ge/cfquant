@@ -767,7 +767,7 @@ def _resolve_batch_order_ids(bridge, account, pending, before_ids):
         time.sleep(min(0.05, remaining))
 # END GENERATED CFTRADER BATCH
 
-CORE_VERSION = "0.2.94"
+CORE_VERSION = "0.2.95"
 
 # BEGIN GENERATED DIAGNOSTIC CONTEXT
 """Version context for cfquant diagnostics without changing application logging."""
@@ -1366,7 +1366,7 @@ class OrderedSender(object):
     Capacity includes the in-flight frame. Accepted frames are never coalesced,
     silently evicted, or replayed on a different connection.
     """
-    def __init__(self, send, on_error, max_items=1024, max_bytes=128 * 1024 * 1024):
+    def __init__(self, send, on_error, max_items=65536, max_bytes=256 * 1024 * 1024):
         self.send = send
         self.on_error = on_error
         self.max_items = max(1, int(max_items))
@@ -1472,7 +1472,7 @@ class OrderedSender(object):
 
 def transport_frame_limit(env_name, value=None):
     """Bound small-message bursts without removing the byte/age budgets."""
-    raw = os.environ.get(env_name, "16384") if value is None else value
+    raw = os.environ.get(env_name, "65536") if value is None else value
     try:
         limit = int(str(raw))
         if limit > 0:
@@ -8000,6 +8000,7 @@ class NormalQmtBridge(TxTradeBridge):
             coalesced_group_count = len(self.coalesced_requests)
         return {
             "request_queue_size": self.request_queue.qsize(),
+            "request_queue_capacity": self.request_queue.maxsize,
             "expired_readonly_requests": getattr(self, "_expired_requests", 0),
             "send_queue": self.tx.send_status() if hasattr(self.tx, "send_status") else None,
             "recv_thread_alive": self.recv_thread.is_alive() if self.recv_thread else False,
@@ -8346,6 +8347,7 @@ class NormalQmtBridge(TxTradeBridge):
         # thread. Never acquire dispatch_lock or invoke a native QMT API.
         with self.request_queue.mutex:
             data["request_queue_size"] = len(self.request_queue.queue)
+            data["request_queue_capacity"] = self.request_queue.maxsize
             first = self.request_queue.queue[0] if self.request_queue.queue else None
         received = first[0].get("_received_monotonic") if first and isinstance(first[0], dict) else None
         data["request_oldest_ms"] = max(0.0, time.perf_counter() - received) * 1000 if received is not None else 0
@@ -8419,7 +8421,7 @@ ERROR_PIPE_NOT_CONNECTED = 233
 ERROR_PIPE_CONNECTED = 535
 
 DEFAULT_BUFFER_SIZE = 65536
-DEFAULT_MAX_FRAME_SIZE = 64 * 1024 * 1024
+DEFAULT_MAX_FRAME_SIZE = 128 * 1024 * 1024
 
 
 def is_windows():
@@ -8762,7 +8764,7 @@ class PipeTxClient(object):
         self._closed = False
         self._connecting_conns = set()
         self.send_max_frames = transport_frame_limit("CFQUANT_PIPE_SEND_MAX_FRAMES")
-        self.send_max_bytes = int(os.environ.get("CFQUANT_PIPE_SEND_MAX_BYTES", 128 * 1024 * 1024))
+        self.send_max_bytes = int(os.environ.get("CFQUANT_PIPE_SEND_MAX_BYTES", 256 * 1024 * 1024))
         self.send_timeout = float(os.environ.get("CFQUANT_PIPE_SEND_TIMEOUT", "15"))
         # QMT bridge instances may attach a lightweight status provider.  The
         # provider is included in heartbeat envelopes so the web process can

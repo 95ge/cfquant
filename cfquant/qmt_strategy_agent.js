@@ -196,22 +196,51 @@ function isIllegalIpText(text) {
   if (/^\[防外接\]\s*Python进程访问了网络地址\s*\[[^\]]+\]\s*[，,]\s*策略运行中止[！!]\s*$/.test(text)) return true;
   // Older broker builds show CMessageBox with one or more IPv4 endpoints.
   // Match the complete warning, never a generic message merely mentioning IP.
-  const legacy = /^非法\s*IP\s*[:：]\s*(.+)$/i.exec(text.trim());
+  const legacy = /^非法\s*IP\s*[:：]\s*([\s\S]+)$/i.exec(text.trim());
   return Boolean(legacy && legacy[1].trim().split(/\s+/).every(endpoint => {
     const match = /^(\d{1,3}(?:\.\d{1,3}){3})(?::(\d{1,5}))?$/.exec(endpoint);
     return match && match[1].split('.').every(part => Number(part) <= 255) &&
       (!match[2] || (Number(match[2]) > 0 && Number(match[2]) <= 65535));
   }));
 }
+function isNoticeTextWidget(object) {
+  if (hasType(object, 'XP::CSimpleTextWidget') || hasType(object, 'CSimpleTextWidget')) return true;
+  if (!hasType(object, 'QWidget')) return false;
+  // Some QMT builds omit Q_OBJECT on CSimpleTextWidget. Its Qt metadata only
+  // identifies QWidget, and inline vtables may reside in Dialog.dll rather
+  // than match BaseWidget's exported vtable. Use the MSVC x64 RTTI ABI, never
+  // broker-specific widget member offsets, and require the exact native type.
+  try {
+    const table = object.readPointer();
+    const module = Process.findModuleByAddress(table);
+    if (!module || !/^(BaseWidget|Dialog)\.dll$/i.test(module.name)) return false;
+    const inside = (address, size) => address.compare(module.base) >= 0 &&
+      address.add(size).compare(module.base.add(module.size)) <= 0;
+    if (!inside(table.sub(8), 16)) return false;
+    const locator = table.sub(8).readPointer();
+    if (!inside(locator, 24) || locator.readU32() !== 1 ||
+        locator.add(4).readU32() !== 0 || locator.add(8).readU32() !== 0 ||
+        !locator.sub(locator.add(20).readU32()).equals(module.base)) return false;
+    const descriptor = module.base.add(locator.add(12).readU32());
+    const name = '.?AVCSimpleTextWidget@XP@@';
+    if (!inside(descriptor, 16 + name.length + 1)) return false;
+    const bytes = new Uint8Array(descriptor.add(16).readByteArray(name.length + 1));
+    return bytes.every((value, index) => value === (index < name.length ? name.charCodeAt(index) : 0));
+  } catch (_) {
+    return false;
+  }
+}
 function illegalIpNotice(hwnd) {
   if (!capabilities().can_read_notices) return null;
-  const root = getRoot(hwnd);
+  // A countdown notice can disappear between EnumWindows and this GUI turn.
+  const root = findWidget(uint64(hwnd));
+  if (root.isNull()) return null;
   const global = hasType(root, 'XP::CGlobalMessageDialog') || hasType(root, 'CGlobalMessageDialog');
   const messageBox = hasType(root, 'XP::CMessageBox') || hasType(root, 'CMessageBox');
   if ((!global && !messageBox) || !isVisible(root)) return null;
   const matches = [];
   for (const object of noticeObjects(root)) {
-    if ((hasType(object, 'XP::CSimpleTextWidget') || hasType(object, 'CSimpleTextWidget')) && isVisible(object)) {
+    if (isNoticeTextWidget(object) && isVisible(object)) {
       const value = Memory.alloc(Process.pointerSize);
       noticeText(object, value);
       let text;
@@ -228,12 +257,17 @@ function noticeConfirmButton(root) {
     const value = Memory.alloc(Process.pointerSize);
     noticeButtonText(object, value);
     let text;
-    try { text = readString(value).replace(/&/g, '').trim(); } finally { stringDtor(value); }
+    try {
+      // Qt translations may label the same confirmation as 确定(&O) / OK (&O).
+      text = readString(value).trim().replace(/\s*[（(]&[A-Za-z][）)]$/, '').replace(/&/g, '').trim();
+    } finally { stringDtor(value); }
     if (/^(确定|OK)$/i.test(text)) matches.push(object);
   }
   return matches.length === 1 ? matches[0] : null;
 }
-rpc.exports.illegalipnotice = hwnd => onGui(hwnd, () => illegalIpNotice(hwnd));
+// Schedule through the stable main window when supplied: the notice itself
+// may already be destroyed before GetWindowThreadProcessId/PostMessageW.
+rpc.exports.illegalipnotice = (hwnd, mainHwnd) => onGui(mainHwnd || hwnd, () => illegalIpNotice(hwnd));
 rpc.exports.dismissillegalip = (mainHwnd, hwnd, text, expected) => onGui(mainHwnd, () => {
   if (!capabilities().can_dismiss_notices) return {outcome: 'notice_close_unavailable', closed: false};
   const models = strategySnapshot(getRoot(mainHwnd)).models;

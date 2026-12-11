@@ -12,6 +12,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def updated_source(source):
     source = source.replace('\r\n', '\n')
+    pipe_source = (ROOT / 'cfquant/pipe_transport.py').read_text(encoding='utf-8')
+    frame_limit = re.search(r'^DEFAULT_MAX_FRAME_SIZE = .+$', pipe_source, re.MULTILINE).group(0)
+    source = re.sub(r'^DEFAULT_MAX_FRAME_SIZE = .+$', frame_limit, source, flags=re.MULTILINE)
     source = source.replace('_load_txl', '_transport_factory')
     source = re.sub(r'\btxl\b', 'SocketTransport', source)
     replacements = {}

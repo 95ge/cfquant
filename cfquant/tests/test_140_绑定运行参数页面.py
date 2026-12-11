@@ -15,10 +15,17 @@ def open_bindings(page, frontend_url):
 
 
 def binding_page(page, name):
+    if name == 'environment':
+        name = 'account'
     button = page.locator('#bindingNavigation [data-binding-page="%s"]' % name)
     if not button.is_visible():
         page.locator('#bindingNavigation summary').click()
     button.click()
+
+
+def binding_control(page, identity):
+    page.evaluate("identity => revealBindingControl(document.getElementById(identity))", identity)
+    return page.locator('#' + identity)
 
 
 def test_binding_runtime_default_save_edit_and_isolation(page, frontend_url):
@@ -26,7 +33,9 @@ def test_binding_runtime_default_save_edit_and_isolation(page, frontend_url):
     page.locator('#openBindingDialogBtn').click()
     expect(page.locator('#bindingQmtTimerInterval')).to_have_value('1')
     expect(page.locator('#bindingQmtLogEnabled')).to_have_value('off')
+    page.locator('#bindingDisplayName').fill('测试交易账户')
     page.locator('#bindingAccountId').fill('TEST_ONLY')
+    page.locator('#bindingQmtDir').fill('D:/QMT-FAKE')
     expect(page.locator('#bindingMode')).to_have_value('lite')
     assert page.locator('#bindingMode option:not([hidden])').evaluate_all('rows => rows.map(row => row.value)') == ['lite', 'lite_advanced']
     page.locator('#bindingMode').press('End')
@@ -124,7 +133,9 @@ def test_binding_runtime_legacy_inheritance_validation_and_modes(page, frontend_
 def test_binding_runtime_reports_backend_that_does_not_save_settings(page, frontend_url):
     _, errors = open_bindings(page, frontend_url)
     page.locator('#openBindingDialogBtn').click()
+    page.locator('#bindingDisplayName').fill('测试交易账户')
     page.locator('#bindingAccountId').fill('TEST_ONLY')
+    page.locator('#bindingQmtDir').fill('D:/QMT-FAKE')
     page.evaluate("fillQmtStrategySettings('binding', {enabled: false})")
     binding_page(page, 'login')
     page.locator('#bindingQmtAutoLogin').uncheck()

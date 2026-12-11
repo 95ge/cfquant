@@ -35,6 +35,7 @@ def test_shared_terminal_binding(page, frontend_url, action):
     page.route('**/api/account-config', save)
     page.evaluate('openBindingDialog()')
     page.locator('#bindingAccountId').fill('10001')
+    page.locator('#bindingDisplayName').fill('共享终端信用账户')
     page.locator('#bindingAccountType').select_option('CREDIT')
     page.locator('#bindingQmtDir').fill('C:/SharedQMT/python')
     page.wait_for_function("document.querySelector('#bindingQmtLoginPassword').dataset.saved === 'true'")

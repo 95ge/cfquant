@@ -19,13 +19,33 @@ let nextId = 1, hook, starts = 0, closes = 0, buttonClicks = 0, whitelistChecks 
 class Pointer {
   constructor(value = {}, offset = 0, id = nextId++) { this.value = value; this.offset = offset; this.id = id; }
   add(offset) { return new Pointer(this.value, this.offset + offset, this.id); }
+  sub(offset) { return this.add(-offset); }
+  equals(other) { return this.id === other.id && this.offset === other.offset; }
+  compare(other) { return this.id === other.id ? this.offset - other.offset : this.id - other.id; }
   isNull() { return this.value === null; }
   toString() { return String(this.id); }
   readPointer() {
+    if (this.value.table) return this.value.table;
+    if (this.value.rttiRegion && this.offset === 248) return this.add(264);
     if (this.value.list) return this.value.list;
     return this.value.items[(this.offset - 16) / 8];
   }
   readS32() { return this.offset === 8 ? 0 : this.value.items.length; }
+  readU32() {
+    if (this.offset === 512) return options.rttiSignature ?? 1;
+    if (this.offset === 516) return options.rttiOffset || 0;
+    if (this.offset === 520) return options.rttiConstructorOffset || 0;
+    if (this.offset === 524) return options.rttiDescriptor || 768;
+    if (this.offset === 532) return options.rttiSelf || 512;
+    throw new Error('Unexpected RTTI read');
+  }
+  readByteArray(size) {
+    if (!this.value.rttiRegion || this.offset !== 784) throw new Error('Unexpected RTTI name read');
+    const name = options.rttiName || '.?AVCSimpleTextWidget@XP@@';
+    const bytes = Array.from(name, c => c.charCodeAt(0)).concat(options.rttiUnterminated ? 88 : 0);
+    while (bytes.length < size) bytes.push(0);
+    return Uint8Array.from(bytes.slice(0, size)).buffer;
+  }
   readUtf16String() { return this.value.text; }
   writeByteArray() {}
   writeU64() {}
@@ -37,21 +57,27 @@ const main = new Pointer({types:['TC::CMainWindow'], children:[]});
 const text = options.text || (options.legacy ? '非法IP:192.0.2.1:18028 198.51.100.2:59782' :
   '[防外接] Python进程访问了网络地址 [192.0.2.1]，策略运行中止！');
 const content = new Pointer({types:[options.unqualified ? 'CSimpleTextWidget' : 'XP::CSimpleTextWidget'], text, children:[]});
+const rttiRegion = new Pointer({rttiRegion:true});
+if (options.nativeTextType) {
+  content.value.types = [options.notWidget ? 'QObject' : 'QWidget'];
+  content.value.table = rttiRegion.add(256);
+}
 const container = new Pointer({types:['QWidget'], children:[content]});
 const notice = new Pointer({types:[options.dialogType || (options.legacy ? 'XP::CMessageBox' : 'XP::CGlobalMessageDialog')], children:[container]});
+if (options.goneBeforeRead) notice.value.destroyed = true;
 if (options.legacy && !options.noButton) {
   const button = () => new Pointer({types:['QAbstractButton'], text:options.buttonText || '确定',
     enabled:!options.disabledButton, children:[]});
   notice.value.children.push(button());
   if (options.duplicateButton) notice.value.children.push(button());
 }
-if (options.duplicate) notice.value.children.push(new Pointer({types:['XP::CSimpleTextWidget'], text, children:[]}));
+if (options.duplicate) notice.value.children.push(new Pointer({...content.value, children:[]}));
 if (options.unrelated) content.value.text = 'An unrelated message';
 const manager = new Pointer({});
 function call(symbol, args) {
   const [a,b,c] = args;
   if (symbol === 'DispatchMessageW') return;
-  if (symbol === 'GetWindowThreadProcessId') return 1;
+  if (symbol === 'GetWindowThreadProcessId') return String(a) === '2' && notice.value.destroyed ? 0 : 1;
   if (symbol === 'PostMessageW') { setImmediate(() => hook.onLeave.call({threadId:1})); return true; }
   if (symbol.startsWith('?find@QWidget')) return String(a) === '1' ? main : (notice.value.destroyed ? new Pointer(null) : notice);
   if (symbol.startsWith('?inherits@')) return a.value.types.includes(b.value.text);
@@ -85,7 +111,10 @@ function call(symbol, args) {
   throw new Error('Unimplemented test native call: ' + symbol);
 }
 const context = {
-  Process: {arch:'x64', pointerSize:8, findModuleByName: name => {
+  Process: {arch:'x64', pointerSize:8,
+    findModuleByAddress: address => address && address.value.rttiRegion ?
+      {name:options.rttiModule || 'Dialog.dll', base:rttiRegion, size:options.rttiModuleSize || 4096} : null,
+    findModuleByName: name => {
     if ((options.missingModules || []).includes(name)) return null;
     return {findExportByName: symbol => (options.missing || []).some(prefix => symbol.startsWith(prefix)) ? null : symbol};
   }},
@@ -102,9 +131,11 @@ vm.runInContext(fs.readFileSync(options.agent, 'utf8'), context);
     result.snapshot = (await api.strategystatus('1')).result;
     if (options.tryStart) result.start = (await api.strategystart('1', Object.assign({}, target, options.expected || {}))).result;
     if (options.notice) {
-      result.notice = (await api.illegalipnotice('2')).result;
+      // Frida appends a null binary-data argument even for an older one-argument host.
+      result.notice = (await api.illegalipnotice(...(options.legacyNoticeRpc ? ['2', null] : ['2', '1', null]))).result;
       if (result.notice) {
         if (options.changed) content.value.text = text.replace('192.0.2.1','192.0.2.2');
+        if (options.goneBeforeDismiss) notice.value.destroyed = true;
         result.dismiss = (await api.dismissillegalip('1','2',result.notice.text,
           [Object.assign({}, target, options.dismissExpected || {})])).result;
       }
@@ -235,6 +266,84 @@ def test_legacy_warning_does_not_confirm_after_binding_changed():
     result = run_agent(notice=True, legacy=True, dismissExpected={'account': 'WRONG'})
     assert 'binding changed' in result['error']
     assert result['buttonClicks'] == 0 and result['closes'] == 0
+
+
+@pytest.mark.parametrize('text', [
+    '非法IP:192.0.2.1:18028\n198.51.100.2:59782',
+    '非法 IP：\r\n192.0.2.1\r\n198.51.100.2:59782\r\n',
+    '  非法ip: 192.0.2.1:18028\t\n 198.51.100.2:59782  ',
+])
+def test_multiline_illegal_ip_warning_is_closed_after_strategy_recovered(text):
+    result = run_agent(notice=True, legacy=True, running=True, text=text)
+    assert result['notice']['text'] == text
+    assert result['dismiss'] == {'outcome': 'closed', 'closed': True}
+    assert result['buttonClicks'] == 1 and result['starts'] == 0
+
+
+@pytest.mark.parametrize('text', [
+    '非法IP:192.0.2.1:18028\n是否继续交易？',
+    '非法IP:192.0.2.1:18028\n999.1.1.1',
+    '非法IP:192.0.2.1:18028\n198.51.100.2:65536',
+    '非法IP:192.0.2.1:18028\n其他提示',
+    '非法IP:\r\n   ',
+])
+def test_multiline_warning_still_requires_only_valid_endpoints(text):
+    result = run_agent(notice=True, legacy=True, text=text)
+    assert result['notice'] is None
+    assert result['buttonClicks'] == 0 and result['closes'] == 0
+
+
+@pytest.mark.parametrize('button_text', ['确定(&O)', '确定 (&Y)', '确定（&O）', 'OK (&O)', '&OK'])
+def test_warning_confirmation_accepts_qt_mnemonic_labels(button_text):
+    result = run_agent(notice=True, legacy=True, buttonText=button_text)
+    assert result['dismiss'] == {'outcome': 'closed', 'closed': True}
+    assert result['buttonClicks'] == 1
+
+
+@pytest.mark.parametrize('button_text', ['取消(&C)', '确定继续交易(&O)', '确定(O)', '确定(其他内容)'])
+def test_warning_confirmation_does_not_accept_other_actions(button_text):
+    result = run_agent(notice=True, legacy=True, buttonText=button_text)
+    assert result['dismiss'] == {'outcome': 'confirmation_button_unavailable', 'closed': False}
+    assert result['buttonClicks'] == 0
+
+
+@pytest.mark.parametrize('legacy', [False, True])
+@pytest.mark.parametrize('stage', ['goneBeforeRead', 'goneBeforeDismiss'])
+def test_disappearing_notice_is_skipped_without_failing_recovery(legacy, stage):
+    result = run_agent(notice=True, legacy=legacy, **{stage: True})
+    assert 'error' not in result
+    if stage == 'goneBeforeRead':
+        assert result['notice'] is None
+    else:
+        assert result['dismiss'] == {'outcome': 'already_hidden_or_changed', 'closed': False}
+    assert result['buttonClicks'] == 0 and result['closes'] == 0
+
+
+@pytest.mark.parametrize('legacy', [False, True])
+@pytest.mark.parametrize('module', ['Dialog.dll', 'BaseWidget.dll'])
+def test_native_text_widget_without_qt_metaclass_is_read_and_closed(legacy, module):
+    result = run_agent(notice=True, legacy=legacy, nativeTextType=True, rttiModule=module)
+    assert result['notice']['kind'] == ('message_box' if legacy else 'global')
+    assert result['dismiss'] == {'outcome': 'closed', 'closed': True}
+    assert result['buttonClicks'] + result['closes'] == 1
+
+
+@pytest.mark.parametrize('options', [
+    {'rttiModule': 'unrelated.dll'}, {'rttiSignature': 0}, {'rttiOffset': 8},
+    {'rttiConstructorOffset': 8}, {'rttiSelf': 500}, {'rttiDescriptor': 5000},
+    {'rttiModuleSize': 520}, {'rttiName': '.?AVCImageWidget@XP@@'},
+    {'rttiUnterminated': True}, {'notWidget': True}, {'duplicate': True},
+])
+def test_native_type_fallback_rejects_invalid_metadata_and_ambiguous_text(options):
+    result = run_agent(notice=True, nativeTextType=True, **options)
+    assert result['notice'] is None
+    assert result['buttonClicks'] == 0 and result['closes'] == 0
+
+
+@pytest.mark.parametrize('legacy', [False, True])
+def test_old_host_frida_null_argument_keeps_notice_rpc_compatible(legacy):
+    result = run_agent(notice=True, legacy=legacy, legacyNoticeRpc=True)
+    assert result['dismiss'] == {'outcome': 'closed', 'closed': True}
 
 
 def test_global_warning_does_not_require_legacy_button_exports():

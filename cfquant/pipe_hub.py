@@ -4,7 +4,7 @@ import os
 import sys
 import threading
 import time
-from .flow_control import OrderedSender, transport_frame_limit
+from .flow_control import OrderedSender
 from .diagnostic_context import versioned_message
 
 from .pipe_transport import (
@@ -78,8 +78,11 @@ class CfquantPipeHub(object):
         self.maintenance_thread = None
         self._senders = {}
         self._senders_lock = threading.RLock()
-        self.send_max_frames = transport_frame_limit("CFQUANT_PIPE_SEND_MAX_FRAMES")
-        self.send_max_bytes = int(os.environ.get("CFQUANT_PIPE_SEND_MAX_BYTES", 128 * 1024 * 1024))
+        from .buffer_settings import load_settings, settings_path
+        budgets = load_settings()
+        self.send_max_frames = budgets['pipe_frames']
+        self.send_max_bytes = (budgets['pipe_mib'] * 1048576 if settings_path().exists() else
+                               int(os.environ.get('CFQUANT_PIPE_SEND_MAX_BYTES', budgets['pipe_mib'] * 1048576)))
         self.send_timeout = float(os.environ.get("CFQUANT_PIPE_SEND_TIMEOUT", "15"))
         self._status_dirty = threading.Event()
         self._status_stop = threading.Event()
@@ -994,6 +997,7 @@ class CfquantPipeHub(object):
         result = self._status_snapshot()
         with self._senders_lock:
             result["send_queues"] = [sender.status() for sender in self._senders.values()]
+            result.update(send_max_frames=self.send_max_frames, send_max_bytes=self.send_max_bytes)
         return result
 
     def _public_qmt_meta(self, meta, now=None, now_mono=None):
@@ -1136,6 +1140,7 @@ class CfquantPipeHub(object):
             data = self._status_snapshot()
             with self._senders_lock:
                 data["send_queues"] = [sender.status() for sender in self._senders.values()]
+                data.update(send_max_frames=self.send_max_frames, send_max_bytes=self.send_max_bytes)
             status_dir = os.path.dirname(self.status_file)
             if status_dir:
                 os.makedirs(status_dir, exist_ok=True)

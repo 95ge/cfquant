@@ -3,6 +3,7 @@
 import pytest
 
 from cfquant.tests.test_133_教程阅读器与Python接口导航 import browser, expect, frontend_url, open_app, page
+from cfquant.tests.test_140_绑定运行参数页面 import binding_page, binding_control
 
 
 def assert_help_tooltip_in_viewport(page):
@@ -124,15 +125,16 @@ def test_binding_sends_strategy_flags_and_displays_pending_deployment(page, fron
     expect(page.locator('#bindingStrategyEnabled')).to_be_checked()
     expect(page.locator('#bindingStrategyAutorun')).to_be_checked()
     expect(page.locator('#bindingStrategyRunMode')).to_have_value('1')
+    page.locator('#bindingDisplayName').fill('测试交易账户')
     page.locator('#bindingAccountId').fill('1000000001')
     page.locator('#bindingQmtDir').fill('D:\\QMT-FAKE')
     page.locator('#bindingMode').select_option('lite')
-    page.locator('#bindingNavigation [data-binding-page="login"]').click()
-    page.locator('#bindingQmtLoginAccount').fill('fixture-login')
-    page.locator('#bindingQmtLoginPassword').fill('synthetic-secret')
-    page.locator('#bindingNavigation [data-binding-page="environment"]').click()
+    binding_page(page, 'login')
+    binding_control(page, 'bindingQmtLoginAccount').fill('fixture-login')
+    binding_control(page, 'bindingQmtLoginPassword').fill('synthetic-secret')
+    binding_page(page, 'environment')
     page.locator('#bindingStrategyRunMode').select_option('1')
-    page.locator('#bindingStrategySettings').scroll_into_view_if_needed()
+    page.locator('#bindingStrategyRunMode').scroll_into_view_if_needed()
     assert page.locator('#bindingForm').evaluate('(node) => node.scrollWidth <= node.clientWidth')
     page.screenshot(path=str(tmp_path / 'qmt-strategy-binding.png'))
     saved = []
@@ -295,7 +297,7 @@ def test_binding_dialog_help_tooltips_stay_in_viewport(page, frontend_url):
     expect(page.locator('#helpTooltipLayer')).to_contain_text('保存绑定后系统自动同步项目代码')
     assert_help_tooltip_in_viewport(page)
 
-    page.locator('#bindingNavigation [data-binding-page="login"]').click()
+    binding_page(page, 'login')
     auto_start_trigger = page.locator('#bindingQmtAutoLoginSettings .help-tooltip-trigger')
     auto_start_trigger.scroll_into_view_if_needed()
     auto_start_trigger.click()
@@ -385,17 +387,18 @@ def test_binding_sends_qmt_auto_start_request_with_restart_times(page, frontend_
     }""")
     expect(page.locator('#bindingQmtAutoLogin')).to_be_checked()
     page.locator('#bindingDisplayName').fill('国金证券')
+    page.locator('#bindingDisplayName').fill('测试交易账户')
     page.locator('#bindingAccountId').fill('8885060548')
     page.locator('#bindingQmtDir').fill('D:\\国金证券QMT交易端\\bin.x64')
-    page.locator('#bindingNavigation [data-binding-page="login"]').click()
+    binding_page(page, 'login')
     expect(page.locator('#bindingQmtAutoLogin')).to_be_checked()
     expect(page.locator('#bindingQmtAutoLoginSettings')).to_be_visible()
     expect(page.locator('.binding-qmt-restart-time').nth(0)).to_have_value('09:00')
     page.locator('.binding-qmt-restart-time').nth(0).fill('06:30')
     page.locator('#addBindingQmtRestartTimeBtn').click()
     page.locator('.binding-qmt-restart-time').nth(1).fill('12:05')
-    page.locator('#bindingQmtLoginAccount').fill('fixture-login')
-    page.locator('#bindingQmtLoginPassword').fill('synthetic-secret')
+    binding_control(page, 'bindingQmtLoginAccount').fill('fixture-login')
+    binding_control(page, 'bindingQmtLoginPassword').fill('synthetic-secret')
     saved = []
     def respond(route):
         payload = route.request.post_data_json
@@ -561,10 +564,11 @@ def test_edit_preserves_flags_and_setup_onboarding_use_same_controls(page, front
     expect(page.locator('#bindingStrategyStock')).to_have_value('SZ399001')
     assert page.evaluate("readQmtStrategySettings('binding').account_keys") == {
         'normal': '2____101____201____49____1000000001____'}
-    page.locator('#bindingNavigation [data-binding-page="environment"]').click()
-    page.locator('#bindingStrategyEnabled').uncheck()
-    expect(page.locator('#bindingStrategyRunMode')).to_be_disabled()
-    expect(page.locator('#bindingStrategyAutorun')).to_be_disabled()
+    binding_page(page, 'environment')
+    expect(page.locator('#bindingStrategyEnabled')).to_be_checked()
+    expect(page.locator('#bindingStrategyEnabled')).not_to_be_visible()
+    expect(page.locator('#bindingStrategyRunMode')).to_be_enabled()
+    expect(page.locator('#bindingStrategyAutorun')).to_be_enabled()
     result = page.evaluate("""() => {
         const settings = {enabled: true, live: false, autorun: true, stock: 'SH000300'};
         fillQmtStrategySettings('setup', settings);
@@ -604,13 +608,14 @@ def test_managed_market_routes_validate_directories_before_sending(page, fronten
         saved.append(route.request.post_data_json)
         route.fulfill(json={'ok': False, 'error': 'Unexpected save'})
     page.route('**/api/account-config', respond)
+    page.locator('#bindingDisplayName').fill('测试交易账户')
     page.locator('#bindingAccountId').fill('1000000001')
     page.locator('#bindingQmtDir').fill('')
-    page.locator('#bindingNavigation [data-binding-page="login"]').click()
-    page.locator('#bindingQmtLoginAccount').fill('fixture-login')
-    page.locator('#bindingQmtLoginPassword').fill('synthetic-secret')
+    binding_page(page, 'login')
+    binding_control(page, 'bindingQmtLoginAccount').fill('fixture-login')
+    binding_control(page, 'bindingQmtLoginPassword').fill('synthetic-secret')
     page.locator('#bindingNavigation details summary').click()
-    page.locator('#bindingNavigation [data-binding-page="market"]').click()
+    binding_page(page, 'market')
     page.locator('#bindingMarketRoutingEnabled').check()
     page.locator('#bindingForm button[type="submit"]').click()
     expect(page.locator('#bindingDialogOverlay')).to_be_visible()

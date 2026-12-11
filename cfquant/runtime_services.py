@@ -2710,6 +2710,29 @@ class WebRuntimeConfig(object):
                 raise ValueError("该资金账号未启用 Webhook 推送或未配置地址")
             return target, key
 
+    def save_account_display(self, account_key, display_name):
+        if not isinstance(display_name, str) or not display_name.strip() or len(display_name) > 200:
+            raise ValueError("请填写 1–200 字的账号名称")
+        with self._lock:
+            key = str(account_key or "").strip()
+            row = (self._data.get("account_configs") or {}).get(key)
+            if row is None:
+                raise ValueError("账号绑定不存在，请刷新后重试")
+            previous = dict(row)
+            pairs = self._data.get("account_pairs") or {}
+            previous_pair = pairs.get(key)
+            if isinstance(previous_pair, dict):
+                pairs[key] = dict(previous_pair, display_name=display_name.strip())
+            row.update(display_name=display_name.strip(), updated_at=time.time())
+            try:
+                self._save_locked()
+            except Exception:
+                self._data["account_configs"][key] = previous
+                if previous_pair is not None:
+                    pairs[key] = previous_pair
+                raise
+            return public_binding(row)
+
     def save_account_webhook(self, account_key, value):
         with self._lock:
             key = str(account_key or "").strip()
@@ -11317,7 +11340,7 @@ class CfquantProjectUpdater(object):
 
 
 def _restart_qmt_after_strategy_recovery(job, status):
-    """Restart a binding terminal after five failed native strategy starts."""
+    """Restart a binding terminal after consecutive checks confirm a stopped model."""
     if WEB_CONFIG is None:
         return None
     row = WEB_CONFIG.account_config_by_key(job.get("account_key"))
@@ -14534,6 +14557,13 @@ class ChannelStatusMonitor(object):
         while self._running:
             started = time.time()
             try:
+                if TRADING_MONITOR.enabled:
+                    from .buffer_settings import system_performance
+                    system = pipe_hub_info()
+                    center = system.get('center') or (system.get('status') or {}).get('center') or {}
+                    TRADING_MONITOR.record_system_snapshot(
+                        system_performance(system, TRADING_MONITOR.health()),
+                        online=bool(system.get('running') and center.get('connected')), interval=self.interval)
                 for bridge_id in current_bridges():
                     snapshots = {}
                     for mode in ("ctypes", "socket"):
@@ -19556,6 +19586,17 @@ class CfquantWebHandler(BaseHTTPRequestHandler):
                 else:
                     self._write_json(ok({"stopping": True, "boot_id": MANAGEMENT_BOOT_ID}))
                     threading.Thread(target=self.server.shutdown, daemon=True).start()
+            elif parsed.path == "/api/account-config/display":
+                if not isinstance(body, dict) or set(body) != {'account_key', 'display_name'}:
+                    raise ValueError("显示设置仅接受 account_key 和 display_name")
+                with ACCOUNT_CONFIGURATION_LOCK:
+                    row = WEB_CONFIG.save_account_display(body['account_key'], body['display_name'])
+                    refresh_monitor_accounts()
+                    self._write_json(ok(dict(account=row, account_pairs=WEB_CONFIG.account_pairs(),
+                                             account_configs=WEB_CONFIG.account_configs())))
+            elif parsed.path == "/api/monitor/buffers":
+                from .buffer_settings import save_settings
+                self._write_json(ok(dict(configured=save_settings(body), restart_required=True)))
             elif parsed.path == "/api/account-config":
                 self._write_json(ok(save_account_runtime_config(body)))
             elif parsed.path == "/api/account-config/draft":
@@ -20080,6 +20121,10 @@ class CfquantWebHandler(BaseHTTPRequestHandler):
                     kind=(query.get("kind") or [""])[0],
                     page=(query.get("page") or [1])[0],
                 )))
+            elif parsed.path == "/api/monitor/buffers":
+                from .buffer_settings import load_settings, system_performance
+                self._write_json(ok(dict(configured=load_settings(),
+                    current=system_performance(pipe_hub_info(), TRADING_MONITOR.health()))))
             elif parsed.path == "/api/monitor/runtime":
                 self._write_json(ok(TRADING_MONITOR.query_runtime(
                     start=(query.get("start") or [None])[0],

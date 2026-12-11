@@ -11,7 +11,9 @@ from cfquant.tests.test_140_绑定运行参数页面 import open_bindings, bindi
 def test_new_binding_webhook_save_edit_preserves_credentials_and_clears(page, frontend_url, tmp_path):
     _, errors = open_bindings(page, frontend_url)
     page.locator('#openBindingDialogBtn').click()
+    page.locator('#bindingDisplayName').fill('测试交易账户')
     page.locator('#bindingAccountId').fill('TEST_ONLY')
+    page.locator('#bindingQmtDir').fill('D:/QMT-FAKE')
     page.evaluate("fillQmtStrategySettings('binding', {enabled: false})")
     binding_page(page, 'login')
     page.locator('#bindingQmtAutoLogin').uncheck()

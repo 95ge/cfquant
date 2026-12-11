@@ -8,7 +8,7 @@ import time
 
 def transport_frame_limit(env_name, value=None):
     """Bound small-message bursts without removing the byte/age budgets."""
-    raw = os.environ.get(env_name, "16384") if value is None else value
+    raw = os.environ.get(env_name, "65536") if value is None else value
     try:
         limit = int(str(raw))
         if limit > 0:
@@ -24,7 +24,7 @@ class OrderedSender(object):
     Capacity includes the in-flight frame. Accepted frames are never coalesced,
     silently evicted, or replayed on a different connection.
     """
-    def __init__(self, send, on_error, max_items=1024, max_bytes=128 * 1024 * 1024):
+    def __init__(self, send, on_error, max_items=65536, max_bytes=256 * 1024 * 1024):
         self.send = send
         self.on_error = on_error
         self.max_items = max(1, int(max_items))

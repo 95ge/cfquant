@@ -1660,6 +1660,7 @@ class NormalQmtBridge(TxTradeBridge):
             coalesced_group_count = len(self.coalesced_requests)
         return {
             "request_queue_size": self.request_queue.qsize(),
+            "request_queue_capacity": self.request_queue.maxsize,
             "expired_readonly_requests": getattr(self, "_expired_requests", 0),
             "send_queue": self.tx.send_status() if hasattr(self.tx, "send_status") else None,
             "recv_thread_alive": self.recv_thread.is_alive() if self.recv_thread else False,
@@ -1764,6 +1765,7 @@ class NormalQmtBridge(TxTradeBridge):
         # thread. Never acquire dispatch_lock or invoke a native QMT API.
         with self.request_queue.mutex:
             data["request_queue_size"] = len(self.request_queue.queue)
+            data["request_queue_capacity"] = self.request_queue.maxsize
             first = self.request_queue.queue[0] if self.request_queue.queue else None
         received = first[0].get("_received_monotonic") if first and isinstance(first[0], dict) else None
         data["request_oldest_ms"] = max(0.0, time.perf_counter() - received) * 1000 if received is not None else 0

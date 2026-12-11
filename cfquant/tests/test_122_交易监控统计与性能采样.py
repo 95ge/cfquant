@@ -652,7 +652,16 @@ def test_removed_nodes_keep_history_but_no_longer_report_live_collection(monitor
     accounts = bound_accounts()
     monitor.update_accounts(accounts)
     monitor.record_snapshot({'bridge_id':'qmt-two', 'checked_at':NOW - 60})
+    monitor.record_callback(dict(callback(), bridge_id='qmt-two'))
     assert snapshot(monitor)['nodes'][0]['collecting']
+    result = snapshot(monitor)
+    assert result['nodes'][0]['display_name'] == '第二部署'
+    assert result['events'][0]['display_name'] == '第二部署'
+    assert result['options'][0]['display_name'] == '第二部署'
+    accounts[-1]['display_name'] = '备用交易账户'
+    monitor.update_accounts(accounts)
+    assert snapshot(monitor)['nodes'][0]['display_name'] == '备用交易账户'
+    assert snapshot(monitor)['events'][0]['display_name'] == '备用交易账户'
     monitor.configure(True, [accounts[0]['account_key']])
     assert not snapshot(monitor)['nodes'][0]['collecting']
 

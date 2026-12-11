@@ -1,4 +1,4 @@
-const FRONTEND_VERSION = '0.2.94';
+const FRONTEND_VERSION = '0.2.95';
 
 const state = {
   accountId: '',
@@ -137,6 +137,7 @@ const state = {
   bindingPythonRuntime: null,
   bindingPythonRuntimeContexts: {},
   bindingPythonRuntimeChoice: '',
+  bindingPythonRuntimeChoiceManual: false,
   bindingPythonRuntimeChoiceDirty: false,
   bindingPythonRuntimeContext: '',
   bindingPythonRuntimeChecking: false,
@@ -3252,10 +3253,11 @@ function mountQmtStrategySettings() {
     const target = $(`${prefix}StrategySettings`);
     if (!target) return;
     target.innerHTML = `
-      <label class="toggle wide"><input id="${prefix}StrategyEnabled" type="checkbox" checked><span>自动导入并管理 QMT 策略</span></label>
-      <label class="field"><span>模型运行方式</span><select id="${prefix}StrategyRunMode"><option value="1" selected>实盘运行</option><option value="0">模拟运行</option></select></label>
+      <input id="${prefix}StrategyEnabled" type="checkbox" checked hidden>
+      <p class="metric-note wide">自动导入并管理 QMT 策略，保存绑定后自动配置。</p>
+      <label class="field"><span>策略运行环境</span><select id="${prefix}StrategyRunMode"><option value="1" selected>实盘运行</option><option value="0">模拟运行</option></select></label>
       <label class="toggle"><input id="${prefix}StrategyAutorun" type="checkbox" checked><span>QMT 启动后自动运行</span></label>
-      <label class="field"><span>主图品种</span><input id="${prefix}StrategyStock" value="SH000300" autocomplete="off"></label>
+      <input id="${prefix}StrategyStock" type="hidden" value="SH000300">
       <small class="wide">系统自动识别 QMT 账号。新装 QMT 启用自动启动、自动输入账号密码及策略管理后，会自动完成首次登录、退出、账户识别和重新启动。</small>`;
     const toggle = $(`${prefix}StrategyEnabled`);
     toggle.addEventListener('change', () => syncQmtStrategyControls(prefix));
@@ -3266,6 +3268,8 @@ function syncQmtStrategyControls(prefix) {
   const target = $(`${prefix}StrategySettings`);
   const toggle = $(`${prefix}StrategyEnabled`);
   if (!target || !toggle) return;
+  // Strategy management is mandatory, including restored drafts from older pages.
+  toggle.checked = true;
   target.querySelectorAll('input, select').forEach((input) => {
     if (input !== toggle) input.disabled = !toggle.checked;
   });
@@ -3274,7 +3278,7 @@ function syncQmtStrategyControls(prefix) {
 function fillQmtStrategySettings(prefix, settings) {
   if (!$(`${prefix}StrategyEnabled`)) return;
   const value = settings || {};
-  $(`${prefix}StrategyEnabled`).checked = value.enabled !== false;
+  $(`${prefix}StrategyEnabled`).checked = true;
   $(`${prefix}StrategyRunMode`).value = value.live !== false ? '1' : '0';
   $(`${prefix}StrategyAutorun`).checked = value.autorun !== false;
   $(`${prefix}StrategyStock`).value = value.stock || 'SH000300';
@@ -3287,10 +3291,10 @@ function readQmtStrategySettings(prefix) {
   const toggle = $(`${prefix}StrategyEnabled`);
   if (!toggle) return undefined;
   return {
-    enabled: toggle.checked,
+    enabled: true,
     live: $(`${prefix}StrategyRunMode`).value === '1',
     autorun: $(`${prefix}StrategyAutorun`).checked,
-    stock: $(`${prefix}StrategyStock`).value.trim(),
+    stock: $(`${prefix}StrategyStock`).value.trim() || 'SH000300',
     account_keys: { ...($(`${prefix}StrategySettings`).legacyAccountKeys || {}) },
   };
 }
@@ -10724,6 +10728,7 @@ function fillBindingForm(values = {}) {
     fillBindingQmtLoginCredentials(settings);
     syncBindingQmtAutoLoginSettingsVisibility();
   }
+  syncBindingAutomationSummary();
 }
 
 // Keep the original controls in the same form so saving and editing retain all values.
@@ -10742,15 +10747,15 @@ function bindingRequiredFields() {
   const enabled = $('bindingEnabled').checked;
   const autoLogin = $('bindingQmtAutoLogin').checked;
   const credentials = autoLogin && qmtAutoFillCredentials('binding');
-  const strategy = enabled && !!$('bindingStrategyEnabled')?.checked;
   const proxy = $('bindingQmtProxyEnabled').checked;
   const webhook = $('bindingWebhookEnabled').checked;
   const webhookPanel = $('bindingWebhookSettings');
   const savedWebhook = webhookPanel.dataset.urlConfigured === 'true'
     && $('bindingWebhookProvider').value === webhookPanel.dataset.provider;
   return {
+    bindingDisplayName: true,
     bindingAccountId: true,
-    bindingQmtDir: autoLogin || (enabled && isAdvancedTransportMode(form.mode.value)) || strategy,
+    bindingQmtDir: true,
     bindingQmtTradeDir: enabled && isAdvancedTransportMode(form.mode.value),
     bindingQmtLoginAccount: credentials,
     bindingQmtLoginPassword: credentials && !canReuseQmtLoginPassword('binding',
@@ -10847,8 +10852,7 @@ function initBindingNavigation() {
   if (!form || $('bindingNavigation')) return;
   const children = Array.from(form.children);
   const groups = [
-    ['account', '账号与目录', '填写资金账号并选择对应的 QMT 目录。'],
-    ['environment', '运行环境', '检测并安装 QMT 所需的 Python 运行库。'],
+    ['account', '账号与环境', '在这里填写账号、QMT 目录和登录信息，并检查运行环境。'],
     ['login', '启动与登录', '设置 QMT 启动、登录方式和交易日重启时间。'],
     ['market', '独立市场', '同一 QMT 内按沪、深两地中心绑定两套策略，共用主 QMT 目录。'],
     ['proxy', 'QMT 网络代理', '按需为此绑定配置网络代理。'],
@@ -10872,10 +10876,10 @@ function initBindingNavigation() {
     const button = document.createElement('button');
     button.type = 'button';
     button.dataset.bindingPage = key;
-    button.textContent = index < 3 ? `${index + 1}. ${title}` : title;
+    button.textContent = title;
     button.setAttribute('aria-controls', `bindingPage-${key}`);
     button.addEventListener('click', () => selectBindingPage(key));
-    (index < 3 ? nav : extra).append(button);
+    (index === 0 ? nav : extra).append(button);
     const panel = document.createElement('section');
     panel.id = `bindingPage-${key}`;
     panel.className = 'binding-page';
@@ -10897,25 +10901,41 @@ function initBindingNavigation() {
   children.forEach((child) => {
     if (child.id === 'bindingSaveStatus' || child.classList.contains('binding-dialog-actions')) return;
     let key = 'account';
-    if (child.id === 'bindingPythonRuntimePanel') key = 'environment';
+    if (child.id === 'bindingPythonRuntimePanel') key = 'account';
     else if (child.id.startsWith('bindingQmtAutoLogin') || child.id === 'bindingQmtDependencies'
       || child.querySelector('#bindingQmtAutoLogin') || child.classList.contains('qmt-login-prerequisite')) key = 'login';
     else if (child.id === 'bindingQmtProxySettings') key = 'proxy';
     else if (child.id === 'bindingRuntimeSettings') key = 'runtime';
     else if (child.id === 'bindingWebhookSettings') key = 'webhook';
     else if (child.classList.contains('market-routing-panel')) { key = 'market'; child.open = true; }
-    else if (child.id === 'bindingVmSettings' || child.querySelector('#bindingDataProvider')) key = 'other';
-    else if (child.id === 'bindingStrategySettings' || child.classList.contains('binding-script-preview')) key = 'environment';
+    else if (child.id === 'bindingVmSettings' || child.querySelector('#bindingDataProvider')
+      || child.querySelector('#bindingEnabled')) key = 'other';
+    else if (child.id === 'bindingStrategySettings') key = 'login';
+    else if (child.classList.contains('binding-script-preview')) key = 'other';
     panels[key].append(child);
   });
   form.prepend(nav, main);
   const directoryField = $('bindingQmtDir').closest('.field');
-  panels.account.insertBefore($('bindingMode').closest('.field'), directoryField);
+  const modeField = $('bindingMode').closest('.field');
+  modeField.classList.remove('wide');
+  panels.account.insertBefore(modeField, directoryField);
   panels.account.insertBefore($('bindingAdvancedTransportField'), directoryField);
+  panels.account.insertBefore($('bindingStrategyRunMode').closest('.field'), directoryField);
+  panels.account.insertBefore($('bindingQmtLoginEnvironment').closest('.field'), directoryField);
+  const runtimePanel = $('bindingPythonRuntimePanel');
+  panels.account.append($('bindingQmtTradeDirField'));
+  panels.account.append($('bindingQmtLoginAccount').closest('.field'),
+    $('bindingQmtLoginPassword').closest('.field'));
+  const automation = document.createElement('p');
+  automation.id = 'bindingAutomationSummary';
+  automation.className = 'binding-automation-summary wide';
+  automation.setAttribute('role', 'status');
+  panels.account.append(automation, runtimePanel);
   form.classList.add('binding-form-navigated');
   form.noValidate = true;
   const updateRequirements = () => {
     syncBindingFieldRequirements();
+    syncBindingAutomationSummary();
     if (form.dataset.validationAttempted === 'true') validateBindingFieldsAfterEdit();
   };
   form.addEventListener('input', updateRequirements);
@@ -10925,6 +10945,8 @@ function initBindingNavigation() {
 }
 
 function selectBindingPage(key) {
+  // Existing help links and restored drafts used a separate environment page.
+  if (key === 'environment') key = 'account';
   document.querySelectorAll('#bindingForm .binding-page').forEach((panel) => {
     panel.hidden = panel.id !== `bindingPage-${key}`;
   });
@@ -10936,6 +10958,19 @@ function selectBindingPage(key) {
       if (extra) extra.open = true;
     } else button.removeAttribute('aria-current');
   });
+}
+
+function syncBindingAutomationSummary() {
+  const node = $('bindingAutomationSummary');
+  if (!node) return;
+  const settings = readBindingQmtAutoLoginSettings();
+  const enabled = ['自动导入并管理策略'];
+  if (settings.enabled) {
+    enabled.push('自动启动 QMT');
+    if (settings.restart_times.length) enabled.push(`交易日 ${settings.restart_times.join('、')} 重启`);
+  }
+  if ($('bindingStrategyAutorun')?.checked) enabled.push('策略自动运行');
+  node.textContent = `已启用：${enabled.join(' · ')}。启动时间等选项可在“更多设置”调整。`;
 }
 
 function revealBindingControl(control) {
@@ -11007,6 +11042,7 @@ function openBindingDialog(options = {}) {
   document.body.classList.add('binding-dialog-open');
   state.bindingPythonRuntime = null;
   state.bindingPythonRuntimeChoice = '';
+  state.bindingPythonRuntimeChoiceManual = false;
   state.bindingPythonRuntimeChoiceDirty = false;
   state.bindingPythonRuntimeContext = '';
   if (!state.bindingPythonRuntimeJobId) {
@@ -11015,6 +11051,17 @@ function openBindingDialog(options = {}) {
   renderBindingPythonRuntimeStatus();
   scheduleBindingPythonRuntimeCheck(0);
   if (state.bindingPythonRuntimeJobId) pollBindingPythonRuntimeJob(state.bindingPythonRuntimeJobId);
+  form.dataset.displayOnlyEligible = config && accountKey ? 'true' : 'false';
+  const markBindingChange = event => {
+    if (event.target !== form.display_name) form.dataset.displayOnlyEligible = 'false';
+  };
+  form.oninput = markBindingChange;
+  form.onchange = markBindingChange;
+  form.onclick = event => {
+    if (event.target.closest('#bindingWebhookClearBtn, #bindingQmtProxyClearPassword, #bindingQmtPasswordClear')) {
+      form.dataset.displayOnlyEligible = 'false';
+    }
+  };
   window.setTimeout(() => form.account_id && form.account_id.focus(), 0);
 }
 
@@ -11339,6 +11386,7 @@ function storeBindingPythonRuntimeContext() {
   if (!state.bindingPythonRuntimeContext) return;
   const cached = reconcileBindingPythonRuntimeContext(state.bindingPythonRuntimeContext, {
     status: state.bindingPythonRuntime, choice: state.bindingPythonRuntimeChoice,
+    manual: state.bindingPythonRuntimeChoiceManual,
     dirty: state.bindingPythonRuntimeChoiceDirty, deferred: state.bindingPythonRuntimeDeferred,
     error: state.bindingPythonRuntimeError,
   });
@@ -11353,6 +11401,7 @@ function restoreBindingPythonRuntimeContext(context) {
   state.bindingPythonRuntimeContext = context;
   state.bindingPythonRuntime = cached.status || null;
   state.bindingPythonRuntimeChoice = cached.choice || '';
+  state.bindingPythonRuntimeChoiceManual = !!cached.manual;
   state.bindingPythonRuntimeChoiceDirty = !!cached.dirty;
   state.bindingPythonRuntimeDeferred = !!cached.deferred;
   state.bindingPythonRuntimeError = cached.error || null;
@@ -11419,6 +11468,13 @@ function clearBindingPythonRuntimePoll() {
 
 function bindingPythonRuntimeBinding(status = state.bindingPythonRuntime) {
   return status && status.binding ? status.binding : (status || {});
+}
+
+function preferredBindingPythonRuntime(status) {
+  const binding = bindingPythonRuntimeBinding(status);
+  if (binding.py312_supported && binding.runtimes?.py312?.installed) return 'py312';
+  if (binding.runtimes?.py36?.installed) return 'py36';
+  return binding.py312_supported ? 'py312' : 'py36';
 }
 
 function bindingPythonRuntimeSelection(status, runtime) {
@@ -11500,9 +11556,9 @@ function renderBindingPythonRuntimeStatus(status = state.bindingPythonRuntime, e
   error = error || (validContext && state.bindingPythonRuntimeError);
   const binding = bindingPythonRuntimeBinding(status);
   const detected = !!(status && binding.runtimes);
-  const available = detected && binding.py312_supported ? ['py36', 'py312'] : ['py36'];
+  const available = detected && binding.py312_supported ? ['py312', 'py36'] : ['py36'];
   const runtime = available.includes(state.bindingPythonRuntimeChoice)
-    ? state.bindingPythonRuntimeChoice : (available.includes(binding.selected_runtime) ? binding.selected_runtime : 'py36');
+    ? state.bindingPythonRuntimeChoice : preferredBindingPythonRuntime(status);
   const options = available.map(value => `<option value="${value}">${bindingPythonRuntimeName(value)}</option>`).join('');
   if (select.innerHTML !== options) select.innerHTML = options;
   select.value = runtime;
@@ -11521,7 +11577,7 @@ function renderBindingPythonRuntimeStatus(status = state.bindingPythonRuntime, e
       : `下载 ${bindingPythonRuntimeName(runtime)}（登录后应用）`)
       : selected.installed ? `切换到 ${bindingPythonRuntimeName(runtime)} 并重启 QMT`
         : `下载并使用 ${bindingPythonRuntimeName(runtime)}`);
-  choiceHint.textContent = '选择后点击下方按钮应用，任务会重启此 QMT；已安装的运行库会直接复用。';
+  choiceHint.textContent = '自动优先选择可用的 Python 3.12，否则使用 Python 3.6。需要安装或切换时，点击下方按钮应用。';
   if (error) {
     statusNode.textContent = `检测失败：${error.message || error}`;
     hint.textContent = '检测失败不会阻止保存绑定，请检查目录后重试。';
@@ -11537,7 +11593,7 @@ function renderBindingPythonRuntimeStatus(status = state.bindingPythonRuntime, e
   }
   if (checking || !detected) {
     statusNode.textContent = checking ? '正在检测 QMT 版本和本地 Python 库...' : '尚未完成版本检测';
-    hint.textContent = '确认支持 Python 3.12 后才会显示该选项。';
+    hint.textContent = '正在自动选择可用环境：优先 Python 3.12，不可用时使用 Python 3.6。';
     renderBindingPythonRuntimeProgress();
     return;
   }
@@ -11551,7 +11607,7 @@ function renderBindingPythonRuntimeStatus(status = state.bindingPythonRuntime, e
   const libraryText = selected.installed ? (ready ? '已安装并配置'
     : installedBeforeLogin ? '已安装，登录后应用' : '已安装，等待切换') : '尚未安装';
   statusNode.textContent = `${versionText}，所选 ${bindingPythonRuntimeName(runtime)}：${libraryText}。`;
-  hint.textContent = binding.py312_supported ? '该 QMT 支持 Python 3.6 和 Python 3.12。'
+  hint.textContent = binding.py312_supported ? '优先使用已安装的 Python 3.12；仅安装 Python 3.6 时自动沿用。均未安装时优先准备 Python 3.12。'
     : binding.qmt_version ? '此 QMT 仅提供 Python 3.6。' : '未识别到可靠的 QMT 版本，暂时仅提供 Python 3.6。';
   if (!canApply) {
     choiceHint.textContent = !accountId ? '填写账号后可配置执行器；请使用已在此 QMT 登录过的账号。'
@@ -11578,6 +11634,7 @@ function bindingPythonRuntimeProgressEvent(event) {
     closeBindingPythonRuntimeSocket();
     if (state.bindingPythonRuntimeJobContext === bindingPythonRuntimeContextKey()) {
       state.bindingPythonRuntimeChoice = state.bindingPythonRuntimeJobRuntime;
+      state.bindingPythonRuntimeChoiceManual = true;
       state.bindingPythonRuntimeDeferred = !!event.data?.result?.account_config_required;
       state.bindingPythonRuntimeChoiceDirty = !state.bindingPythonRuntimeDeferred;
       // Completion is authoritative even if the following disk check is slow.
@@ -11706,8 +11763,12 @@ async function refreshBindingPythonRuntime(options = {}) {
     reports.forEach((report, index) => {
       const key = bindingPythonRuntimeTargetKey(targets[index]);
       const cached = state.bindingPythonRuntimeContexts[key] || {};
+      const status = report.status === 'fulfilled' ? report.value : null;
+      const choice = cached.manual && cached.choice ? cached.choice : (status ? preferredBindingPythonRuntime(status) : '');
       state.bindingPythonRuntimeContexts[key] = reconcileBindingPythonRuntimeContext(key, { ...cached,
-        status: report.status === 'fulfilled' ? report.value : null,
+        status, choice, dirty: cached.dirty || (!!status && !cached.manual
+          && !!bindingPythonRuntimeBinding(status).configured_runtime
+          && choice !== bindingPythonRuntimeBinding(status).configured_runtime),
         error: report.status === 'rejected' ? report.reason : null });
       if (key === context) {
         if (report.status === 'fulfilled') data = report.value;
@@ -11722,8 +11783,10 @@ async function refreshBindingPythonRuntime(options = {}) {
         && available.includes(state.bindingPythonRuntimeJobRuntime)) {
       state.bindingPythonRuntimeChoice = state.bindingPythonRuntimeJobRuntime;
       state.bindingPythonRuntimeChoiceDirty = true;
-    } else if (!available.includes(state.bindingPythonRuntimeChoice)) {
-      state.bindingPythonRuntimeChoice = available.includes(binding.selected_runtime) ? binding.selected_runtime : 'py36';
+    } else if (!state.bindingPythonRuntimeChoiceManual || !available.includes(state.bindingPythonRuntimeChoice)) {
+      state.bindingPythonRuntimeChoice = preferredBindingPythonRuntime(data);
+      state.bindingPythonRuntimeChoiceDirty = !!binding.configured_runtime
+        && binding.configured_runtime !== state.bindingPythonRuntimeChoice;
     }
     storeBindingPythonRuntimeContext();
     return data;
@@ -11810,6 +11873,25 @@ async function downloadBindingPythonRuntime() {
 async function submitBindingForm(event) {
   event.preventDefault();
   if (state.bindingQmtProcessResolver || state.bindingSaveBusy) return;
+  const displayForm = event.currentTarget;
+  if (displayForm.dataset.displayOnlyEligible === 'true' && displayForm.dataset.accountKey
+      && displayForm.display_name.value.trim() && displayForm.display_name.validity.valid) {
+    setBindingSaveBusy(true, '正在保存名称…');
+    try {
+      const data = await api('/api/account-config/display', {method:'POST', body:JSON.stringify({
+        account_key:displayForm.dataset.accountKey, display_name:displayForm.display_name.value.trim(),
+      })});
+      state.accountConfigs = data.account_configs || state.accountConfigs;
+      state.accountPairs = data.account_pairs || state.accountPairs;
+      saveAccountConfigCache(data);
+      renderAccountSelect(); renderAccountPairs(); renderCachedBindingStatuses();
+      closeBindingDialog();
+      setBindingNotice('账号名称已保存，无需重新绑定或重启 QMT。', 'success');
+    } catch (error) {
+      setBindingNotice(`保存失败：${error.message}`, 'error', {autoHide:false});
+    } finally { setBindingSaveBusy(false); }
+    return;
+  }
   inheritSharedQmtLogin();
   event.currentTarget.dataset.validationAttempted = 'true';
   if (!validateBindingFields()) return;
@@ -16685,6 +16767,7 @@ async function boot() {
       if (!button) return;
       const row = button.closest('.binding-qmt-restart-row');
       if (row) row.remove();
+      syncBindingAutomationSummary();
     });
   }
   const openOnboardingGuideBtn = $('openOnboardingGuideBtn');
@@ -16708,6 +16791,7 @@ async function boot() {
   });
   const bindingPythonRuntimeSelect = $('bindingPythonRuntimeSelect');
   if (bindingPythonRuntimeSelect) bindingPythonRuntimeSelect.addEventListener('change', () => {
+    state.bindingPythonRuntimeChoiceManual = true;
     const binding = bindingPythonRuntimeBinding();
     state.bindingPythonRuntimeChoice = bindingPythonRuntimeSelect.value;
     state.bindingPythonRuntimeDeferred = false;

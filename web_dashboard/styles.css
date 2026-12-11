@@ -76,7 +76,31 @@
 .monitor-runtime-heading small { color: var(--muted); }
 .monitor-runtime-issue { border-left: 3px solid var(--warn); padding: 8px 12px; color: var(--warn); font-size: 12px; overflow-wrap: anywhere; }
 .monitor-runtime .monitor-stat strong { font-size: clamp(16px, 1.4vw, 24px); font-variant-numeric: tabular-nums; }
-.monitor-runtime-targets { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; margin-top: 16px; }
+.monitor-runtime-workspace { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 24px; margin-top: 20px; }
+.monitor-runtime-targets { display: flex; flex-direction: column; gap: 8px; max-height: 720px; overflow-y: auto; align-self: start; }
+.monitor-runtime-selected { min-width: 0; }
+.monitor-runtime-targets .monitor-runtime-target { height: auto; min-height: 96px; flex-shrink: 0; white-space: normal; }
+.monitor-runtime-target.is-active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, var(--panel)); }
+.monitor-buffer-list { display: grid; gap: 0; margin: 16px 0; font-variant-numeric: tabular-nums; }
+.monitor-buffer-row { display: grid; grid-template-columns: minmax(110px, 1fr) auto; gap: 8px 16px; padding: 14px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
+.monitor-buffer-row small { color: var(--muted); }
+.monitor-buffer-row meter { width: 100%; height: 9px; }
+.monitor-buffer-row.is-warning { color: var(--danger, #c26c22); }
+.monitor-buffer-field { display: flex; justify-content: space-between; gap: 12px; align-items: center; margin: 16px 0; }
+.monitor-buffer-field input { width: 120px; min-width: 0; padding: 8px; }
+.monitor-chart-controls { display: flex; justify-content: flex-end; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
+.monitor-chart-controls span { margin-right: auto; }
+.monitor-chart-controls button { padding: 3px 8px; }
+.monitor-runtime-chart svg { cursor: crosshair; touch-action: pan-y; }
+.monitor-crosshair-horizontal { stroke: var(--accent); stroke-dasharray: 4 4; stroke-width: 1; pointer-events: none; }
+.monitor-crosshair-horizontal[hidden] { display: none; }
+@media (max-width: 760px) {
+  .monitor-runtime-workspace { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .monitor-runtime-targets { max-height: none; overflow: visible; }
+  .monitor-runtime-target, #monitorSelectedHistory, #monitorBufferSettings { scroll-margin-top: 280px; scroll-margin-bottom: 40px; }
+  .monitor-buffer-row { grid-template-columns: minmax(0,1fr); }
+  .monitor-chart-controls { flex-wrap: wrap; }
+}
 .monitor-runtime-target { display: grid; gap: 6px; min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--text); text-align: left; cursor: pointer; }
 .monitor-runtime-target:hover, .monitor-runtime-target:focus-visible { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--panel)); }
 .monitor-runtime-target strong { overflow-wrap: anywhere; }
@@ -1772,6 +1796,9 @@ body.binding-dialog-open {
 
 .binding-python-runtime-panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  overflow-wrap: anywhere;
   gap: 10px;
   padding: 14px;
   border: 1px solid var(--line);
@@ -1788,12 +1815,18 @@ body.binding-dialog-open {
 }
 .binding-python-runtime-head > div {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  max-width: 100%;
   gap: 4px;
 }
 .binding-python-runtime-status {
   color: var(--muted);
   line-height: 1.5;
 }
+.binding-python-runtime-panel > *,
+.binding-python-runtime-actions > * { min-width: 0; max-width: 100%; }
+.binding-python-runtime-panel .metric-note { white-space: normal; text-wrap: wrap; }
 .binding-python-runtime-progress.hidden { display: none; }
 .binding-python-runtime-progress .download-progress-meter { margin-top: 2px; }
 
@@ -5142,6 +5175,17 @@ th.num .sort-header {
 .binding-page-heading { grid-column: 1 / -1; margin-bottom: 4px; }
 .binding-page-heading h3 { margin: 0 0 6px; font-size: 19px; }
 .binding-page-heading p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.binding-automation-summary {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 12px 14px;
+  border-left: 3px solid #45745a;
+  background: #f1f7f3;
+  color: #31523e;
+  font-size: 13px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
 .binding-page .binding-dialog-bleed { margin: 0; width: auto; }
 #bindingForm.binding-form-navigated > .binding-dialog-actions {
   padding: 14px 18px;

@@ -59,6 +59,8 @@ def test_first_binding_saves_through_account_config_api(page, frontend_url, data
         page.locator('#bindingDataProvider').uncheck()
         page.evaluate("selectBindingPage('account')")
     page.locator('#bindingAccountId').fill('TEST_ONLY')
+    page.locator('#bindingDisplayName').fill('测试交易账户')
+    page.locator('#bindingQmtDir').fill('D:/QMT-FAKE')
     expect(page.locator('label').filter(has=page.locator('#bindingAccountId')).locator('span').first).to_contain_text('资金账号')
     page.evaluate("revealBindingControl(document.getElementById('bindingQmtAutoLogin'))")
     expect(page.locator('#bindingQmtAutoLogin')).to_be_checked()

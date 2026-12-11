@@ -46,6 +46,11 @@ python -m pip install --upgrade cfquant
 
 仅连接已有服务时直接调用 SDK。需要在当前电脑启动 CFQuant 服务时执行 `cfquant run`，或使用 `python -m cfquant`，再完成上述账号绑定。
 
+### 其他启动与集成方式
+
+- **通过配置启动（不推荐）**：支持指定配置文件启动服务，日常部署仍建议使用上面的 Web 配置流程。具体操作见[配置文件启动](docs/python_startup.md#通过配置文件启动不推荐)。
+- **集成到自己的项目**：支持通过管理 SDK 或 HTTP API 管理 CFQuant，完成服务启停、账号绑定、更新与回滚。请以 **Windows 管理员权限**运行负责启动和管理本机 CFQuant 的宿主程序，并配置管理接口凭据；接入示例与权限说明见[第三方项目管理 SDK](docs/第三方项目管理SDK.md)。
+
 ## 先做只读查询
 
 本机服务和 QMT 就绪后，将 `YOUR_ACCOUNT_ID` 替换为绑定的资金账号，普通证券使用 `STOCK`，信用账户使用 `CREDIT`：

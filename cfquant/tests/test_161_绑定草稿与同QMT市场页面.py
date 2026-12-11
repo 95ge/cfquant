@@ -42,7 +42,7 @@ def test_incomplete_draft_restores_after_refresh_without_applying_binding(page, 
     page.route('**/api/account-config/draft', drafts)
     page.locator('#openBindingDialogBtn').click()
     page.locator('#bindingDisplayName').fill('尚未填写完整的绑定')
-    binding_page(page, 'login')
+    binding_page(page, 'account')
     page.locator('#bindingQmtLoginAccount').fill('synthetic-login')
     page.locator('#bindingQmtLoginPassword').fill('synthetic-draft-password')
     page.locator('#saveBindingDraftBtn').click()
@@ -63,6 +63,7 @@ def test_incomplete_draft_restores_after_refresh_without_applying_binding(page, 
         expect(page.locator('#bindingDisplayName')).to_have_value('尚未填写完整的绑定')
     else:
         page.locator('#bindingAccountId').fill('TEST_ONLY')
+        page.locator('#bindingQmtDir').fill('D:/QMT-FAKE')
         page.evaluate("fillQmtStrategySettings('binding', {enabled: false})")
         binding_page(page, 'login')
         page.locator('#bindingQmtAutoLogin').uncheck()
@@ -78,6 +79,7 @@ def test_incomplete_draft_restores_after_refresh_without_applying_binding(page, 
 def test_shared_qmt_market_binding_needs_only_main_directory(page, frontend_url):
     _, errors = open_bindings(page, frontend_url)
     page.locator('#openBindingDialogBtn').click()
+    page.locator('#bindingDisplayName').fill('共享终端账户')
     page.locator('#bindingAccountId').fill('TEST_ONLY')
     page.locator('#bindingQmtDir').fill('D:/SHARED_QMT/bin.x64')
     page.evaluate("document.querySelector('#bindingQmtAutoLogin').checked = false")
@@ -111,6 +113,9 @@ def test_normal_junhong_binding_stays_single_strategy(page, frontend_url, explic
         row['market_routing_enabled'] = explicit_switch
         row['market_bridges'] = {'SH': {'bridge_id': 'old-sh'}, 'SZ': {'bridge_id': 'old-sz'}}
     page.evaluate("row => { state.accountConfigs[row.account_key] = row; openBindingDialog({accountKey: row.account_key}); }", row)
+    page.locator('#bindingDisplayName').fill('君弘交易账户')
+    binding_page(page, 'login')
+    page.locator('#bindingStrategyAutorun').check()
     expect(page.locator('#bindingMarketRoutingEnabled')).not_to_be_checked()
     saved = []
     page.route('**/api/account-config', lambda route: (saved.append(route.request.post_data_json),

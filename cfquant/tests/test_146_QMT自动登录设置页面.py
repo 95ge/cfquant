@@ -3,7 +3,7 @@
 import pytest
 
 from cfquant.tests.test_133_教程阅读器与Python接口导航 import browser, expect, frontend_url, open_app, page
-from cfquant.tests.test_140_绑定运行参数页面 import binding_page
+from cfquant.tests.test_140_绑定运行参数页面 import binding_page, binding_control
 
 
 def open_binding(page):
@@ -12,9 +12,10 @@ def open_binding(page):
       state.setup = {setup_required: false};
       setView('bindings'); openBindingDialog();
     }""")
+    page.locator('#bindingDisplayName').fill('测试交易账户')
     page.locator('#bindingAccountId').fill('fixture-fund')
     page.locator('#bindingQmtDir').fill('D:/QMT-FAKE')
-    binding_page(page, 'login')
+    binding_page(page, 'account')
 
 
 @pytest.mark.parametrize('entry', ['setup', 'onboarding', 'binding'])
@@ -39,6 +40,8 @@ def test_auto_restart_requires_credentials_before_save_or_stop(page, frontend_ur
     expect(status).to_contain_text('QMT 登录密码')
     assert not any(method == 'POST' and path in ('/api/account-config', '/api/setup/initialize', '/api/qmt/processes/stop')
                    for method, path in requests)
+    if entry == 'binding':
+        binding_page(page, 'login')
     page.locator(f'#{entry}QmtAutoLogin').uncheck()
     assert page.evaluate('(prefix) => qmtLoginValidationError(prefix, {enabled:false}, "")', entry) == ''
     assert errors == []
@@ -65,13 +68,13 @@ def test_password_show_hide_works_for_typed_value(page, frontend_url, entry):
 
 def saved_binding(page):
     page.evaluate("""() => {
-      const row = {account_key:'fixture', account_id:'fixture-fund', bridge_id:'default',
+      const row = {account_key:'fixture', account_id:'fixture-fund', display_name:'测试交易账户', bridge_id:'default',
         qmt_dir:'D:/QMT-FAKE', qmt_auto_login:{enabled:true, restart_times:['09:00'], login_account:'fixture-login', password_saved:true}};
       state.accountConfigs = {fixture:row};
       document.querySelector('#setupOverlay').classList.add('hidden');
       openBindingDialog({accountKey:'fixture'});
     }""")
-    binding_page(page, 'login')
+    binding_page(page, 'account')
 
 
 @pytest.mark.parametrize('entry', ['setup', 'onboarding', 'binding'])
@@ -83,6 +86,8 @@ def test_new_bindings_default_all_automation_checked(page, frontend_url, entry):
         page.locator('#onboardingStartConfigBtn').click()
     for suffix in ('QmtAutoLogin', 'QmtAutoUpdate', 'StrategyEnabled', 'StrategyAutorun'):
         expect(page.locator(f'#{entry}{suffix}')).to_be_checked()
+    if entry == 'binding':
+        binding_page(page, 'login')
     page.locator(f'#{entry}QmtAutoUpdate').uncheck()
     settings = page.evaluate('readBindingQmtAutoLoginSettings()') if entry == 'binding' else None
     if settings is not None:
@@ -100,8 +105,9 @@ def test_existing_binding_explicit_disabled_and_missing_update_stay_off(page, fr
         state.accountConfigs.fixture.qmt_strategy = {enabled:false, autorun:false};
         openBindingDialog({accountKey:'fixture'});
     }''')
-    for suffix in ('QmtAutoLogin', 'QmtAutoUpdate', 'StrategyEnabled', 'StrategyAutorun'):
+    for suffix in ('QmtAutoLogin', 'QmtAutoUpdate', 'StrategyAutorun'):
         expect(page.locator('#binding' + suffix)).not_to_be_checked()
+    expect(page.locator('#bindingStrategyEnabled')).to_be_checked()
     assert errors == []
 
 
@@ -132,13 +138,13 @@ def test_edit_reveals_saved_password_only_on_click_and_clears_on_close(page, fro
     page.evaluate('closeBindingDialog()')
     expect(password).to_have_value('')
     page.evaluate('openBindingDialog({accountKey:"fixture"})')
-    binding_page(page, 'login')
+    binding_page(page, 'account')
     expect(password).to_have_attribute('type', 'password')
-    page.locator('#bindingQmtLoginAccount').fill('other-login')
+    binding_control(page, 'bindingQmtLoginAccount').fill('other-login')
     expect(button).to_be_disabled()
     page.locator('#bindingForm [type="submit"]').click()
     expect(page.locator('#bindingSaveStatus')).to_contain_text('QMT 登录密码')
-    page.locator('#bindingQmtLoginAccount').fill('fixture-login')
+    binding_control(page, 'bindingQmtLoginAccount').fill('fixture-login')
     binding_page(page, 'account')
     page.locator('#bindingQmtDir').fill('D:/OtherQMT')
     expect(button).to_be_disabled()
@@ -172,11 +178,12 @@ def test_binding_credentials_are_sent_once_and_never_refilled(page, frontend_url
       setView('bindings'); openBindingDialog();
     }""")
     expect(page.locator('.binding-qmt-restart-time')).to_have_value('09:00')
+    page.locator('#bindingDisplayName').fill('测试交易账户')
     page.locator('#bindingAccountId').fill('fixture-fund')
     page.locator('#bindingQmtDir').fill('D:\\QMT-FAKE')
     binding_page(page, 'login')
-    page.locator('#bindingQmtLoginAccount').fill('fixture-login')
-    page.locator('#bindingQmtLoginPassword').fill('synthetic-secret')
+    binding_control(page, 'bindingQmtLoginAccount').fill('fixture-login')
+    binding_control(page, 'bindingQmtLoginPassword').fill('synthetic-secret')
     saved = []
     def respond(route):
         payload = route.request.post_data_json
@@ -227,6 +234,7 @@ def test_dependency_failure_shows_repair_command_and_manual_login_action(page, f
         message: 'QMT 自动登录组件不可用（win32api）。',
       });
     }""")
+    binding_page(page, 'login')
     panel = page.locator('#bindingQmtDependencies')
     expect(panel).to_be_visible()
     expect(panel).to_contain_text('win32api')
@@ -249,6 +257,8 @@ def test_client_login_option_disables_credentials_and_dependency_requirement(pag
     page.locator(f'#{entry}QmtLoginPassword').fill('synthetic-unused')
     page.locator(f'#{entry}QmtPasswordToggle').click()
     page.evaluate("renderQmtDependencyStatus({ok:false, supported:true, message:'fixture unavailable'})")
+    if entry == 'binding':
+        binding_page(page, 'login')
     option.uncheck()
     expect(page.locator(f'#{entry}QmtAutoLogin')).to_be_checked()
     expect(page.locator(f'#{entry}QmtLoginAccount')).to_be_disabled()
@@ -274,8 +284,9 @@ def test_client_login_option_disables_credentials_and_dependency_requirement(pag
 def test_binding_can_save_client_login_without_credentials_and_restore_selection(page, frontend_url, tmp_path):
     _, errors = open_app(page, frontend_url)
     open_binding(page)
-    page.locator('#bindingQmtLoginPassword').fill('synthetic-unused')
-    page.locator('#bindingQmtAutoFillCredentials').uncheck()
+    binding_control(page, 'bindingQmtLoginPassword').fill('synthetic-unused')
+    binding_page(page, 'login')
+    binding_control(page, 'bindingQmtAutoFillCredentials').uncheck()
     saved = []
     def respond(route):
         payload = route.request.post_data_json
@@ -321,7 +332,8 @@ def test_disabling_fill_discards_pending_saved_password_reveal(page, frontend_ur
     }""")
     page.locator('#bindingQmtPasswordToggle').click()
     expect(page.locator('#bindingQmtPasswordToggle')).to_have_text('读取中…')
-    page.locator('#bindingQmtAutoFillCredentials').uncheck()
+    binding_page(page, 'login')
+    binding_control(page, 'bindingQmtAutoFillCredentials').uncheck()
     page.evaluate('finishReveal()')
     expect(page.locator('#bindingQmtLoginPassword')).to_have_value('')
     expect(page.locator('#bindingQmtPasswordToggle')).to_be_disabled()

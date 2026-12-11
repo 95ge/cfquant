@@ -17,7 +17,7 @@ WHOLE_QUOTE_CHANNEL = 'all_gp_hq'
 
 class MemoryChannelQueue(queue.Queue):
     """The TCP receive queue itself, with constant-time in-memory accounting."""
-    def __init__(self, max_bytes=128 * 1024 * 1024, max_age=10):
+    def __init__(self, max_bytes=256 * 1024 * 1024, max_age=10):
         super().__init__(maxsize=transport_frame_limit('CFQUANT_SOCKET_MAX_FRAMES'))
         self.max_bytes, self.max_age = max_bytes, max_age
         self.bytes = self.received = self.discarded = 0

@@ -37,7 +37,7 @@ ERROR_PIPE_NOT_CONNECTED = 233
 ERROR_PIPE_CONNECTED = 535
 
 DEFAULT_BUFFER_SIZE = 65536
-DEFAULT_MAX_FRAME_SIZE = 64 * 1024 * 1024
+DEFAULT_MAX_FRAME_SIZE = 128 * 1024 * 1024
 
 
 def is_windows():
@@ -380,7 +380,7 @@ class PipeTxClient(object):
         self._closed = False
         self._connecting_conns = set()
         self.send_max_frames = transport_frame_limit("CFQUANT_PIPE_SEND_MAX_FRAMES")
-        self.send_max_bytes = int(os.environ.get("CFQUANT_PIPE_SEND_MAX_BYTES", 128 * 1024 * 1024))
+        self.send_max_bytes = int(os.environ.get("CFQUANT_PIPE_SEND_MAX_BYTES", 256 * 1024 * 1024))
         self.send_timeout = float(os.environ.get("CFQUANT_PIPE_SEND_TIMEOUT", "15"))
         # QMT bridge instances may attach a lightweight status provider.  The
         # provider is included in heartbeat envelopes so the web process can

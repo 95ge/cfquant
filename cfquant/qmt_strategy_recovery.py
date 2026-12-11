@@ -1,6 +1,7 @@
 """Recover the current binding's stopped QMT models through native Qt methods.
 
-No mouse/keyboard events, order calls, whitelist changes, or terminal restarts.
+No mouse/keyboard events, order calls, or whitelist changes.
+Managed recovery may restart the terminal after consecutive stopped observations.
 The command line defaults to inspection; --ensure/--watch enable recovery.
 """
 
@@ -24,6 +25,10 @@ from .qmt_strategy_deploy import (
     _role_stock, _job_strategy_name, _strategy_runtime_key, account_qmt_roots,
     _write_json, _digest, PipeStrategyController, normalize_strategy_mode, normalize_strategy_settings, qmt_root,
 )
+
+
+STRATEGY_CHECK_INTERVAL = 5.0
+STRATEGY_STOPPED_CHECK_LIMIT = 20
 
 
 def visible_notice_windows(pid, main_hwnd):
@@ -110,7 +115,7 @@ class QtStrategyBackend(QtLoginBackend):
             return []
         result = []
         for hwnd in visible_notice_windows(self.pid, self.main_hwnd):
-            notice = self.api.illegalipnotice(str(hwnd))["result"]
+            notice = self.api.illegalipnotice(str(hwnd), str(self.main_hwnd))["result"]
             if notice:
                 result.append(notice)
         return result
@@ -155,13 +160,15 @@ def match_models(snapshot, expected):
         candidates = [item for item in snapshot["models"] if item.get("name") == target["name"]]
         if len(candidates) != 1 or any(candidates[0].get(k) != v for k, v in target.items()):
             raise ValueError("QMT 内存策略与当前绑定不一致: " + target["name"])
+        if not isinstance(candidates[0].get("running"), bool):
+            raise QmtNotReady("QMT 未返回明确的策略运行状态")
         matched.append(candidates[0])
     return matched
 
 
 class QmtStrategyRecovery:
     def __init__(self, accounts_provider, *, backend_factory=None,
-                 job_is_current=lambda job: True, clock=time.time, interval=20.0,
+                 job_is_current=lambda job: True, clock=time.time, interval=STRATEGY_CHECK_INTERVAL,
                  notice_probe=visible_notice_windows, event_sink=None, bridge_verifier=confirm_recovery_bridge,
                  terminal_restart=None):
         self.accounts_provider = accounts_provider
@@ -180,9 +187,122 @@ class QmtStrategyRecovery:
             self._worker_host.close()
 
     def _event(self, job, status, event, **details):
-        self.event_sink(dict(event=event, account_id=job["account_id"], account_key=job["account_key"],
-                             mode=job["mode"], pid=status.get("pid"), generation=job["generation"],
-                             event_id=(status.get("incident") or {}).get("id"), **details))
+        payload = dict(details)
+        # Event identity belongs to the observed binding, not callback fields.
+        payload.update(event=event, account_id=job["account_id"], account_key=job["account_key"],
+                       mode=job["mode"], pid=status.get("pid"), generation=job["generation"],
+                       event_id=(status.get("incident") or {}).get("id"))
+        self.event_sink(payload)
+
+    def _reset_stop_checks(self, status):
+        # Unknown state breaks the consecutive sequence, but does not prove an
+        # earlier native start failed. Keep that request pending to avoid duplicates.
+        for observation in (status.get("stop_observations") or {}).values():
+            observation["checks"] = 0
+            observation["next_check_at"] = self.clock() + STRATEGY_CHECK_INTERVAL
+
+    def _clear_running_observations(self, status, models):
+        for model in models:
+            if model["running"] is True:
+                status.setdefault("stop_observations", {}).pop(model["name"], None)
+                status.setdefault("attempts", {}).pop(model["name"], None)
+
+    def _restart_terminal(self, job, status):
+        if not self.terminal_restart:
+            status["state"] = "retry_exhausted"
+            return False
+        status["terminal_restart_pending"] = True
+        status.pop("terminal_restart_log_error", None)
+        try:
+            restart = self.terminal_restart(job, status)
+            if not restart:
+                raise RuntimeError("QMT process restart did not return a new process")
+        except Exception as error:
+            status.update(state="terminal_restart_failed", terminal_restart_pending=False, error=str(error))
+            status["next_check_at"] = self.clock() + max(self.interval, 60)
+            status["restart_retry_after"] = status["retry_after"] = status["next_check_at"]
+            return False
+        status.update(state="terminal_restart_requested", restart_requested_at=self.clock(),
+                      terminal_restart=restart if isinstance(restart, dict) else {"result": restart},
+                      next_check_at=self.clock() + 1)
+        details = dict(status["terminal_restart"])
+        details["previous_pid"] = status.get("pid")
+        details["new_pid"] = details.pop("pid", None)
+        try:
+            self._event(job, status, "qmt_process_restart_requested", **details)
+        except Exception as error:
+            # A journal failure cannot undo an acknowledged terminal restart.
+            status["terminal_restart_log_error"] = str(error)
+        return True
+
+    def _recover_stopped_models(self, job, status, backend, expected, stopped):
+        if expected_models(job, self.accounts_provider()) != expected or not self.job_is_current(job):
+            status["state"] = "binding_changed"
+            self._reset_stop_checks(status)
+            return False
+        if status.get("terminal_restart_pending"):
+            status["state"] = "terminal_restart_pending"
+            return False
+        now = self.clock()
+        restart_after = status.get("restart_retry_after", 0)
+        # Preserve an outstanding restart cooldown saved by the previous policy.
+        previous = job.get("recovery") or {}
+        if status.get("restart_retry_after") is None and previous.get("state") == "terminal_restart_failed":
+            restart_after = max(previous.get("retry_after", 0), previous.get("next_check_at", 0))
+            status["restart_retry_after"] = restart_after
+        if now < restart_after:
+            status["state"] = "backoff"
+            return False
+
+        observations = status.setdefault("stop_observations", {})
+        attempts = status.setdefault("attempts", {})
+        for target in stopped:
+            name = target["name"]
+            observation = observations.setdefault(name, {
+                "checks": 0, "next_check_at": now + STRATEGY_CHECK_INTERVAL,
+                # Old attempt counts are not observations. If an older version
+                # may already have submitted a start, observe instead of resending.
+                "start_pending": attempts.get(name, 0) > 0,
+            })
+            if observation["start_pending"] and now >= observation["next_check_at"]:
+                observation["checks"] = min(STRATEGY_STOPPED_CHECK_LIMIT, observation["checks"] + 1)
+                observation["next_check_at"] = now + STRATEGY_CHECK_INTERVAL
+        if any(observations[target["name"]]["checks"] >= STRATEGY_STOPPED_CHECK_LIMIT for target in stopped):
+            return self._restart_terminal(job, status)
+
+        status["state"] = "backoff"
+        for target in stopped:
+            observation = observations[target["name"]]
+            if observation["start_pending"] or now < observation.get("next_start_at", 0):
+                continue
+            if expected_models(job, self.accounts_provider()) != expected or not self.job_is_current(job):
+                status["state"] = "binding_changed"
+                self._reset_stop_checks(status)
+                break
+            attempted_at = self.clock()
+            name = target["name"]
+            attempts[name] = attempts.get(name, 0) + 1
+            # Reserve before RPC: a lost reply cannot establish that no start ran.
+            observation.update(start_pending=True, checks=0,
+                               next_check_at=attempted_at + STRATEGY_CHECK_INTERVAL)
+            job["recovery"] = status
+            outcome = backend.start_strategy(target)
+            observation["next_check_at"] = self.clock() + STRATEGY_CHECK_INTERVAL
+            status["state"] = outcome["outcome"]
+            if outcome.get("requested"):
+                status["last_started_at"] = attempted_at
+                self._event(job, status, "strategy_start_requested", strategy=name)
+            else:
+                attempts[name] -= 1
+                observation.update(start_pending=False, checks=0,
+                                   next_start_at=self.clock() + STRATEGY_CHECK_INTERVAL)
+                if outcome["outcome"] == "already_running":
+                    observations.pop(name, None)
+                    attempts.pop(name, None)
+        deadlines = [item["next_check_at"] if item["start_pending"] else item.get("next_start_at", now)
+                     for item in observations.values()]
+        status["retry_after"] = min(deadlines) if deadlines else now
+        return False
 
     def _notices(self, job, status, backend, expected):
         try:
@@ -219,8 +339,10 @@ class QmtStrategyRecovery:
         if expected_models(job, self.accounts_provider()) != expected or not self.job_is_current(job):
             return
         models = match_models(backend.snapshot(), expected)
+        self._clear_running_observations(status, models)
         if not all(model["running"] for model in models):
             return
+        status.update(state="running", strategies=[{"name": model["name"], "running": True} for model in models])
         try:
             confirmed = self.bridge_verifier(job, backend.pid)
         except Exception as error:
@@ -262,7 +384,8 @@ class QmtStrategyRecovery:
                 and (previous.get("native_failure")
                      or not self.notice_probe(previous.get("pid"), previous.get("main_hwnd")))):
             return previous
-        status = dict(previous, last_checked_at=now, next_check_at=now + self.interval)
+        status = copy.deepcopy(previous)
+        status.update(last_checked_at=now, next_check_at=now + self.interval)
         status.pop("error", None)
         status.pop("native_failure", None)
         backend = None
@@ -274,11 +397,13 @@ class QmtStrategyRecovery:
                           "pid": backend.pid, "generation": job["generation"], "attempts": {}}
             snapshot = backend.snapshot()
             models = match_models(snapshot, expected)
+            status["next_check_at"] = self.clock() + self.interval
             status["capabilities"] = snapshot.get("capabilities") or {}
             status["main_hwnd"] = getattr(backend, "main_hwnd", None)
             if not inspect_only:
                 self._notices(job, status, backend, expected)
             status["strategies"] = [{"name": item["name"], "running": item["running"]} for item in models]
+            self._clear_running_observations(status, models)
             status["bridge_confirmed"] = all(item["running"] for item in models) and all(
                 (role.get("control_sync") or {}).get("pid") == backend.pid
                 and (role.get("control_sync") or {}).get("state") == "running"
@@ -298,58 +423,12 @@ class QmtStrategyRecovery:
                 status["state"] = "stopped"
                 if not inspect_only and status["capabilities"].get("can_start") is False:
                     status["state"] = "detection_only"
+                    self._reset_stop_checks(status)
+                elif not inspect_only and snapshot.get("whitelist_ready") is False:
+                    status["state"] = "waiting_whitelist"
+                    self._reset_stop_checks(status)
                 elif not inspect_only:
-                    attempts = dict(status.get("attempts") or {})
-                    status["attempts"] = attempts
-                    if any(attempts.get(target["name"], 0) >= 5 for target in stopped):
-                        if self.terminal_restart and not status.get("terminal_restart_pending"):
-                            status["terminal_restart_pending"] = True
-                            try:
-                                restart = self.terminal_restart(job, status)
-                            except Exception as error:
-                                status["state"] = "terminal_restart_failed"
-                                status["terminal_restart_pending"] = False
-                                status["error"] = str(error)
-                                status["next_check_at"] = now + max(self.interval, 60)
-                            else:
-                                if restart:
-                                    status["state"] = "terminal_restart_requested"
-                                    terminal_restarted = True
-                                    status["terminal_restart"] = restart if isinstance(restart, dict) else {"result": restart}
-                                    status["restart_requested_at"] = now
-                                    status["next_check_at"] = now + 1
-                                    self._event(job, status, "qmt_process_restart_requested", **(
-                                        restart if isinstance(restart, dict) else {"result": restart}
-                                    ))
-                                else:
-                                    status["state"] = "terminal_restart_failed"
-                                    status["terminal_restart_pending"] = False
-                                    status["error"] = "QMT process restart did not return a new process"
-                                    status["next_check_at"] = now + max(self.interval, 60)
-                        else:
-                            status["state"] = "terminal_restart_pending" if status.get("terminal_restart_pending") else "retry_exhausted"
-                    elif now < status.get("retry_after", 0):
-                        status["state"] = "backoff"
-                    else:
-                        for target in stopped:
-                            # Re-check the binding after attach/observation and before each start.
-                            if (expected_models(job, self.accounts_provider()) != expected
-                                    or not self.job_is_current(job)):
-                                status["state"] = "binding_changed"
-                                break
-                            count = attempts.get(target["name"], 0) + 1
-                            attempts[target["name"]] = count
-                            status["retry_after"] = now + min(300, 60 * 2 ** (count - 1))
-                            # Reserve the attempt before a call that may time out ambiguously.
-                            job["recovery"] = status
-                            outcome = backend.start_strategy(target)
-                            status["state"] = outcome["outcome"]
-                            if outcome.get("requested"):
-                                status["last_started_at"] = now
-                                self._event(job, status, "strategy_start_requested", strategy=target["name"])
-                            else:
-                                attempts[target["name"]] -= 1
-                                status["retry_after"] = now
+                    terminal_restarted = self._recover_stopped_models(job, status, backend, expected, stopped)
             if not inspect_only and not terminal_restarted:
                 self._confirm_incident(job, status, backend, expected)
                 if status.get("state") in ("retry_exhausted", "backoff") and status.get("incident"):
@@ -357,8 +436,9 @@ class QmtStrategyRecovery:
                         self._event(job, status, "illegal_ip_recovery_pending", state=status["state"])
                         status["last_logged_state"] = status["state"]
         except Exception as error:
+            self._reset_stop_checks(status)
             status.update(state="unsupported" if isinstance(error, UnsupportedQmt) else "unavailable",
-                          error=str(error), next_check_at=now + max(self.interval, 60))
+                          error=str(error), next_check_at=self.clock() + max(self.interval, 60))
             status["native_failure"] = isinstance(error, (QmtAutomationError, QmtDependencyError))
             if status.get("incident") and status.get("last_logged_error") != str(error):
                 try:
@@ -375,7 +455,7 @@ class QmtStrategyRecovery:
 
 class QmtStrategyRecoveryScheduler:
     """Separate worker: native GUI waits must not delay the Pipe control loop."""
-    def __init__(self, manager, accounts_provider, report_path, interval=20.0, terminal_restart=None):
+    def __init__(self, manager, accounts_provider, report_path, interval=STRATEGY_CHECK_INTERVAL, terminal_restart=None):
         self.manager = manager
         self.accounts_provider = accounts_provider
         self.report_path = Path(report_path)
@@ -485,11 +565,11 @@ class QmtStrategyRecoveryScheduler:
                     target["state"] = "waiting_start"
                     target["message"] = {
                         "start_requested": "已检测到托管策略停止，已直接提交启动，等待通道恢复",
-                        "backoff": "托管策略尚未恢复，等待冷却后重试",
-                        "retry_exhausted": "托管策略连续启动失败，已暂停重试，请检查 QMT 提示",
-                        "terminal_restart_requested": "策略连续启动失败 5 次，已关闭并重启 QMT，正在等待再次登录和恢复策略",
+                        "backoff": "托管策略尚未恢复，持续检查状态；已提交的启动请求不会重复发送",
+                        "retry_exhausted": "托管策略连续 %s 次检查仍停止，请检查 QMT 提示并手动重启" % STRATEGY_STOPPED_CHECK_LIMIT,
+                        "terminal_restart_requested": "托管策略连续 %s 次检查仍停止，已重启 QMT，正在等待登录和恢复策略" % STRATEGY_STOPPED_CHECK_LIMIT,
                         "terminal_restart_pending": "策略已触发 QMT 重启，等待新进程就绪后再检测。",
-                        "terminal_restart_failed": "策略连续启动失败 5 次，QMT 重启失败，请检查组件进程与权限",
+                        "terminal_restart_failed": "托管策略连续 %s 次检查仍停止，QMT 重启失败，至少等待 60 秒后重试" % STRATEGY_STOPPED_CHECK_LIMIT,
                     }[state]
                 elif state == "detection_only":
                     target["state"] = "waiting_manual_start"

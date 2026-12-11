@@ -101,7 +101,7 @@ def test_sender_sends_all_frames_in_order_and_reports_queue():
 def test_pipe_callback_burst_survives_paused_writer_and_drains_in_order(owner, tmp_path, monkeypatch):
     monkeypatch.delenv('CFQUANT_PIPE_SEND_MAX_FRAMES', raising=False)
     slow = Connection(True)
-    payloads = [protocol.pack_event('trader:on_stock_trade', {'seq': i}) for i in range(8192)]
+    payloads = [protocol.pack_event('trader:on_stock_trade', {'seq': i}) for i in range(32768)]
     if owner != 'hub':
         client_type = PipeTxClient
         if owner.startswith('lite'):
@@ -140,7 +140,8 @@ def test_pipe_callback_burst_survives_paused_writer_and_drains_in_order(owner, t
         sender = get_sender()
         status = sender.status()
         assert status['buffered_frames'] == status['peak_buffered_frames'] == len(payloads)
-        assert status['max_frames'] == 16384
+        assert status['max_frames'] == 65536
+        assert status['max_bytes'] == 256 * 1024 * 1024
         assert not slow.closed
         slow.release.set()
         eventually(lambda: sender.status()['sent_frames'] == len(payloads))
@@ -191,6 +192,38 @@ def test_pipe_rejects_invalid_frame_limit(value, monkeypatch):
         PipeTxClient(show=False)
     with pytest.raises(ValueError, match='CFQUANT_PIPE_SEND_MAX_FRAMES must be a positive integer'):
         CfquantPipeHub(show=False)
+
+
+@pytest.mark.parametrize('size', [64 * 1024 * 1024 + 1, 128 * 1024 * 1024, 128 * 1024 * 1024 + 1])
+@pytest.mark.parametrize('source', ['package', 'lite', 'lite_sh', 'lite_sz'])
+def test_pipe_frame_limit_accepts_larger_header_and_rejects_oversize_before_body_read(size, source):
+    import ast
+    import struct
+    from pathlib import Path
+    from cfquant import pipe_transport
+    connection_type = pipe_transport.NamedPipeConnection
+    if source != 'package':
+        path = next((Path(__file__).resolve().parents[2] / 'qmt_scripts').rglob('CFQUANT_' + source.upper() + '.py'))
+        tree = ast.parse(path.read_bytes().decode('gbk'), feature_version=(3, 6))
+        tree.body = [node for node in tree.body if
+            isinstance(node, ast.ClassDef) and node.name == 'NamedPipeConnection'
+            or isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'DEFAULT_MAX_FRAME_SIZE' for t in node.targets)]
+        namespace = dict(vars(pipe_transport))
+        exec(compile(tree, str(path), 'exec'), namespace)
+        connection_type = namespace['NamedPipeConnection']
+    connection = connection_type(None)
+    reads = []
+    def read_exact(count):
+        reads.append(count)
+        return struct.pack('!Q', size) if len(reads) == 1 else b'body-read'
+    connection._read_exact = read_exact
+    if size > 128 * 1024 * 1024:
+        with pytest.raises(ValueError, match='frame too large'):
+            connection.read_frame()
+        assert reads == [8]
+    else:
+        assert connection.read_frame() == 'body-read'
+        assert reads == [8, size]
 
 
 def test_oversized_first_frame_reports_byte_limit_without_starting_writer():

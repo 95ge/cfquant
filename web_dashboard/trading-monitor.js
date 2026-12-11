@@ -29,7 +29,7 @@
       <label>开始日期<input name="start" type="date" required value="${today()}" aria-label="监控开始日期"></label>
       <label>结束日期<input name="end" type="date" required value="${today()}" aria-label="监控结束日期"></label>
       <label>QMT 部署<select name="bridge_id" aria-label="监控部署"><option value="">全部部署</option></select></label>
-      <label>账号<select name="account" aria-label="监控账号"><option value="">全部账号</option></select></label>
+      <label>账号名称<select name="account" aria-label="监控账号"><option value="">全部账号</option></select></label>
       <button class="primary" type="submit">查询</button><button id="monitorToday" type="button">今天</button>
       <label class="monitor-auto"><input id="monitorAuto" type="checkbox" checked>自动刷新</label>
     </form>
@@ -43,20 +43,21 @@
       <section class="panel"><div class="panel-head"><h3>交易请求延迟</h3><span class="metric-note">Web → QMT → Web</span></div><dl id="monitorLatency" class="monitor-latency"></dl><p class="monitor-note">统计经过 Web 统一路由的报单、撤单请求。包含排队与失败请求，不代表交易所确认耗时。</p></section>
       </div>
       <section class="panel"><div class="panel-head"><h3>QMT 通道在线情况</h3><span id="monitorNodeSummary" class="metric-note"></span></div><p id="monitorNodeNote" class="monitor-note"></p><div class="monitor-table-wrap"><table><thead><tr><th>部署</th><th>模式</th><th>通道</th><th>连接状态</th><th>探测往返</th><th>采样时间</th><th>说明</th></tr></thead><tbody id="monitorNodes"></tbody></table></div></section>
-      <section class="panel"><div class="panel-head"><h3>交易与异常记录</h3><label class="monitor-kind">事件类型 <select id="monitorKind" aria-label="监控事件类型"><option value="">全部事件</option><option value="order">委托回报</option><option value="trade">成交</option><option value="abnormal">异常记录</option><option value="order_request">报单请求</option><option value="cancel_request">撤单请求</option></select></label></div><div class="monitor-table-wrap"><table><thead><tr><th>采集时间</th><th>业务日期</th><th>部署 / 账号</th><th>类型</th><th>证券 / 委托号</th><th>状态 / 成交量</th><th>说明</th></tr></thead><tbody id="monitorEvents"></tbody></table></div><div class="monitor-pagination"><span id="monitorPageText"></span><button id="monitorPrev" type="button">上一页</button><button id="monitorNext" type="button">下一页</button></div></section>
+      <section class="panel"><div class="panel-head"><h3>交易与异常记录</h3><label class="monitor-kind">事件类型 <select id="monitorKind" aria-label="监控事件类型"><option value="">全部事件</option><option value="order">委托回报</option><option value="trade">成交</option><option value="abnormal">异常记录</option><option value="order_request">报单请求</option><option value="cancel_request">撤单请求</option></select></label></div><div class="monitor-table-wrap"><table><thead><tr><th>采集时间</th><th>业务日期</th><th>账号名称 / 类型</th><th>类型</th><th>证券 / 委托号</th><th>状态 / 成交量</th><th>说明</th></tr></thead><tbody id="monitorEvents"></tbody></table></div><div class="monitor-pagination"><span id="monitorPageText"></span><button id="monitorPrev" type="button">上一页</button><button id="monitorNext" type="button">下一页</button></div></section>
       <details class="monitor-definitions"><summary>指标口径与采集范围</summary><p>委托笔数按业务日期、部署、账号类型、账号、证券和委托号去重；成交笔数按成交编号去重。缺少编号时可能无法可靠去重，缺少日期时使用北京时间采集日期。</p><p>成交率 = 至少部分成交的委托笔数 ÷ 委托笔数。撤单率 = 实际撤成（含部撤）委托数 ÷ 委托笔数；报撤比 = 委托笔数 ÷ 撤成笔数。分母为零显示 —。撤单请求按 RPC 请求次数统计，批量调用计一次。</p><p>异常记录包含废单回报、委托/撤单错误及请求失败，同一业务单可能有多条异常记录。这里提供观测与留痕，不增加自动拦单规则。</p><p>开启监控后，服务运行期间持续采集，不依赖页面打开；「自动刷新」仅控制页面更新。仅包含本服务收到的回调和探测；关闭监控或停机期间不会自动补齐，历史查询单次最多 31 天。当前采集不等同于券商全量对账。</p><p id="monitorStorage"></p></details>
     </section>
     <section id="monitorRuntimePanel" class="monitor-tab-panel" role="tabpanel" aria-labelledby="monitorTabRuntime" hidden>
-      <section class="panel"><div class="panel-head"><h3>QMT 运行实例</h3><span class="metric-note">点击查看分钟时序</span></div><p class="monitor-note">运行时序全天按分钟保存，交易时段和休市时段都可用于判断 QMT 进程、桥接和通道是否健康。选择一个 QMT 实例默认查看全部历史，可切换日期范围、指标和明细。</p><div id="monitorRuntimeTargets" class="monitor-runtime-targets"></div></section>
+      <section class="panel"><div class="panel-head"><h3>QMT 运行实例</h3><span class="metric-note">点击查看分钟时序</span></div><p class="monitor-note">运行时序全天按分钟保存，交易时段和休市时段都可用于判断 QMT 进程、桥接和通道是否健康。左侧选择实例，右侧查看运行状态与缓冲占用；分钟时序默认显示最近 24 小时。</p><div class="monitor-runtime-workspace"><nav id="monitorRuntimeTargets" class="monitor-runtime-targets" aria-label="运行实例"></nav><div id="monitorRuntimeSelected" class="monitor-runtime-selected"><div class="panel-head"><h3 id="monitorSelectedTitle">实例详情</h3><button id="monitorSelectedHistory" type="button">查看分钟时序</button></div><div id="monitorPerformance"></div></div></div></section>
       <dialog id="monitorRuntimeDetail" class="panel monitor-runtime-dialog monitor-runtime-detail" aria-labelledby="monitorRuntimeDetailTitle"><div class="panel-head"><h3 id="monitorRuntimeDetailTitle">QMT 时序详情</h3><div class="panel-actions"><button id="monitorRuntimeCleanup" type="button">清理过期时序</button><button id="monitorRuntimeClearAll" type="button">清空全部时序</button><button id="monitorRuntimeDetailClose" type="button">关闭详情</button></div></div><p id="monitorRuntimeDetailNote" class="monitor-note"></p><div id="monitorRuntimeMetricCards" class="monitor-runtime-metric-cards" aria-label="运行时序指标摘要"></div><div class="monitor-runtime-chart-toolbar"><label>历史范围<select id="monitorRuntimeRange" aria-label="运行时序历史范围"><option value="all" selected>全部历史</option><option value="selected">当前查询</option><option value="7">最近 7 天</option><option value="30">最近 30 天</option><option value="90">最近 90 天</option><option value="365">最近 1 年</option></select></label><button id="monitorRuntimeReload" type="button">刷新时序</button></div><div id="monitorRuntimeCharts" class="monitor-runtime-chart-grid" aria-label="运行时序图表"></div><div class="monitor-table-wrap"><table><thead><tr><th>采样时间</th><th>进程</th><th>CPU</th><th>内存</th><th>回调</th><th>行情回调</th><th>行情分发</th><th>请求</th></tr></thead><tbody id="monitorRuntimeSamples"></tbody></table></div></dialog>
       <section class="panel monitor-performance"><div class="panel-head"><h3>cfquant 处理效率与 QMT 资源</h3><span class="metric-note">按部署 / 运行实例采样</span></div>
-        <p id="monitorPerformanceNote" class="monitor-note"></p><div id="monitorPerformance"></div>
+        <p id="monitorPerformanceNote" class="monitor-note"></p>
         <details class="monitor-definitions"><summary>运行指标口径</summary><p>累计值从 QMT 桥接实例启动时开始；速率由相邻两次有效采样计算，首次采样显示 —。这些指标属于整个桥接实例，不按上方交易账号筛选。QMT 数据回调合计包含交易回调和原生行情回调，不含定时器；全推由多个用户共享时仅计一次。</p><p>行情分发统计交给发送层的批次，多订阅者可能形成多批；不代表用户已收到。无人订阅时，行情回调可继续增长而分发为零。请求耗时包含 QMT 端排队与处理，不含 Web 网络往返；状态/存活探测不计入请求完成数。</p><p>CPU 为本机 QMT 进程占整机逻辑处理器容量的比例，内存为驻留内存 RSS；同 PID 的查询和交易通道共享资源，不能重复相加。历史查询展示所选日期内最后一次采样。</p></details>
       </section>
 
     </section>`;
   const $ = id => document.getElementById(id);
   $('monitorRuntimeRange').insertAdjacentHTML('afterbegin', '<option value="minutes:5">最近 5 分钟</option><option value="minutes:30">最近 30 分钟</option><option value="minutes:60">最近 60 分钟（1 小时）</option><option value="minutes:120">最近 120 分钟（2 小时）</option><option value="minutes:360">最近 6 小时</option><option value="minutes:1440">最近 24 小时</option><option value="minutes:custom">自定义最近 N 分钟</option>');
+  $('monitorRuntimeRange').value = 'minutes:1440';
   $('monitorRuntimeRange').closest('label').insertAdjacentHTML('afterend', '<label id="monitorRuntimeMinutesLabel" hidden>最近分钟数<input id="monitorRuntimeMinutes" type="number" min="1" max="5256000" step="1" inputmode="numeric" value="60" aria-label="运行时序最近分钟数"></label>');
   $('monitorRuntimeReload').insertAdjacentHTML('afterend', '<label class="monitor-runtime-auto"><input id="monitorRuntimeAuto" type="checkbox" checked>自动刷新（5 秒）</label><span id="monitorRuntimeRefreshStatus" class="monitor-note" role="status" aria-live="polite"></span>');
   $('monitorRuntimeSamples').closest('.monitor-table-wrap').insertAdjacentHTML('afterend', '<div class="monitor-pagination" id="monitorRuntimePagination" hidden><span id="monitorRuntimePageText" role="status"></span><button id="monitorRuntimePrev" type="button">上一页</button><button id="monitorRuntimeNext" type="button">下一页</button></div>');
@@ -142,7 +143,7 @@
     $('monitorRuntimeRetentionDays').value = configuredRetentionDays === 0 ? 30 : configuredRetentionDays;
     $('monitorSettingsForm').elements.monitorScope.value = value.account_keys == null ? 'all' : 'selected';
     const selected = new Set(value.account_keys || []), accounts = value.accounts || [];
-    $('monitorAccounts').innerHTML = accounts.length ? accounts.map(row => `<label class="monitor-account"><input type="checkbox" name="monitorAccount" value="${e(row.account_key)}" ${selected.has(row.account_key) || value.account_keys == null ? 'checked' : ''}><span><strong>${e(row.display_name || row.account_id)}</strong><small>${e(row.account_id)} · ${e(row.account_type)} · ${e(row.bridge_id)}${row.binding_enabled === false ? ' · 绑定已停用' : ''}</small></span></label>`).join('') : '<p class="monitor-note">暂无已绑定的 QMT 账号。选择全部账号后，新增绑定将自动纳入监控。</p>';
+    $('monitorAccounts').innerHTML = accounts.length ? accounts.map(row => `<label class="monitor-account"><input type="checkbox" name="monitorAccount" value="${e(row.account_key)}" ${selected.has(row.account_key) || value.account_keys == null ? 'checked' : ''}><span><strong>${e(accountName(row))}</strong><small>${e(row.account_type)}${row.binding_enabled === false ? ' · 绑定已停用' : ''}</small></span></label>`).join('') : '<p class="monitor-note">暂无已绑定的 QMT 账号。选择全部账号后，新增绑定将自动纳入监控。</p>';
     const missing = [...selected].filter(key => !accounts.some(row => row.account_key === key)).length;
     $('monitorMissingAccounts').textContent = missing ? `${missing} 个此前选择的账号已解绑，不再采集；保存时将移除这些选择。` : '';
     syncScope();
@@ -235,8 +236,9 @@
   }
   function setOptions(select, rows, label) {
     const value = select.value;
+    const selectedLabel = select.selectedOptions[0]?.textContent;
     select.innerHTML = `<option value="">${label}</option>` + rows.map(row => `<option value="${e(row[0])}">${e(row[1])}</option>`).join('');
-    if (value && !rows.some(row => row[0] === value)) select.add(new Option(value, value));
+    if (value && !rows.some(row => row[0] === value)) select.add(new Option(selectedLabel || '已选项', value));
     select.value = value;
   }
   function render(data) {
@@ -244,15 +246,21 @@
     const s = data.stats, c = data.collector;
     renderControl(c);
     renderPerformance(data);
+    const channelNodes = data.nodes.filter(node => node.mode !== 'system');
     const issues = [];
     if (c.enabled && !c.running) issues.push('采集器未运行');
     if (c.error) issues.push(c.error);
     if (c.dropped) issues.push(`有 ${c.dropped} 条事件未保存，统计可能不完整`);
     if (c.pending > 1000) issues.push(`有 ${c.pending} 条记录等待入库`);
-    const activeNodes = data.nodes.filter(node => node.collecting !== false);
+    const activeNodes = channelNodes.filter(node => node.collecting !== false);
     const badNodes = activeNodes.filter(node => !node.online || node.stale);
     if (s.abnormal_count) issues.push(`所选期间有 ${s.abnormal_count} 条异常记录`);
     if (data.live && c.enabled && badNodes.length) issues.push(`${badNodes.length} 个通道离线或采样过期`);
+    if (data.live && c.enabled) {
+      const congested = data.nodes.filter(node => node.online && !node.stale && node.collecting !== false &&
+        Object.values(bufferRows(node.performance || {})).some(row => row.used != null && row.capacity && row.used / row.capacity >= .8));
+      if (congested.length) issues.push(`${congested.length} 个实例的缓冲占用达到 80%，请查看运行诊断`);
+    }
     $('monitorHealth').classList.toggle('has-issues', issues.length > 0);
     $('monitorHealth').textContent = issues.join('；') || (!c.enabled ? '监控已关闭，当前展示已有历史记录；开启后开始新增采集。' : data.nodes.length ? '已采集记录中未发现异常。' : '等待通道采样；收到交易回调后将自动记录。');
     $('monitorFreshness').textContent = `${!c.enabled ? '采集关闭 / 历史记录' : data.live ? '实时观测' : '历史回看'} · ${stamp(data.generated_at)}`;
@@ -268,24 +276,55 @@
     $('monitorLatency').innerHTML = [['平均',s.latency.avg_ms],['P95',s.latency.p95_ms],['最大',s.latency.max_ms]].map(([label, value]) => `<div><dt>${label}</dt><dd>${n(value, 2)} <small>ms</small></dd></div>`).join('') + `<div><dt>请求样本</dt><dd>${n(s.latency.count)} <small>次</small></dd></div>`;
     $('monitorBucket').textContent = `${n(data.bucket_seconds / 60)} 分钟 / 桶`;
     renderChart(data);
-    $('monitorNodeSummary').textContent = data.live && c.enabled ? `${activeNodes.filter(node => node.online && !node.stale).length} / ${activeNodes.length} 个采集中通道在线` : `${data.nodes.length} 个通道的最后采样`;
+    $('monitorNodeSummary').textContent = data.live && c.enabled ? `${activeNodes.filter(node => node.online && !node.stale).length} / ${activeNodes.length} 个采集中通道在线` : `${channelNodes.length} 个通道的最后采样`;
     $('monitorNodeNote').textContent = data.live && c.enabled ? '按部署、模式与查询/交易通道展示；无心跳更新超过 3 个采样周期（至少 30 秒）标为过期。未纳入采集的通道仅保留历史采样。通用模式仅判断连接，不提供探测往返耗时。' : '以下状态来自所选日期范围内的最后采样，不表示当前在线状态。';
-    $('monitorNodes').innerHTML = data.nodes.length ? data.nodes.map(node => `<tr><td>${e(node.name || node.bridge_id)}<small>${e(node.bridge_id)}</small></td><td>${e({ctypes:'通用', socket:'高级', lite:'轻量'}[node.mode] || node.mode)}</td><td>${node.channel === 'normal' ? '查询' : '交易'}</td><td>${nodeState(node, data.live && c.enabled)}</td><td>${n(node.latency_ms, 2)} ms</td><td>${stamp(node.checked_at)}</td><td>${e(node.message) || '—'}</td></tr>`).join('') : '<tr><td colspan="7" class="monitor-empty">所选日期暂无 QMT 通道采样。</td></tr>';
-    $('monitorEvents').innerHTML = data.events.length ? data.events.map(row => `<tr><td>${stamp(row.received_at)}</td><td>${e(row.trade_date)}</td><td>${e(row.bridge_id) || '—'}<small>${e(row.account_id) || '未提供账号'} · ${e(row.account_type)}</small></td><td><span class="${row.failed ? 'monitor-error-text' : ''}">${labels[row.kind] || e(row.kind)}</span></td><td>${e(row.symbol) || '—'}<small>${e(row.order_id) || '—'}</small></td><td>${row.kind === 'order' ? e(statuses[row.status] || row.status) : row.kind === 'trade' ? n(row.volume) : row.failed ? '失败 / 待核实' : '已返回'}${row.latency_ms == null ? '' : `<small>${n(row.latency_ms, 2)} ms</small>`}</td><td>${e(row.message) || '—'}</td></tr>`).join('') : '<tr><td colspan="7" class="monitor-empty">所选条件下没有记录。服务收到回调后会自动保存，可切换日期或事件类型查看。</td></tr>';
+    $('monitorNodes').innerHTML = channelNodes.length ? channelNodes.map(node => `<tr><td>${e(runtimeName(node))}</td><td>${e({ctypes:'通用', socket:'高级', lite:'轻量'}[node.mode] || node.mode)}</td><td>${node.channel === 'normal' ? '查询' : '交易'}</td><td>${nodeState(node, data.live && c.enabled)}</td><td>${n(node.latency_ms, 2)} ms</td><td>${stamp(node.checked_at)}</td><td>${e(node.message) || '—'}</td></tr>`).join('') : '<tr><td colspan="7" class="monitor-empty">所选日期暂无 QMT 通道采样。</td></tr>';
+    $('monitorEvents').innerHTML = data.events.length ? data.events.map(row => `<tr><td>${stamp(row.received_at)}</td><td>${e(row.trade_date)}</td><td>${e(accountName(row))}<small>${e(row.account_type)}</small></td><td><span class="${row.failed ? 'monitor-error-text' : ''}">${labels[row.kind] || e(row.kind)}</span></td><td>${e(row.symbol) || '—'}<small>${e(row.order_id) || '—'}</small></td><td>${row.kind === 'order' ? e(statuses[row.status] || row.status) : row.kind === 'trade' ? n(row.volume) : row.failed ? '失败 / 待核实' : '已返回'}${row.latency_ms == null ? '' : `<small>${n(row.latency_ms, 2)} ms</small>`}</td><td>${e(row.message) || '—'}</td></tr>`).join('') : '<tr><td colspan="7" class="monitor-empty">所选条件下没有记录。服务收到回调后会自动保存，可切换日期或事件类型查看。</td></tr>';
     $('monitorPageText').textContent = `共 ${n(data.total)} 条 · 第 ${data.page} / ${Math.max(1, Math.ceil(data.total / data.page_size))} 页`;
     $('monitorPrev').disabled = data.page <= 1;
     $('monitorNext').disabled = data.page * data.page_size >= data.total;
     $('monitorStorage').textContent = `保存位置：runtime/db/${c.database}；开始采集：${stamp(data.started_at)}；待写入 ${n(c.pending)} 条。`;
-    const bridges = new Map(data.nodes.map(row => [row.bridge_id, row.name || row.bridge_id]));
-    data.options.forEach(row => bridges.set(row.bridge_id, bridges.get(row.bridge_id) || row.bridge_id));
+    const bridges = new Map(channelNodes.map(row => [row.bridge_id, runtimeName(row)]));
+    data.options.forEach(row => bridges.set(row.bridge_id, row.bridge_name || bridges.get(row.bridge_id) || '未命名实例'));
     setOptions(form.elements.bridge_id, [...bridges].filter(row => row[0]), '全部部署');
-    const accounts = new Map(data.options.filter(row => row.account_id).map(row => [JSON.stringify([row.account_id, row.account_type]), `${row.account_id} · ${row.account_type}`]));
-    setOptions(form.elements.account, [...accounts], '全部账号');
+    const accounts = new Map();
+    data.options.filter(row => row.account_id).forEach(row => {
+      const key = JSON.stringify([row.account_id, row.account_type]);
+      if (!accounts.has(key)) accounts.set(key, new Set());
+      accounts.get(key).add(`${accountName(row)} · ${row.account_type}`);
+    });
+    setOptions(form.elements.account, [...accounts].map(([key, names]) => [key, [...names].join(' / ')]), '全部账号');
   }
   function nodeState(node, live) {
     if (live && node.collecting === false) return '<span class="monitor-state">未纳入采集</span>';
     if (!live) return `<span class="monitor-state">采样时${node.online ? '在线' : '离线'}</span>`;
     return `<span class="monitor-state ${node.stale || !node.online ? 'is-bad' : 'is-good'}">${node.stale ? '采样过期' : node.online ? '在线' : '离线'}</span>`;
+  }
+  let selectedRuntimeKey = '';
+  const accountName = row => row.display_name || (row.account_id ? '未命名账号' : '未提供账号');
+  const runtimeName = node => node?.display_name || (node?.name && !/^账号\s/.test(node.name) ? node.name : '') || '未命名实例';
+  const bufferLabels = {tcp_ingress:'TCP 入口缓冲', tcp_send:'TCP 最繁忙连接发送', tcp_frames:'TCP 最繁忙连接帧数', pipe_bytes:'管道最高占用连接', pipe_frames:'管道最高占用帧数', requests:'查询请求队列', trade_requests:'交易请求队列', control_requests:'控制请求队列', collector:'监控写入队列'};
+  function bufferRows(p) {
+    if (p.buffers) return p.buffers;
+    const send = p.send_queue || {};
+    const queues = {
+      requests:{used:p.request_queue_size, capacity:p.request_queue_capacity, unit:'条'},
+      send_frames:{used:send.buffered_frames ?? send.queued_frames, capacity:send.max_frames, unit:'帧', rejected:send.rejected_frames},
+      send_bytes:{used:send.buffered_bytes, capacity:send.max_bytes, unit:'bytes', rejected:send.rejected_frames},
+    };
+    if (send.quotes?.max_bytes) {
+      queues.quote_bytes = {used:send.quotes.buffered_bytes, capacity:send.quotes.max_bytes, unit:'bytes', rejected:send.quotes.rejected_frames};
+      queues.quote_frames = {used:send.quotes.buffered_frames ?? send.quotes.queued_frames, capacity:send.quotes.max_frames, unit:'帧', rejected:send.quotes.rejected_frames};
+    }
+    return queues;
+  }
+  function renderBuffers(p) {
+    return '<div class="monitor-buffer-list">' + Object.entries(bufferRows(p)).map(([key, row]) => {
+      const percent = row.used == null || !row.capacity ? null : row.used / row.capacity * 100;
+      const state = percent == null ? '占用率未知' : percent >= 100 ? '已满' : percent >= 80 ? '接近满载' : '正常';
+      const format = value => value == null ? '—' : row.unit === 'bytes' ? (value < 1024 ? n(value) + ' B' : value < 1048576 ? n(value / 1024, 2) + ' KiB' : n(value / 1048576, 2) + ' MiB') : n(value) + ' ' + (row.unit || '条');
+      return `<div class="monitor-buffer-row ${percent >= 80 ? 'is-warning' : ''}"><strong>${e(bufferLabels[key] || {send_frames:'QMT 发送队列',send_bytes:'QMT 发送缓冲',quote_frames:'行情发送队列',quote_bytes:'行情发送缓冲'}[key] || key)}</strong><span>${format(row.used)} / ${row.capacity ? format(row.capacity) : '未上报容量'}</span><span>${state}${percent == null ? '' : ' · ' + n(percent, 1) + '%'}</span><meter min="0" max="100" low="80" high="95" optimum="0" value="${Math.min(100, percent || 0)}" aria-label="${e(key)} 占用率" ${percent == null ? 'hidden' : ''}></meter><small>累计拒绝 / 失败 ${n(row.rejected)} 次</small></div>`;
+    }).join('') + '</div>';
   }
   function renderPerformance(data) {
     const live = data.live && data.collector.enabled;
@@ -300,7 +339,14 @@
       if (seen.has(key)) return false;
       seen.add(key); return true;
     });
-    $('monitorPerformance').innerHTML = rows.length ? rows.map(node => {
+    const targets = new Map();
+    rows.forEach(node => { const key = `${node.bridge_id}|${node.mode}`; if (!targets.has(key)) targets.set(key, node); });
+    if (!targets.has(selectedRuntimeKey)) selectedRuntimeKey = targets.keys().next().value || '';
+    const selected = targets.get(selectedRuntimeKey);
+    $('monitorSelectedTitle').textContent = runtimeName(selected);
+    $('monitorSelectedHistory').disabled = !selected;
+    $('monitorSelectedHistory').onclick = () => { if (selected) openRuntimeDetail(selected.bridge_id, selected.mode, runtimeName(selected)); };
+    $('monitorPerformance').innerHTML = rows.length ? rows.filter(node => `${node.bridge_id}|${node.mode}` === selectedRuntimeKey).map(node => {
       const p = node.performance || {}, r = p.rates || {}, proc = p.process || {}, send = p.send_queue || {};
       const stale = p.stale || node.stale || !node.online || node.collecting === false;
       const fresh = !live || !stale;
@@ -311,6 +357,7 @@
       if (p.active_ms >= 5000) issues.push(`当前动作执行 ${n(p.active_ms / 1000, 1)} 秒`);
       if (send.oldest_age_ms >= 1000) issues.push(`发送积压已达 ${n(send.oldest_age_ms, 0)} ms`);
       if (send.error) issues.push(`发送错误：${send.error}`);
+      if (node.mode === 'system') return `<p class="monitor-note">${nodeState(node, live)} · 采样 ${stamp(node.checked_at)}${live && stale ? ' · 当前数据已失效，保留最后观测值' : ''}</p>` + renderBuffers(p) + '<p class="monitor-note">每条连接独立限额；显示占用最高的连接。容量配置保存后在 A 程序下次启动时生效。</p><button id="monitorBufferSettings" type="button">设置 A 程序缓冲容量</button>';
       const cards = [
         ['请求完成速率', `${rate('request_completed_per_second')} 次/s`, `累计 ${n(p.request_completed)} 次 · 失败 ${n(p.request_failed)} 次`],
         ['请求平均耗时', `${rate('request_avg_ms')} ms`, `采样间隔 ${n(r.window_seconds, 1)} s · 累计最大 ${n(p.request_max_ms, 1)} ms`],
@@ -321,24 +368,22 @@
         ['QMT 进程 CPU', `${n(proc.cpu_percent, 2)}%`, proc.available ? `PID ${n(proc.pid)} · ${n(proc.threads)} 线程` : `资源暂不可用：${e(proc.reason || '等待进程标识')}`],
         ['QMT 驻留内存', `${n(proc.rss_bytes == null ? null : proc.rss_bytes / 1048576, 1)} MiB`, `${n(proc.memory_percent, 2)}% 物理内存 · ${e(proc.name || '等待进程采样')}`],
       ];
-      return `<article class="monitor-runtime"><div class="monitor-runtime-heading"><strong>${e(node.name || node.bridge_id)} · ${e({ctypes:'通用',socket:'高级',lite:'轻量'}[node.mode] || node.mode)} · ${node.channel === 'normal' ? '查询/回调' : '交易'}</strong><small>${live && !stale ? '运行采样' : '最后采样'} ${stamp(p.sampled_at || node.checked_at)}</small></div>
+      return `<article class="monitor-runtime"><div class="monitor-runtime-heading"><strong>${e(runtimeName(node))} · ${e({ctypes:'通用',socket:'高级',lite:'轻量'}[node.mode] || node.mode)} · ${node.channel === 'normal' ? '查询/回调' : '交易'}</strong><small>${live && !stale ? '运行采样' : '最后采样'} ${stamp(p.sampled_at || node.checked_at)}</small></div>
         ${issues.length ? `<p class="monitor-runtime-issue">${issues.map(e).join('；')}</p>` : ''}
         ${!p.available ? '<p class="monitor-note">此实例尚未上报处理指标。更新并重新运行 QMT 桥接脚本后可查看；未采集字段显示 —。</p>' : ''}
-        <div class="monitor-stats">${cards.map(([label,value,note]) => `<div class="monitor-stat"><span>${label}</span><strong>${value}</strong><small>${note}</small></div>`).join('')}</div>
+        ${renderBuffers(p)}<div class="monitor-stats">${cards.map(([label,value,note]) => `<div class="monitor-stat"><span>${label}</span><strong>${value}</strong><small>${note}</small></div>`).join('')}</div>
         <p class="monitor-note">当前动作：${e(p.active_action || (p.available ? '空闲' : '—'))} · 执行 ${n(p.active_ms, 1)} ms · 全推保持：${p.available ? (p.whole_quote_anchor ? '是' : '否') : '—'} · 用户行情订阅 ${n(p.quote_subscription_count)} 个<br>最近行情回调：${stamp(p.last_quote_callback_at)} · 最近交易回调：${stamp(p.last_callback_at)} · 实例启动：${stamp(p.started_at)}</p></article>`;
     }).join('') : '<p class="monitor-empty">等待运行指标采样；开启监控并运行 QMT 桥接后显示。</p>';
-    const targets = new Map();
-    rows.forEach(node => {
-      const key = `${node.bridge_id}|${node.mode}`;
-      if (!targets.has(key)) targets.set(key, node);
-    });
+    $('monitorBufferSettings')?.addEventListener('click', openBufferSettings);
     $('monitorRuntimeTargets').innerHTML = targets.size ? [...targets.entries()].map(([key, node]) => {
       const p = node.performance || {}, proc = p.process || {};
-      return `<button class="monitor-runtime-target" type="button" data-runtime-key="${e(key)}"><strong>${e(node.name || node.bridge_id)}</strong><span>${e(node.bridge_id)} · ${e({ctypes:'通用',socket:'高级',lite:'轻量'}[node.mode] || node.mode)}</span><small>PID ${proc.pid ? n(proc.pid) : '—'} · CPU ${n(proc.cpu_percent, 2)}% · 内存 ${n(proc.rss_bytes == null ? null : proc.rss_bytes / 1048576, 1)} MiB</small></button>`;
+      const summary = node.mode === 'system' ? `${Object.keys(p.buffers || {}).length} 项缓冲指标 · ${live && node.online ? '运行采样' : '最后观测值'}` : `PID ${proc.pid ? n(proc.pid) : '—'} · CPU ${n(proc.cpu_percent, 2)}% · 内存 ${n(proc.rss_bytes == null ? null : proc.rss_bytes / 1048576, 1)} MiB`;
+      return `<button class="monitor-runtime-target ${key === selectedRuntimeKey ? 'is-active' : ''}" type="button" aria-pressed="${key === selectedRuntimeKey}" data-runtime-key="${e(key)}"><strong>${e(runtimeName(node))}</strong><span>${node.mode === 'system' ? 'TCP / 管道 / 请求队列' : e({ctypes:'通用',socket:'高级',lite:'轻量'}[node.mode] || node.mode)}</span><small>${e(summary)}</small></button>`;
     }).join('') : '<p class="monitor-empty">暂无可查看的 QMT 运行实例。</p>';
     $('monitorRuntimeTargets').querySelectorAll('[data-runtime-key]').forEach(button => button.addEventListener('click', () => {
-      const [bridgeId, mode] = button.dataset.runtimeKey.split('|');
-      openRuntimeDetail(bridgeId, mode, button.querySelector('strong')?.textContent || bridgeId);
+      selectedRuntimeKey = button.dataset.runtimeKey;
+      renderPerformance(data);
+      $('monitorRuntimeTargets').querySelector('[aria-pressed=true]')?.focus();
     }));
   }
   let runtimeDetailKey = '', runtimeDetailTitle = '', runtimeDetailData = null;
@@ -365,24 +410,55 @@
     {key:'request_rate', label:'请求速率', unit:'次/s', digits:2},
     {key:'callback_rate', label:'回调速率', unit:'次/s', digits:2},
     {key:'distribution_rate', label:'行情分发速率', unit:'批/s', digits:2},
+    {key:'queue_length', label:'请求队列长度', unit:'条', digits:0},
+    {key:'send_frames', label:'发送队列长度', unit:'帧', digits:0},
+    {key:'send_memory', label:'发送缓冲大小', unit:'MiB', digits:2},
+    {key:'send_usage', label:'发送缓冲占用率', unit:'%', digits:1},
   ];
   function runtimeMetricValue(sample, metric) {
     const p = sample.normal && Object.keys(sample.normal).length ? sample.normal : (sample.trade || {});
     const proc = p.process || (sample.process || {}).normal || {};
     const rates = p.rates || {};
     const values = {
+      queue_length: p.request_queue_size,
+      send_frames: p.send_queue?.buffered_frames ?? p.send_queue?.queued_frames,
+      send_memory: p.send_queue?.buffered_bytes == null ? null : p.send_queue.buffered_bytes / 1048576,
+      send_usage: p.send_queue?.max_bytes && p.send_queue?.buffered_bytes != null ? p.send_queue.buffered_bytes / p.send_queue.max_bytes * 100 : null,
+      request_usage: p.request_queue_capacity && p.request_queue_size != null ? p.request_queue_size / p.request_queue_capacity * 100 : null,
+      frame_usage: p.send_queue?.max_frames && (p.send_queue.buffered_frames ?? p.send_queue.queued_frames) != null ? (p.send_queue.buffered_frames ?? p.send_queue.queued_frames) / p.send_queue.max_frames * 100 : null,
+      quote_memory: p.send_queue?.quotes?.buffered_bytes == null ? null : p.send_queue.quotes.buffered_bytes / 1048576,
+      quote_usage: p.send_queue?.quotes?.max_bytes && p.send_queue.quotes.buffered_bytes != null ? p.send_queue.quotes.buffered_bytes / p.send_queue.quotes.max_bytes * 100 : null,
       cpu: proc.cpu_percent,
       memory: proc.rss_bytes == null ? null : proc.rss_bytes / 1048576,
       request_rate: rates.request_completed_per_second,
       callback_rate: rates.callback_total_per_second,
       distribution_rate: rates.quote_distribution_batches_per_second,
     };
+    if (metric.startsWith('buffer:')) {
+      const [, key, field] = metric.split(':');
+      const row = p.buffers?.[key];
+      values[metric] = field === 'percent' ? (row?.used != null && row.capacity ? row.used / row.capacity * 100 : null)
+        : row?.used == null ? null : row.unit === 'bytes' ? row.used / 1048576 : row.used;
+    }
     const value = values[metric] == null ? NaN : Number(values[metric]);
     return Number.isFinite(value) ? value : null;
   }
+  function runtimeDefinitions(samples) {
+    if (!runtimeDetailKey.endsWith('|system')) return runtimeMetricDefinitions.concat([
+      {key:'request_usage',label:'请求队列占用率',unit:'%',digits:1},
+      {key:'frame_usage',label:'发送帧数占用率',unit:'%',digits:1},
+      {key:'quote_memory',label:'行情发送缓冲大小',unit:'MiB',digits:2},
+      {key:'quote_usage',label:'行情发送缓冲占用率',unit:'%',digits:1},
+    ].filter(definition => (samples || []).some(sample => runtimeMetricValue(sample, definition.key) != null)));
+    const buffers = Object.assign({}, ...(samples || []).map(sample => sample.normal?.buffers || {}));
+    return Object.entries(buffers).flatMap(([key, row]) => [
+      {key:'buffer:' + key + ':used', label:bufferLabels[key] || key, unit:row.unit === 'bytes' ? 'MiB' : row.unit, digits:2},
+      {key:'buffer:' + key + ':percent', label:(bufferLabels[key] || key) + '占用率', unit:'%', digits:1},
+    ]);
+  }
   function renderRuntimeMetricCards(samples) {
     const rows = samples || [];
-    $('monitorRuntimeMetricCards').innerHTML = runtimeMetricDefinitions.map(definition => {
+    $('monitorRuntimeMetricCards').innerHTML = runtimeDefinitions(samples).map(definition => {
       const values = rows.map(sample => runtimeMetricValue(sample, definition.key)).filter(value => value != null);
       const latest = values.length ? values[values.length - 1] : null;
       const average = values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
@@ -394,80 +470,152 @@
       if (chart) chart.scrollIntoView({behavior:'smooth', block:'nearest'});
     }));
   }
-  function renderRuntimeChart(samples, definition, target) {
-    const {label, unit, digits} = definition;
-    let rows = (samples || []).map(sample => ({
-      time: Number(sample.sampled_at),
-      value: runtimeMetricValue(sample, definition.key),
-    })).filter(row => Number.isFinite(row.time) && row.value != null);
-    if (!rows.length) {
-      target.innerHTML = '<div class="monitor-empty monitor-chart-empty">暂无可绘制的 ' + e(label) + ' 时序<br><small>该指标可能尚未上报，或所选范围没有采样。</small></div>';
+  const chartWindows = new Map();
+  function interactiveChart(target, rows, definitions, identity) {
+    target.chartCleanup?.();
+    const key = identity + ($('monitorRuntimeDetail').open ? ':' + $('monitorRuntimeRange').value + ':' + runtimeMinutesValue : '');
+    target.classList.add('monitor-runtime-chart');
+    rows = rows.filter(row => Number.isFinite(row.time));
+    if (!rows.some(row => definitions.some(d => row[d.key] != null))) {
+      target.innerHTML = '<div class="monitor-empty monitor-chart-empty">暂无可绘制的时序数据<br><small>等待采样或选择其他时间范围。</small></div>';
       return;
     }
-    if (rows.length > 360) {
-      const step = Math.ceil(rows.length / 360);
-      rows = rows.filter((row, index) => index === 0 || index === rows.length - 1 || index % step === 0);
+    const first = rows[0].time, lastTime = rows[rows.length - 1].time;
+    const extent = [first, Math.max(first + 60, lastTime)];
+    let range = chartWindows.get(key) || extent, hoverIndex = 0;
+    const clampRange = (a, b) => {
+      const width = Math.min(extent[1] - extent[0], Math.max(60, b - a));
+      const start = Math.max(extent[0], Math.min(extent[1] - width, a));
+      return [start, start + width];
+    };
+    range = clampRange(...range);
+    function draw() {
+      target.chartCleanup?.();
+      const visible = rows.filter(row => row.time >= range[0] && row.time <= range[1]);
+      const values = visible.flatMap(row => definitions.map(d => row[d.key]).filter(v => v != null));
+      const high = Math.max(1, ...values) * 1.08;
+      const x = time => 62 + (time - range[0]) / (range[1] - range[0]) * 816;
+      const y = value => 184 - value / high * 142;
+      // Keep extrema when reducing the drawn path; hover always reads original samples.
+      function path(definition) {
+        const chunks = [], stride = Math.max(1, Math.ceil(visible.length / 90));
+        let segment = [];
+        function flush() {
+          if (!segment.length) return;
+          const plot = [];
+          for (let i = 0; i < segment.length; i += stride) {
+            const part = segment.slice(i, i + stride);
+            const min = part.reduce((a,b) => a[definition.key] < b[definition.key] ? a : b);
+            const max = part.reduce((a,b) => a[definition.key] > b[definition.key] ? a : b);
+            plot.push(...[...new Set([part[0], min, max, part[part.length - 1]])].sort((a,b) => a.time-b.time));
+          }
+          chunks.push(plot.map((row,i) => `${i ? 'L' : 'M'}${x(row.time).toFixed(2)},${y(row[definition.key]).toFixed(2)}`).join(' '));
+          segment = [];
+        }
+        for (const row of visible) { if (row[definition.key] == null) flush(); else segment.push(row); }
+        flush(); return chunks.join(' ');
+      }
+      target.innerHTML = `<div class="monitor-chart-controls"><span>十字线查看 · 滚轮缩放 · 拖动平移</span><button type="button" data-zoom="in" aria-label="放大图表">＋</button><button type="button" data-zoom="out" aria-label="缩小图表">−</button><button type="button" data-zoom="reset">重置</button></div><svg viewBox="0 0 920 232" preserveAspectRatio="none" tabindex="0" role="img" aria-label="${e(definitions.map(d=>d.label).join('、'))}时序；左右键查看，正负键缩放，Home 重置"><title>时序图</title>${[0,.5,1].map(t=>`<line class="monitor-gridline" x1="62" x2="878" y1="${y(high*t)}" y2="${y(high*t)}"/><text x="54" y="${y(high*t)+4}" text-anchor="end">${n(high*t,2)}</text>`).join('')}${definitions.map((d,i)=>`<path class="monitor-line line-${i}" d="${path(d)}"/>`).join('')}<line class="monitor-runtime-hover-line" x1="62" x2="62" y1="32" y2="184" hidden/><line class="monitor-crosshair-horizontal" x1="62" x2="878" y1="184" y2="184" hidden/><circle class="monitor-runtime-hover-dot" r="4" hidden/><text x="62" y="216">${e(stamp(range[0]))}</text><text x="878" y="216" text-anchor="end">${e(stamp(range[1]))}</text></svg><div class="monitor-runtime-chart-tooltip" hidden></div>`;
+      target.dataset.windowStart = range[0]; target.dataset.windowEnd = range[1];
+      const svg = target.querySelector('svg'), tooltip = target.querySelector('.monitor-runtime-chart-tooltip');
+      const hoverTime = document.createElement('strong');
+      const hoverValues = definitions.map(() => document.createElement('span'));
+      tooltip.append(hoverTime, ...hoverValues);
+      let frame = null, pointerX = 0, shownIndex = -1;
+      const vertical = target.querySelector('.monitor-runtime-hover-line'), horizontal = target.querySelector('.monitor-crosshair-horizontal'), dot = target.querySelector('circle');
+      const ratioAt = clientX => Math.max(0,Math.min(1, ((clientX-svg.getBoundingClientRect().left)/svg.getBoundingClientRect().width*920-62)/816));
+      const hide = () => { if (frame != null) cancelAnimationFrame(frame); frame=null; shownIndex=-1; tooltip.hidden = true; [vertical,horizontal,dot].forEach(el=>el.setAttribute('hidden','')); };
+      target.chartCleanup = hide;
+      const show = index => {
+        if (!visible.length) return;
+        hoverIndex = Math.max(0,Math.min(visible.length-1,index));
+        if (shownIndex === hoverIndex) return;
+        shownIndex = hoverIndex;
+        const row = visible[hoverIndex], value = definitions.map(d=>row[d.key]).find(v=>v!=null);
+        const px=x(row.time), py=y(value ?? 0);
+        vertical.setAttribute('x1',px); vertical.setAttribute('x2',px);
+        horizontal.setAttribute('y1',py); horizontal.setAttribute('y2',py);
+        dot.setAttribute('cx',px); dot.setAttribute('cy',py);
+        [vertical,horizontal,dot].forEach(el=>el.removeAttribute('hidden'));
+        hoverTime.textContent = stamp(row.time);
+        definitions.forEach((d,i) => { hoverValues[i].textContent = `${d.label} ${n(row[d.key],d.digits)} ${d.unit || ''}`; });
+        tooltip.hidden=false;
+        tooltip.style.left=Math.max(0,Math.min(target.clientWidth-190,px/920*target.clientWidth-90))+'px';
+      };
+      const zoom = (factor, ratio=.5) => {
+        const width=range[1]-range[0], anchor=range[0]+width*ratio;
+        range=clampRange(anchor-width*factor*ratio,anchor+width*factor*(1-ratio));
+        chartWindows.set(key,range); draw();
+      };
+      const reset = () => { chartWindows.delete(key); range=extent; draw(); };
+      let drag=null;
+      svg.addEventListener('pointermove',event=>{
+        if (drag) return;
+        pointerX=event.clientX;
+        if(frame==null) frame=requestAnimationFrame(()=>{
+          frame=null;
+          const time=range[0]+ratioAt(pointerX)*(range[1]-range[0]);
+          let index=0;
+          for(let i=1;i<visible.length;i++) if(Math.abs(visible[i].time-time)<Math.abs(visible[index].time-time)) index=i;
+          show(index);
+        });
+      });
+      svg.addEventListener('pointerleave',hide);
+      svg.addEventListener('pointerdown',event=>{ if(event.button!==0)return; drag=event.clientX; svg.setPointerCapture(event.pointerId); });
+      svg.addEventListener('pointerup',event=>{
+        if(drag==null)return;
+        const delta=(drag-event.clientX)/svg.getBoundingClientRect().width*920/816*(range[1]-range[0]);
+        drag=null;
+        if(Math.abs(delta)>0) { range=clampRange(range[0]+delta,range[1]+delta); chartWindows.set(key,range); draw(); }
+      });
+      svg.addEventListener('pointercancel',()=>{drag=null;});
+      svg.addEventListener('wheel',event=>{event.preventDefault();zoom(event.deltaY<0?.8:1.25,ratioAt(event.clientX));},{passive:false});
+      svg.addEventListener('dblclick',reset);
+      svg.addEventListener('focus',()=>show(hoverIndex)); svg.addEventListener('blur',hide);
+      svg.addEventListener('keydown',event=>{
+        if(!['ArrowLeft','ArrowRight','+','=','-','Home'].includes(event.key))return;
+        event.preventDefault();
+        if(event.key==='Home')reset(); else if(['+','=','-'].includes(event.key))zoom(event.key==='-'?1.25:.8);
+        else show(hoverIndex+(event.key==='ArrowRight'?1:-1));
+      });
+      target.querySelectorAll('[data-zoom]').forEach(button=>button.onclick=()=>button.dataset.zoom==='reset'?reset():zoom(button.dataset.zoom==='in'?.8:1.25));
     }
-    const values = rows.map(row => row.value);
-    const min = Math.min(...values), max = Math.max(...values);
-    const span = max - min || Math.max(Math.abs(max) * .1, 1);
-    const low = Math.max(0, min - span * .12), high = max + span * .12;
-    const x = time => 62 + (time - rows[0].time) / (rows[rows.length - 1].time - rows[0].time || 1) * 816;
-    const y = value => 184 - (value - low) / (high - low) * 142;
-    const points = rows.map(row => x(row.time).toFixed(2) + ',' + y(row.value).toFixed(2)).join(' ');
-    const grid = [0, .5, 1].map(ratio => {
-      const value = high - (high - low) * ratio;
-      return '<line class="monitor-gridline" x1="62" x2="878" y1="' + y(value) + '" y2="' + y(value) + '"/><text x="54" y="' + (y(value) + 4) + '" text-anchor="end">' + n(value, 2) + '</text>';
-    }).join('');
-    target.innerHTML = '<svg viewBox="0 0 920 232" role="img" aria-label="' + e(label) + '历史时序图" tabindex="0"><title>' + e(label) + '历史时序图（' + e(unit) + '）</title>' + grid + '<polyline class="monitor-runtime-line" points="' + points + '"/><line class="monitor-runtime-hover-line" x1="62" x2="62" y1="26" y2="184" hidden/><circle class="monitor-runtime-hover-dot" cx="62" cy="184" r="4" hidden/><text x="62" y="216">' + e(stamp(rows[0].time)) + '</text><text x="878" y="216" text-anchor="end">' + e(stamp(rows[rows.length - 1].time)) + '</text><text x="878" y="26" text-anchor="end">' + e(label) + ' · ' + e(unit) + '</text></svg><div class="monitor-runtime-chart-tooltip" hidden></div>';
-    const svg = target.querySelector('svg');
-    const hoverLine = target.querySelector('.monitor-runtime-hover-line');
-    const hoverDot = target.querySelector('.monitor-runtime-hover-dot');
-    const tooltip = target.querySelector('.monitor-runtime-chart-tooltip');
-    const hoverTime = document.createElement('strong'), hoverValue = document.createElement('span');
-    tooltip.append(hoverTime, hoverValue);
-    let hoverFrame = null, hoverClientX = 0, hoverIndex = -1;
-    const hideHover = () => {
-      if (hoverFrame != null) cancelAnimationFrame(hoverFrame);
-      hoverFrame = null; hoverIndex = -1;
-      hoverLine.setAttribute('hidden', ''); hoverDot.setAttribute('hidden', ''); tooltip.hidden = true;
-    };
-    runtimeHoverCleanups.push(hideHover);
-    const drawHover = () => {
-      hoverFrame = null;
-      // Read geometry before writes; coalesce pointer events into one update per frame.
-      const rect = svg.getBoundingClientRect();
-      const ratio = Math.max(0, Math.min(1, ((hoverClientX - rect.left) / Math.max(1, rect.width) * 920 - 62) / 816));
-      const time = rows[0].time + ratio * (rows[rows.length - 1].time - rows[0].time);
-      let index = 0;
-      for (let i = 1; i < rows.length; i++) if (Math.abs(rows[i].time - time) < Math.abs(rows[index].time - time)) index = i;
-      if (hoverIndex === index) return;
-      hoverIndex = index;
-      const width = target.clientWidth;
-      const row = rows[index];
-      const plotX = x(row.time), plotY = y(row.value);
-      hoverLine.setAttribute('x1', plotX); hoverLine.setAttribute('x2', plotX); hoverLine.removeAttribute('hidden');
-      hoverDot.setAttribute('cx', plotX); hoverDot.setAttribute('cy', plotY); hoverDot.removeAttribute('hidden');
-      hoverTime.textContent = stamp(row.time);
-      hoverValue.textContent = label + ' ' + n(row.value, digits) + ' ' + unit;
-      tooltip.hidden = false;
-      const left = Math.max(8, Math.min(width - 178, plotX / 920 * width - 78));
-      tooltip.style.left = left + 'px';
-    };
-    const updateHover = event => {
-      hoverClientX = event.clientX;
-      if (hoverFrame == null) hoverFrame = requestAnimationFrame(drawHover);
-    };
-    svg.addEventListener('pointermove', updateHover);
-    svg.addEventListener('pointerleave', hideHover);
-    svg.addEventListener('focus', () => { const rect = svg.getBoundingClientRect(); updateHover({clientX: rect.left + rect.width / 2}); });
-    svg.addEventListener('blur', hideHover);
+    draw();
+  }
+  async function openBufferSettings() {
+    let box = $('monitorBufferDialog');
+    if (!box) {
+      box = document.createElement('dialog'); box.id = 'monitorBufferDialog'; box.className = 'monitor-dialog';
+      box.innerHTML = `<form><h2>A 程序缓冲容量</h2><p class="monitor-note">TCP 和管道均按每条连接限制；同时受帧数与字节数约束。保存后在 A 程序下次启动时生效，不自动中断连接。当前运行值请查看实例详情。</p>${[['tcp_frames','TCP 最大帧数',1048576],['tcp_mib','TCP 缓冲容量（MiB）',4096],['pipe_frames','管道最大帧数',1048576],['pipe_mib','管道缓冲容量（MiB）',4096]].map(([key,label,max])=>`<label class="monitor-buffer-field">${label}<input name="${key}" type="number" min="1" max="${max}" step="1" required></label>`).join('')}<p role="status"></p><div class="monitor-dialog-actions"><button type="button">关闭</button><button type="submit">保存容量</button></div></form>`;
+      document.body.append(box);
+      box.querySelector('[type=button]').onclick=()=>box.close();
+      box.querySelector('form').onsubmit=async event=>{
+        event.preventDefault(); const button=box.querySelector('[type=submit]'); button.disabled=true;
+        try {
+          await api('/api/monitor/buffers',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(event.currentTarget)))});
+          box.querySelector('[role=status]').textContent='容量已保存；下次启动 A 程序时生效。';
+        } catch(error) {box.querySelector('[role=status]').textContent='保存失败：'+error.message;}
+        finally {button.disabled=false;}
+      };
+    }
+    box.showModal(); box.querySelector('[role=status]').textContent='正在读取容量配置…';
+    box.querySelector('[type=submit]').disabled=true;
+    try {
+      const data=await api('/api/monitor/buffers');
+      Object.entries(data.configured).forEach(([key,value])=>{box.querySelector('form').elements[key].value=value;});
+      box.querySelector('[role=status]').textContent='已读取保存配置。'; box.querySelector('[type=submit]').disabled=false;
+    } catch(error) {box.querySelector('[role=status]').textContent='读取失败：'+error.message;}
+  }
+  function renderRuntimeChart(samples, definition, target) {
+    runtimeHoverCleanups.push(() => target.chartCleanup?.());
+    interactiveChart(target, (samples || []).map(sample => ({time:Number(sample.sampled_at), value:runtimeMetricValue(sample, definition.key)})),
+      [{key:'value', label:definition.label, unit:definition.unit, digits:definition.digits}], runtimeDetailKey + ':' + definition.key);
   }
   function renderRuntimeCharts(samples) {
     clearRuntimeCharts();
     const target = $('monitorRuntimeCharts');
-    target.innerHTML = runtimeMetricDefinitions.map(definition => '<article class="monitor-runtime-chart-card" data-runtime-chart="' + definition.key + '"><div class="monitor-runtime-chart-card-head"><strong>' + e(definition.label) + '</strong><span>' + e(definition.unit) + '</span></div><div class="monitor-runtime-chart" data-runtime-chart-canvas="' + definition.key + '"></div></article>').join('');
-    runtimeMetricDefinitions.forEach(definition => {
+    target.innerHTML = runtimeDefinitions(samples).map(definition => '<article class="monitor-runtime-chart-card" data-runtime-chart="' + definition.key + '"><div class="monitor-runtime-chart-card-head"><strong>' + e(definition.label) + '</strong><span>' + e(definition.unit) + '</span></div><div class="monitor-runtime-chart" data-runtime-chart-canvas="' + definition.key + '"></div></article>').join('');
+    runtimeDefinitions(samples).forEach(definition => {
       const chart = target.querySelector('[data-runtime-chart-canvas="' + definition.key + '"]');
       renderRuntimeChart(samples, definition, chart);
     });
@@ -667,22 +815,21 @@
     runtimeDetailKey = '';
     clearRuntimeDetail();
     $('monitorRuntimeDetail').setAttribute('aria-busy', 'false');
+    if (window.matchMedia('(max-width: 760px)').matches && !$('monitorRuntimePanel').hidden) {
+      $('monitorRuntimeTargets').querySelector('[aria-pressed=true]')?.scrollIntoView({block:'center'});
+    }
     if ($('monitorAuto').checked) schedule();
   });
   function renderChart(data) {
-    if (!data.series.length) {
-      $('monitorChart').innerHTML = '<div class="monitor-empty monitor-chart-empty">暂无交易流速数据<br><small>委托、成交及撤成回报到达后将在这里显示。</small></div>';
-      return;
-    }
     const step = data.bucket_seconds, points = [];
-    let start = data.series[0].time - step, end = data.series[data.series.length - 1].time + step;
-    const buckets = new Map(data.series.map(row => [row.time, row]));
-    for (let t = start; t <= end; t += step) points.push(buckets.get(t) || {time:t, orders:0, trades:0, cancels:0});
-    const peak = Math.max(...points.flatMap(row => [row.orders, row.trades, row.cancels])) / step || 1;
-    const x = t => 58 + (t - start) / (end - start || 1) * 820;
-    const y = v => 177 - v / peak * 145;
-    const paths = ['orders','trades','cancels'].map((key, index) => `<polyline class="monitor-line line-${index}" points="${points.map(row => `${x(row.time)},${y(row[key]/step)}`).join(' ')}"/>`).join('');
-    $('monitorChart').innerHTML = `<svg viewBox="0 0 920 224" role="img" aria-label="委托、成交和撤成每秒平均流速，最高 ${n(peak,3)} 笔每秒"><title>交易流速；${n(step / 60)} 分钟聚合</title>${[0,.5,1].map(t => `<line class="monitor-gridline" x1="58" x2="878" y1="${y(peak*t)}" y2="${y(peak*t)}"/><text x="48" y="${y(peak*t)+4}" text-anchor="end">${n(peak*t,3)}</text>`).join('')}${paths}<text x="58" y="211">${e(stamp(start))}</text><text x="878" y="211" text-anchor="end">${e(stamp(end))}</text></svg>`;
+    if (data.series.length) {
+      const buckets = new Map(data.series.map(row => [row.time, row]));
+      for (let t = data.series[0].time - step; t <= data.series[data.series.length - 1].time + step; t += step) {
+        const row = buckets.get(t) || {orders:0,trades:0,cancels:0};
+        points.push({time:t, orders:row.orders / step, trades:row.trades / step, cancels:row.cancels / step});
+      }
+    }
+    interactiveChart($('monitorChart'), points, ['委托','成交','撤成'].map((label, i) => ({key:['orders','trades','cancels'][i],label,unit:'笔/s',digits:3})), 'trading:' + JSON.stringify(applied));
   }
   async function refresh() {
     if (document.body.dataset.view !== 'monitor' || document.hidden || $('monitorRuntimeDetail').open) return;

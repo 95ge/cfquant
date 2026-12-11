@@ -24,7 +24,7 @@ def runtime_status(*, supported=True, configured="py36", py312_installed=False, 
 def open_runtime(page, frontend_url, status):
     _, errors = open_bindings(page, frontend_url)
     page.route("**/api/qmt/python-runtime?*", lambda route: route.fulfill(json={"ok": True, "data": status}))
-    page.evaluate("openBindingDialog({accountId: 'TEST_ONLY', qmtDir: 'D:/QMT'})")
+    page.evaluate("openBindingDialog({displayName: '测试交易账户', accountId: 'TEST_ONLY', qmtDir: 'D:/QMT'})")
     page.wait_for_function("state.bindingPythonRuntime && !state.bindingPythonRuntimeChecking")
     binding_page(page, 'environment')
     return errors
@@ -48,8 +48,8 @@ def test_selected_executor_is_applied_through_existing_job_until_restart_finishe
     page.locator('#bindingQmtAutoLogin').uncheck()
     binding_page(page, 'environment')
     select = page.locator("#bindingPythonRuntimeSelect")
-    expect(select.locator("option")).to_have_text(["Python 3.6", "Python 3.12"])
-    expect(select).to_have_value("py36")
+    expect(select.locator("option")).to_have_text(["Python 3.12", "Python 3.6"])
+    expect(select).to_have_value("py312" if already_installed else "py36")
     submitted = []
     page.route("**/api/qmt/python-runtime/download", lambda route: (
         submitted.append(route.request.post_data_json),
@@ -69,7 +69,7 @@ def test_selected_executor_is_applied_through_existing_job_until_restart_finishe
     assert submitted[0]["restart"] is True
     expect(select).to_be_disabled()
     page.locator("#closeBindingDialogBtn").click()
-    page.evaluate("openBindingDialog({accountId: 'TEST_ONLY', qmtDir: 'D:/QMT'})")
+    page.evaluate("openBindingDialog({displayName: '测试交易账户', accountId: 'TEST_ONLY', qmtDir: 'D:/QMT'})")
     page.wait_for_function("state.bindingPythonRuntime && !state.bindingPythonRuntimeChecking")
     binding_page(page, 'environment')
     expect(select).to_have_value("py312")
@@ -104,10 +104,12 @@ def test_selected_executor_is_applied_through_existing_job_until_restart_finishe
     expect(button).to_have_text("Python 3.12 已就绪")
     assert not page.evaluate("state.bindingPythonRuntimeChoiceDirty")
     page.locator("#closeBindingDialogBtn").click()
-    page.evaluate("openBindingDialog({accountId: 'TEST_ONLY', qmtDir: 'D:/QMT'})")
+    page.evaluate("openBindingDialog({displayName: '测试交易账户', accountId: 'TEST_ONLY', qmtDir: 'D:/QMT'})")
     binding_page(page, 'environment')
     expect(select).to_have_value("py312")
-    assert page.locator("#bindingPythonRuntimePanel").evaluate("node => node.scrollWidth <= node.clientWidth")
+    assert page.locator("#bindingPythonRuntimePanel").evaluate("node => node.scrollWidth <= node.clientWidth"), page.locator("#bindingPythonRuntimePanel").evaluate("""el => JSON.stringify({width:el.clientWidth, scroll:el.scrollWidth,
+        children:[...el.querySelectorAll('*')].filter(n => n.scrollWidth > n.clientWidth)
+          .map(n=>({id:n.id, tag:n.tagName, width:n.clientWidth, scroll:n.scrollWidth, wrap:getComputedStyle(n).textWrap, wordBreak:getComputedStyle(n).wordBreak, overflowWrap:getComputedStyle(n).overflowWrap}))})""")
     assert not errors
 
 

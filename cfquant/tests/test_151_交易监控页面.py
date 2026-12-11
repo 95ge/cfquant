@@ -57,7 +57,7 @@ def test_runtime_minute_presets_custom_polling_and_pause(page, frontend_url, tmp
             data.update(minutes=minutes, window_start=NOW - minutes * 60, window_end=NOW)
         route.fulfill(json={'ok': True, 'data': data})
     page.route('**/api/monitor/runtime?*', history)
-    page.locator('.monitor-runtime-target').click()
+    page.locator('#monitorSelectedHistory').click()
     expect(page.locator('#monitorRuntimeAuto')).to_be_checked()
     expect(page.locator('#monitorRuntimePageText')).to_contain_text('第 3 / 3 页')
     for minutes in [5, 30, 60, 120, 360, 1440]:
@@ -119,7 +119,7 @@ def test_runtime_large_history_bounded_rendering_hover_and_release(page, fronten
         runtime_queries.append(route.request.url)
         route.fulfill(json={'ok':True, 'data':runtime_history(10000)})
     page.route('**/api/monitor/runtime?*', history)
-    page.locator('.monitor-runtime-target').click()
+    page.locator('#monitorSelectedHistory').click()
     expect(page.locator('#monitorRuntimeSamples tr')).to_have_count(100)
     expect(page.locator('#monitorRuntimePageText')).to_contain_text('第 100 / 100 页')
     expect(page.locator('#monitorRuntimeSamples tr').first).to_contain_text('qmt-9900.exe')
@@ -178,7 +178,7 @@ def test_runtime_history_replaced_requests_and_close_ignore_late_data(page, fron
         page.evaluate('count => { window.heldHistoryRequests = count; }', len(pending))
     page.route('**/api/monitor/runtime?*', hold)
     with page.expect_request('**/api/monitor/runtime?*'):
-        page.locator('.monitor-runtime-target').click()
+        page.locator('#monitorSelectedHistory').click()
     page.wait_for_function('window.heldHistoryRequests === 1')
     with page.expect_request('**/api/monitor/runtime?*'):
         page.locator('#monitorRuntimeRange').select_option('7')
@@ -189,7 +189,7 @@ def test_runtime_history_replaced_requests_and_close_ignore_late_data(page, fron
     expect(page.locator('#monitorRuntimeSamples tr')).to_have_count(1)
     expect(page.locator('#monitorRuntimePrev')).to_be_disabled()
     expect(page.locator('#monitorRuntimeNext')).to_be_disabled()
-    assert any('start=all' in url for url in aborted)
+    assert any('minutes=1440' in url for url in aborted)
     with page.expect_request('**/api/monitor/runtime?*'):
         page.locator('#monitorRuntimeReload').click()
     page.wait_for_function('window.heldHistoryRequests === 3')
@@ -203,7 +203,7 @@ def test_runtime_history_replaced_requests_and_close_ignore_late_data(page, fron
     assert len([url for url in aborted if '/api/monitor/runtime?' in url]) >= 2
     # Empty and missing metrics remain readable after reopening.
     with page.expect_request('**/api/monitor/runtime?*'):
-        page.locator('.monitor-runtime-target').click()
+        page.locator('#monitorSelectedHistory').click()
     page.wait_for_function('window.heldHistoryRequests === 4')
     pending[3].fulfill(json={'ok':True, 'data':runtime_history(0)})
     expect(page.locator('#monitorRuntimeSamples')).to_contain_text('暂无分钟采样')
@@ -214,6 +214,7 @@ def test_runtime_history_replaced_requests_and_close_ignore_late_data(page, fron
 
 def test_monitor_filters_history_paging_errors_and_narrow_layout(page, frontend_url, tmp_path):
     monitor = TradingMonitor(tmp_path / 'monitor.sqlite3')
+    monitor.update_accounts([dict(bound_accounts()[0], display_name='沪深主账户')])
     monitor.start()
     for i in range(1, 65):
         monitor.record_callback(callback(order_id=i, order_status=57 if i == 1 else 50,
@@ -257,7 +258,7 @@ def test_monitor_filters_history_paging_errors_and_narrow_layout(page, frontend_
         page.locator('#monitorTabRuntime').click()
         expect(page.locator('#monitorRuntimePanel')).to_be_visible()
         expect(page.locator('#monitorTabRuntime')).to_have_attribute('aria-selected', 'true')
-        page.locator('#monitorRuntimeTargets .monitor-runtime-target').first.click()
+        page.locator('#monitorSelectedHistory').click()
         expect(page.locator('#monitorRuntimeDetail')).to_be_visible()
         dialog_box = page.locator('#monitorRuntimeDetail').bounding_box()
         viewport = page.viewport_size
@@ -268,8 +269,8 @@ def test_monitor_filters_history_paging_errors_and_narrow_layout(page, frontend_
         metric_card_bottom = page.locator('#monitorRuntimeMetricCards .monitor-runtime-metric-card').first.evaluate('(node) => node.getBoundingClientRect().bottom')
         toolbar_top = page.locator('.monitor-runtime-chart-toolbar').evaluate('(node) => node.getBoundingClientRect().top')
         assert toolbar_top >= metric_card_bottom
-        expect(page.locator('#monitorRuntimeMetricCards .monitor-runtime-metric-card')).to_have_count(5)
-        expect(page.locator('#monitorRuntimeCharts .monitor-runtime-chart-card')).to_have_count(5)
+        expect(page.locator('#monitorRuntimeMetricCards .monitor-runtime-metric-card')).to_have_count(9)
+        expect(page.locator('#monitorRuntimeCharts .monitor-runtime-chart-card')).to_have_count(9)
         expect(page.locator('#monitorRuntimeCharts svg')).to_have_count(5)
         page.locator('#monitorRuntimeCharts [data-runtime-chart="cpu"] svg').hover(position={'x': 220, 'y': 80})
         expect(page.locator('.monitor-runtime-chart-tooltip:visible')).to_have_count(1)
@@ -290,7 +291,7 @@ def test_monitor_filters_history_paging_errors_and_narrow_layout(page, frontend_
         expect(page.locator('#monitorEvents img')).to_have_count(0)
         expect(page.locator('#monitorNext')).to_be_disabled()
         page.locator('#monitorFilters [name=bridge_id]').select_option('qmt-one')
-        page.locator('#monitorFilters [name=account]').select_option(label='paper · STOCK')
+        page.locator('#monitorFilters [name=account]').select_option(label='沪深主账户 · STOCK')
         page.locator('#monitorFilters [type=submit]').click()
         expect(page.locator('#monitorPageText')).to_contain_text('共 1 条')
         page.wait_for_function("!document.querySelector('#tradingMonitor').matches('[aria-busy=true]')")

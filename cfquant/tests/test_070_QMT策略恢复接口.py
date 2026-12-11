@@ -71,18 +71,22 @@ def test_immediate_request_rechecks_cached_running_state_without_waiting_for_pol
     assert len(case.calls) == 1
 
 
-def test_http_recovery_preserves_backoff_retry_limit_and_other_account_state(recovery_api):
+def test_http_recovery_preserves_observation_limit_and_other_account_state(recovery_api):
     case = recovery_api
     case.scheduler.states["other"] = {"state": "running", "attempts": {"other": 2}}
     assert case.sdk.recover_strategy("TEST001")["start_requested"]
     assert case.sdk.recover_strategy("TEST001")["state"] == "backoff"
     assert len(case.calls) == 1
-    case.scheduler.states["target"]["attempts"]["CFQ_TEST001_LITE"] = 5
-    assert case.sdk.recover_strategy("TEST001")["state"] == "retry_exhausted"
+    for check in range(1, 21):
+        case.now[0] += 5
+        result = case.sdk.recover_strategy("TEST001")
+        assert result["state"] == ("backoff" if check < 20 else "retry_exhausted")
+        assert case.scheduler.states["target"]["stop_observations"]["CFQ_TEST001_LITE"]["checks"] == check
     assert len(case.calls) == 1
     persisted = json.loads(case.scheduler.report_path.read_text(encoding="utf-8"))
     assert persisted["targets"]["other"] == {"state": "running", "attempts": {"other": 2}}
-    assert persisted["targets"]["target"]["attempts"]["CFQ_TEST001_LITE"] == 5
+    assert persisted["targets"]["target"]["attempts"]["CFQ_TEST001_LITE"] == 1
+    assert persisted["targets"]["target"]["stop_observations"]["CFQ_TEST001_LITE"]["checks"] == 20
 
 
 def test_manual_request_keeps_native_failure_cooldown(recovery_api):

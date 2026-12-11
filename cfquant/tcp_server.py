@@ -76,7 +76,7 @@ class TcpServer:
     a slow receiver cannot block another topic or grow the loop's callback list.
     """
     def __init__(self, host, port, token, on_message=None, on_demand=None,
-                 max_bytes=128 * 1024 * 1024, max_age=10, on_source_lost=None, max_frames=None):
+                 max_bytes=256 * 1024 * 1024, max_age=10, on_source_lost=None, max_frames=None):
         self.host, self.port, self.token = host, int(port), str(token)
         self.on_message, self.on_demand = on_message, on_demand
         self.on_source_lost = on_source_lost
@@ -326,9 +326,12 @@ class TcpServer:
 
     def status(self):
         with self._lock:
+            peers = tuple(self.peers)
             return dict(connected=self.running, clients=len(self.peers), channels=dict(self._counts),
                         bind_host=self.host, port=self.port,
                         max_frames=self.max_frames, max_bytes=self.max_bytes, max_age=self.max_age,
+                        max_peer_buffered_bytes=max((p.bytes for p in peers), default=0),
+                        max_peer_buffered_frames=max((p.queue.qsize() + int(p.sending) for p in peers), default=0),
                         ingress_bytes=self._ingress_bytes, failures=self.failures, error=self.last_error)
 
     def close(self):

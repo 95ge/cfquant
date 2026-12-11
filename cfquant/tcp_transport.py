@@ -10,7 +10,7 @@ from .tcp_wire import FrameReader, frame, encode, decode
 
 
 class ReceiveQueue(queue.Queue):
-    def __init__(self, max_bytes=128 * 1024 * 1024, max_age=10, max_frames=None):
+    def __init__(self, max_bytes=256 * 1024 * 1024, max_age=10, max_frames=None):
         super().__init__(maxsize=transport_frame_limit('CFQUANT_SOCKET_MAX_FRAMES', max_frames))
         self.bytes = 0
         self.max_bytes, self.max_age = max_bytes, max_age
@@ -134,7 +134,7 @@ class SocketTransport:
     that generation; callers explicitly reconnect, never replay queued orders.
     """
     def __init__(self, ip='127.0.0.1', port=2049, token='cfquant', show=False,
-                 connect_timeout=5, max_bytes=128 * 1024 * 1024, max_frames=None, **kwargs):
+                 connect_timeout=5, max_bytes=256 * 1024 * 1024, max_frames=None, **kwargs):
         self.ip, self.port, self.token = ip, int(port), token
         self.connect_timeout, self.max_bytes = float(connect_timeout), int(max_bytes)
         self.max_frames = transport_frame_limit('CFQUANT_SOCKET_MAX_FRAMES', max_frames)

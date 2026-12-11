@@ -9,6 +9,7 @@ from cfquant.tests.test_140_绑定运行参数页面 import open_bindings, bindi
 def open_new(page, frontend_url):
     requests, errors = open_bindings(page, frontend_url)
     page.locator('#openBindingDialogBtn').click()
+    page.locator('#bindingDisplayName').fill('测试交易账户')
     page.locator('#bindingAccountId').fill('VM_TEST')
     page.locator('#bindingQmtDir').fill('D:\\QMT-TEST')
     binding_page(page, 'login')

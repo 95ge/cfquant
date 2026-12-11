@@ -86,13 +86,15 @@
     syncBindingQmtAutoLoginSettingsVisibility();
     syncBindingQmtProxySettings(); syncBindingWebhookSettings(); syncBindingVmSettingsSummary();
     syncQmtStrategyControls('binding'); syncBindingFieldRequirements(); syncBindingMarketDirectories();
+    syncBindingAutomationSummary();
     // Re-detect disk state; a restored choice must never imply an applied executor.
     state.bindingPythonRuntimeContext = '';
     state.bindingPythonRuntimeContexts = {};
     state.bindingPythonRuntimeChoice = '';
+    state.bindingPythonRuntimeChoiceManual = false;
     state.bindingPythonRuntimeChoiceDirty = false;
     for (const [key, choice] of Object.entries(draft.runtimeChoices || {})) {
-      if (['py36', 'py312'].includes(choice)) state.bindingPythonRuntimeContexts[key] = {choice, dirty: true};
+      if (['py36', 'py312'].includes(choice)) state.bindingPythonRuntimeContexts[key] = {choice, dirty: true, manual: true};
     }
     form.dataset.draftId = saved.draft_id;
     scheduleBindingPythonRuntimeCheck(0);

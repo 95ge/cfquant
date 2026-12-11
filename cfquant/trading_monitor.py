@@ -249,6 +249,7 @@ class TradingMonitor:
                 "running": bool(self._thread and self._thread.is_alive() and not self._stop.is_set()),
                 "draining": bool(self._thread and self._thread.is_alive() and self._stop.is_set()),
                 "pending": self._queue.unfinished_tasks, "dropped": self.dropped,
+                "queue_size": self._queue.qsize(), "queue_capacity": self._queue.maxsize,
                 "error": self.last_error, "last_saved_at": self.last_saved_at,
                 "database": self.path.name, "runtime_retention_days": self.runtime_retention_days}
 
@@ -300,6 +301,11 @@ class TradingMonitor:
             "failed": bool(failed), "message": str(error or ("请求返回失败，请检查回调" if failed else ""))[:1000],
             "received_at": time.time(), "order_id": order_id,
             "symbol": str(params.get("stock_code") or "")})
+
+    def record_system_snapshot(self, performance, online=True, interval=10):
+        self._submit("snapshot", dict(bridge_id="__system__", bridge_name="A 程序 / 系统缓冲",
+            checked_at=time.time(), monitor=dict(transport_mode="system", interval_seconds=interval),
+            normal=dict(online=online, performance=performance)))
 
     def record_snapshot(self, snapshot):
         if not self.enabled:
@@ -490,7 +496,7 @@ class TradingMonitor:
         checked_at = number(snapshot.get("checked_at"), time.time())
         normal = snapshot.get("normal") or {}
         trade = snapshot.get("trade") or {}
-        for channel in ("normal", "trade"):
+        for channel in (("normal",) if monitor.get("transport_mode") == "system" else ("normal", "trade")):
             item = snapshot.get(channel) or {}
             # Pipe status is a connectivity observation; its file-read time is not QMT RTT.
             conn.execute("INSERT INTO monitor_nodes (bridge_id,name,mode,channel,checked_at,online,latency_ms,message,interval_seconds,performance_json) VALUES (?,?,?,?,?,?,?,?,?,?)",
@@ -735,14 +741,31 @@ class TradingMonitor:
                 node_args.append(bridge_id)
             nodes = [dict(row) for row in conn.execute("SELECT * FROM monitor_nodes WHERE id IN (SELECT MAX(id) FROM monitor_nodes WHERE " + node_where + " GROUP BY bridge_id,mode,channel)", node_args)]
             scope_bridges = self._scope[1]
+            # Resolve current display names at query time so a rename also updates
+            # existing samples, without redeploying QMT or rewriting history.
+            bridge_names, account_names = {}, {}
+            for account in (self._accounts or {}).values():
+                name = str(account.get('display_name') or '').strip()
+                if name:
+                    for bridge in account.get('bridge_ids') or [account['bridge_id']]:
+                        names = bridge_names.setdefault(bridge, [])
+                        if name not in names:
+                            names.append(name)
+                        identity = (bridge, account['account_id'], self._account_type(account['account_type']))
+                        account_names[identity] = name
             for node in nodes:
+                node['display_name'] = ' / '.join(bridge_names.get(node['bridge_id'], [])) if node['mode'] != 'system' else ''
                 try:
                     node["performance"] = json.loads(node.pop("performance_json", "{}"))
                 except (ValueError, TypeError):
                     node["performance"] = {}
                 node["stale"] = bool(live and now - node["checked_at"] > max(30, node["interval_seconds"] * 3))
-                node['collecting'] = bool(self.enabled and (scope_bridges is None or node['bridge_id'] in scope_bridges))
+                node['collecting'] = bool(self.enabled and (node['mode'] == 'system' or scope_bridges is None or node['bridge_id'] in scope_bridges))
             options = [dict(row) for row in conn.execute("SELECT DISTINCT bridge_id,account_id,account_type FROM monitor_events WHERE trade_date BETWEEN ? AND ? ORDER BY bridge_id,account_id", [start, end])]
+            for row in events + options:
+                identity = (row['bridge_id'], row['account_id'], self._account_type(row['account_type']))
+                row['display_name'] = account_names.get(identity, '')
+                row['bridge_name'] = ' / '.join(bridge_names.get(row['bridge_id'], []))
             started = conn.execute("SELECT value FROM monitor_meta WHERE key='started_at'").fetchone()
             return {"start": start, "end": end, "live": live, "timezone": "Asia/Shanghai", "stats": stats,
                     "series": sorted(series.values(), key=lambda item: item["time"]), "bucket_seconds": step,

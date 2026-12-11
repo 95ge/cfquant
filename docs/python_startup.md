@@ -32,6 +32,20 @@ python -m cfquant
 
 这条路径无需源码目录中的 `main.py`，也不依赖 `cfquant` 控制台命令是否加入 PATH。`python -m cfquant --help` 可查看同一套启动参数。
 
+## 通过配置文件启动（不推荐）
+
+支持使用 `--config` 指定已有的 Web 配置 JSON 文件启动服务，但不推荐作为日常部署方式；优先通过 [Web 账号运行配置](Web账号运行配置说明.md)完成初始化和绑定，让系统校验目录、准备环境并部署 QMT 策略。
+
+需要复用已完成部署的配置时，保留对应的运行目录和数据库，在 **Windows 管理员终端**中执行。以下示例假设运行目录为 `D:\cfquant_state`，配置文件已经存在：
+
+```powershell
+python main.py --home D:\cfquant_state --config D:\cfquant_state\runtime\config\cfquant_web_config.json
+```
+
+通过 pip 安装时，将 `python main.py` 换成 `python -m cfquant`，其余参数相同。`--config` 也可通过环境变量 `CFQUANT_WEB_CONFIG_FILE` 指定；`--home` 用于选择对应的运行目录。修改配置前停止服务并备份，配置文件使用 UTF-8 编码。
+
+指定 JSON 文件只负责加载配置，不等于已完成 QMT 环境准备、策略部署和连接验证。首次绑定或更换 QMT 目录时，仍应通过 Web 或[管理 SDK](第三方项目管理SDK.md)完成部署；管理程序自动化接入的步骤见该子文档。
+
 ## 自动安装的备用源
 
 启动安装助手、外部 SDK 安装及使用同一安装助手的维护操作，默认按以下顺序独立尝试：
