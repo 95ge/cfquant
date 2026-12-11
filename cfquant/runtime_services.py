@@ -8729,11 +8729,14 @@ def _report_update_progress(**progress):
 
 def _download_update_archive(request, timeout, source):
     """Stream to staging storage; only network failures permit a source fallback."""
-    archive = tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024)
-    received, digest, started = 0, hashlib.sha256(), time.monotonic()
-    _report_update_progress(phase="download", source=source, completed_bytes=0,
-                           total_bytes=None, bytes_per_second=0, message="正在连接%s下载源" % source)
+    # Python 3.8-3.10 SpooledTemporaryFile lacks seekable(), which ZipFile
+    # requires when opening archive members, even after the spool rolls over.
+    # A regular temporary file supports ZIP seeking and keeps memory bounded.
+    archive = tempfile.TemporaryFile(mode="w+b")
     try:
+        received, digest, started = 0, hashlib.sha256(), time.monotonic()
+        _report_update_progress(phase="download", source=source, completed_bytes=0,
+                               total_bytes=None, bytes_per_second=0, message="正在连接%s下载源" % source)
         try:
             response = urllib.request.urlopen(request, timeout=timeout)
         except Exception as error:

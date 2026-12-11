@@ -2,6 +2,8 @@
 
 import hashlib
 import io
+from pathlib import Path
+import tempfile
 import threading
 import time
 import urllib.request
@@ -12,6 +14,101 @@ import pytest
 from cfquant.tests.test_129_项目更新备份与回滚 import project_updater, release_server
 from cfquant.tests.test_051_双终端高级模式登录 import advanced
 from cfquant.tests.test_067_QMT策略网页配置接口 import web_config
+
+
+@pytest.mark.parametrize("source", ["官网", "GitHub"])
+@pytest.mark.parametrize("payload_size", [64, 9 * 1024 * 1024], ids=["small", "large"])
+def test_streamed_archive_extracts_with_legacy_tempfile_interface(
+        project_updater, monkeypatch, tmp_path, source, payload_size):
+    web, _, _ = project_updater
+
+    class LegacySpooledTemporaryFile(tempfile.SpooledTemporaryFile):
+        # Python 3.8-3.10 can seek but do not expose seekable(), even after
+        # rolling over to disk. Reproduce that public interface on newer hosts.
+        @property
+        def seekable(self):
+            raise AttributeError("'SpooledTemporaryFile' object has no attribute 'seekable'")
+
+    monkeypatch.setattr(web.tempfile, "SpooledTemporaryFile", LegacySpooledTemporaryFile)
+    content = b"x" * payload_size
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_STORED) as archive:
+        archive.writestr("cfquant/payload.bin", content)
+    payload = buffer.getvalue()
+
+    class Response(io.BytesIO):
+        headers = {"Content-Length": str(len(payload))}
+
+    response = Response(payload)
+    monkeypatch.setattr(web.urllib.request, "urlopen", lambda *a, **k: response)
+    archive, count, digest = web._download_update_archive("fixture", 1, source)
+    with archive:
+        assert count == len(payload) and digest == hashlib.sha256(payload).hexdigest()
+        web.UPDATER._safe_extract_zip(archive, str(tmp_path / "extracted"))
+        assert (tmp_path / "extracted/cfquant/payload.bin").read_bytes() == content
+    assert archive.closed and response.closed
+
+
+@pytest.mark.parametrize("failure", ["connect", "read", "truncated", "write", "progress-start", "progress-download"])
+def test_download_failure_closes_temporary_file(project_updater, monkeypatch, failure):
+    web, _, _ = project_updater
+    create_file = tempfile.TemporaryFile
+    files = []
+
+    class FailedWrite:
+        def __init__(self, file):
+            self.file = file
+
+        def __getattr__(self, name):
+            return getattr(self.file, name)
+
+        def write(self, data):
+            raise OSError("disk write failed")
+
+    def temporary_file(*args, **kwargs):
+        file = create_file(*args, **kwargs)
+        files.append(file)
+        return FailedWrite(file) if failure == "write" else file
+
+    monkeypatch.setattr(web.tempfile, "TemporaryFile", temporary_file)
+    payload = b"x" * (256 * 1024 + 32)
+
+    class Response(io.BytesIO):
+        headers = {"Content-Length": str(len(payload) + int(failure == "truncated"))}
+
+        def read(self, size):
+            if failure == "read" and self.tell():
+                raise ConnectionResetError("download interrupted")
+            return super().read(size)
+
+    responses = []
+
+    def connect(*args, **kwargs):
+        if failure == "connect":
+            raise OSError("connection failed")
+        response = Response(payload)
+        responses.append(response)
+        return response
+
+    def progress(**event):
+        if failure == "progress-start" and not event["completed_bytes"]:
+            raise ValueError("progress failed")
+        if failure == "progress-download" and event["completed_bytes"]:
+            raise ValueError("progress failed")
+
+    monkeypatch.setattr(web.urllib.request, "urlopen", connect)
+    monkeypatch.setattr(web, "_report_update_progress", progress)
+    expected = (OSError if failure == "write" else ValueError if failure.startswith("progress")
+                else web.UpdateDownloadError)
+    try:
+        with pytest.raises(expected):
+            web._download_update_archive("fixture", 1, "官网")
+        assert files and all(file.closed for file in files)
+        assert all(response.closed for response in responses)
+        assert all(not Path(file.name).exists() for file in files if isinstance(file.name, str))
+    finally:
+        for file in files:
+            file.close()
 
 
 @pytest.mark.parametrize("fallback", [False, True])
