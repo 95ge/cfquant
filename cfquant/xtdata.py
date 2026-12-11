@@ -4,7 +4,7 @@ import os
 import time
 
 from .client import configure, get_client
-from .level2 import l2_array
+from .level2 import KLINE_PERIODS, l2_array, market_data_legacy_shape, normalize_market_data_result
 from .protocol import new_id
 
 
@@ -21,7 +21,13 @@ def get_market_data(
     dividend_type="none",
     fill_data=True,
 ):
-    return get_client().request("xtdata.get_market_data", {
+    """Read K-lines as field -> DataFrame (stock rows, time columns).
+
+    Native QMT table layouts from older bridges are normalized as well, so
+    ``result['close'].loc['000001.SZ']`` works for single and multiple stocks.
+    Tick and Level2 periods retain their own result formats.
+    """
+    params = {
         "field_list": field_list,
         "stock_list": stock_list,
         "period": period,
@@ -30,7 +36,17 @@ def get_market_data(
         "count": count,
         "dividend_type": dividend_type,
         "fill_data": fill_data,
-    })
+    }
+    client = get_client()
+    result = client.request("xtdata.get_market_data", params)
+    if period not in KLINE_PERIODS:
+        return result
+    normalized = normalize_market_data_result(result, period, field_list, stock_list)
+    if normalized is not None:
+        return normalized
+    # Also support older running bridges until their QMT process is upgraded.
+    result = client.request("xtdata.get_market_data_ex", params)
+    return market_data_legacy_shape(result, period, field_list, stock_list)
 
 
 def get_market_data_ex(

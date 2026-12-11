@@ -8,7 +8,7 @@
 
 | 文档分类 | 外部对象 | 示例 |
 | --- | --- | --- |
-| [系统函数](https://dict.thinktrader.net/innerApi/system_function.html) | `qmt.system` / `QmtSystem` | `is_last_bar`、`schedule_run`、`get_stock_name`、`create_sector` |
+| [系统函数](https://dict.thinktrader.net/innerApi/system_function.html) | `qmt.system` / `QmtSystem` | `schedule_run`、`get_stock_name`、`create_sector` |
 | [行情函数](https://dict.thinktrader.net/innerApi/data_function.html) | `qmt.market` / `QmtMarket` | `get_market_data_ex`、`get_full_tick`、`get_financial_data`、`get_option_list` |
 | [交易函数](https://dict.thinktrader.net/innerApi/trading_function.html) | `qmt.trade` / `QmtTrade` | `passorder`、`cancel`、`get_trade_detail_data`、`get_unclosed_compacts` |
 | [成交回报实时主推函数](https://dict.thinktrader.net/innerApi/callback_function.html) | `qmt.callbacks` / `QmtCallbacks` | `account_callback`、`order_callback`、`deal_callback`、`orderError_callback` |
@@ -34,7 +34,7 @@
 
 ## 接入与查询
 
-先更新 cfquant 核心及 QMT 入口脚本，再重新运行桥接策略。通用入口、高级模式普通入口，以及三个 Lite 单文件入口均包含分发/回调支持。旧的运行中脚本不会因外部包更新而自动获得新接口。
+升级时同步更新 CFQuant 服务、外部 SDK 与对应模式的托管入口，并按部署提示重启 QMT 和外部 Python 进程。当前默认使用单 QMT 极致模式，也支持双 QMT 高级模式；完整步骤见[QMT 部署教程](QMT部署教程.md)。已加载的旧模块不会因为文件更新而自动替换。
 
 示例中的 `YOUR_ACCOUNT_ID` 是占位符，请替换为 cfquant 网页“账号绑定”中登记的券商资金账号，以字符串传入并保留前导零。例如，绑定中的资金账号是 `12345678`，则填写 `account_id="12345678"`（此号码仅为格式示例）。`account_id` 也可以省略；省略时 Web 路由使用当前设置的行情源。`account_type` 应与该绑定一致：普通证券账户填 `"STOCK"`，信用账户填 `"CREDIT"`。
 

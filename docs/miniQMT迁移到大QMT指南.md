@@ -1,5 +1,7 @@
 # miniQMT 迁移到大 QMT 指南
 
+适用版本：CFQuant 0.2.93。更新日期：2026-12-10。
+
 本文面向已经使用 `miniQMT` / `xtquant` 的策略系统，说明如何用 `cfquant` 把交易、查询和行情能力迁移到大 QMT。
 
 CFQuant 的迁移目标是**保留 MiniQMT 策略的接口和函数调用方式**：`xtdata` 行情函数、`XtQuantTrader` 交易对象、`StockAccount` 账户对象、`xtconstant` 常量、查询方法和交易回调，按兼容清单逐项转换到大 QMT。通常只需要在策略运行环境安装 `cfquant`，将外部导入前缀从 `xtquant` 调整为 `cfquant`，并在 Web 控制台绑定大 QMT 账户和桥接入口；策略的核心业务逻辑不需要重写。兼容清单中标为部分、条件或未适配的接口仍需按实际 QMT 版本验证。
@@ -72,8 +74,8 @@ HTTP API 和 Web 控制台由 A 的业务工作进程提供。进程和回调路
 
 完整兼容情况见：
 
-- [xttrader 兼容说明](xttrader平替追踪.md)
-- [xtdata 兼容说明](xtdata平替追踪.md)
+- [xtquant 接口适配清单](xtquant原版接口适配清单.md)
+- [大 QMT 内置接口](大QMT内置接口.md)
 
 ### 2. 部署并启动 cfquant
 
@@ -102,21 +104,20 @@ http://127.0.0.1:8765/
 - QMT 核心目录，建议填大 QMT 的 `bin.x64` 目录。
 - 是否作为共享行情数据提供商。
 
-多 QMT 或多券商时，每个账号会生成独立的 `bridge_id`。QMT 入口脚本启动时会读取对应目录下的 `cfquant_bridge_config.json`，并注册到对应通道。外部策略不要手工猜通道名，优先让 A 按账号配置路由。
+多 QMT 或多券商时，每个账号会生成独立的 `bridge_id`。托管入口由部署服务注入账号身份与通道配置，极致模式使用内嵌配置，不需要用户修改脚本或猜配置文件路径。外部策略不要手工猜通道名，优先让 A 按账号配置路由。
 
 ### 4. 自动部署 QMT 入口
 
-保存绑定后，前端自动下载并安装 QMT 所需 Python 运行环境，启动 QMT 并部署极致模式自包含入口。用户无需手工复制入口脚本、登录 QMT 或在 QMT 中新建策略。
+保存绑定后，A 的业务工作进程准备 QMT Python 运行环境、生成身份并部署托管入口，按设置启动 QMT。无需手工复制入口或新建模型；登录和人工验证按绑定页提示处理。完整流程见[QMT 部署教程](QMT部署教程.md)。
 
 如果 QMT 关闭或重启后外部请求超时，在 Web 绑定页重新保存配置或执行连接检测；系统会清理旧连接并重新启动对应入口。
 
 ### 5. 外部 Python 接入
 
-安装本地包：
+在运行策略的 Python 环境中安装或升级 SDK：
 
 ```powershell
-cd D:\cfquant
-python -m pip install --editable .
+python -m pip install -U cfquant
 ```
 
 原 miniQMT 代码一般类似：
@@ -134,16 +135,17 @@ from cfquant import xtdata
 from cfquant.xttrader import XtQuantTrader
 from cfquant.xttype import StockAccount
 
-account = StockAccount("2220009880")
-trader = XtQuantTrader("", 0, account=account)
-trader.start()
-
-asset = trader.query_stock_asset(account)
-positions = trader.query_stock_positions(account)
-print(asset, positions)
+account = StockAccount("YOUR_ACCOUNT_ID", "STOCK")  # 换成绑定的资金账号与类型
+trader = XtQuantTrader("", account=account)
+try:
+    trader.start()
+    print(trader.query_stock_asset(account))
+    print(trader.query_stock_positions(account))
+finally:
+    trader.stop()
 ```
 
-默认 `transport=auto`。只要本地 Web 服务和 QMT 入口在线，外部程序通常不需要手动配置 PipeHub、TCP 或 HTTP 端口。
+默认 `transport=auto` 通过 TCP 连接中心 A，浏览器无需保持打开。远端部署需明确设置目标主机、TCP 端口与令牌；账号和账户类型交给目标中心解析绑定。显式 `bridge_id` 严格匹配服务端通道，不能用本机旧配置代替目标绑定。
 
 详细外部接入规则见 [外部 Python 接入](外部Python接入.md)。
 

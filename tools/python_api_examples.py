@@ -100,7 +100,7 @@ def trader_example(body, account_type="STOCK", callback="", wait=False, bind_acc
 
 MARKET_BODIES = {
     "get_full_tick": 'ticks = xtdata.get_full_tick(["600000.SH", "000001.SZ"])\nfor code, tick in (ticks or {}).items():\n    print(code, tick.get("lastPrice"), tick.get("time"))',
-    "get_market_data": 'data = xtdata.get_market_data(\n    field_list=["open", "close", "volume"], stock_list=["600000.SH"],\n    period="1d", count=10)\n# Inspect the bridge result before indexing: field layout may differ.\nprint(type(data), data)',
+    "get_market_data": 'data = xtdata.get_market_data(\n    field_list=["open", "close", "volume"], stock_list=["600000.SH"],\n    period="1m", count=10)\n# K 线按字段返回 DataFrame：行是证券，列是时间。\nprint(data["close"].loc["600000.SH"])',
     "get_market_data_ex": 'data = xtdata.get_market_data_ex(\n    field_list=["open", "close", "volume"], stock_list=["600000.SH"],\n    period="1d", count=10)\nfor code, frame in (data or {}).items():\n    print(code, frame.tail() if hasattr(frame, "tail") else frame)',
     "get_local_data": 'data = xtdata.get_local_data(\n    field_list=["close"], stock_list=["600000.SH"],\n    period="1d", start_time="20260101", end_time="20260131")\n# Empty local data stays empty; this read does not subscribe.\nprint(data)',
     "get_divid_factors": 'factors = xtdata.get_divid_factors(\n    "600000.SH", start_time="20250101", end_time="20261231")\nprint(factors)\nprint(factors.index.dtype, list(factors.columns))',
@@ -250,7 +250,7 @@ def example_for(entry):
         "unsubscribe_quote": "取消远端订阅并清理本地回调；不要继续使用已取消的订阅号。",
         "run": "保持行情事件接收，通常不主动返回；cfquant 不保证断线时抛异常退出。",
         "get_full_tick": "按证券代码组织的字典；每个证券对应一条快照。空字典或缺少某证券时不要构造虚假的最新价。",
-        "get_market_data": "直接保留当前桥的底层返回结构；不能假定始终是原版按字段组织的 DataFrame 字典。",
+        "get_market_data": "1m、1d 等 K 线统一返回字段 → DataFrame，行是证券代码，列是时间；可使用 data['close'].loc[证券代码]。时间标签沿用数据源，盘中最后一根可能仍在形成。Tick 等非 K 线周期保持各自返回结构。",
         "get_market_data_ex": "扩展行情通常按证券代码组织 DataFrame。没有相应本地数据、订阅或权限时，可能得到空结果。",
         "get_local_data": "保留本地查询结果与空数据状态。data_dir 不会切换到某个 MiniQMT 数据目录。",
         "get_divid_factors": "与 xtquant 一致的八列 pandas.DataFrame（含 time 列），索引为 YYYYMMDD 字符串；日期边界按北京时间解释。",

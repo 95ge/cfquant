@@ -27,6 +27,7 @@ from .level2 import (
     l2_query,
     market_data_legacy_shape,
     market_data_result_needs_fallback,
+    normalize_market_data_result,
     quote_plain,
     require_l2_callable,
     thousand_price,
@@ -2618,11 +2619,12 @@ class TxTradeBridge(object):
             timing["native_ms"] = round(timing["native_ms"] + elapsed, 3)
             timing["native_calls"].append({"method": name, "elapsed_ms": round(elapsed, 3), "ok": succeeded})
 
-    def _legacy_market_result(self, result, params, timing):
+    def _legacy_market_result(self, result, params, timing, native=False):
         started = time.perf_counter()
         try:
-            return market_data_legacy_shape(result, params.get("period", "1d"),
-                                            params.get("field_list", []), params.get("stock_list", []))
+            convert = normalize_market_data_result if native else market_data_legacy_shape
+            return convert(result, params.get("period", "1d"),
+                           params.get("field_list", []), params.get("stock_list", []))
         finally:
             if timing is not None:
                 timing["convert_ms"] = round(timing["convert_ms"] + (time.perf_counter() - started) * 1000, 3)
@@ -2648,12 +2650,14 @@ class TxTradeBridge(object):
             params.get("dividend_type", "none"),
             params.get("count", -1),
         )
-        if market_data_result_needs_fallback(result):
-            if timing is not None:
-                timing["fallback_used"] = True
-            result = self._get_market_data_ex(params, timing=timing)
-            return self._legacy_market_result(result, params, timing)
-        return result
+        if not market_data_result_needs_fallback(result):
+            normalized = self._legacy_market_result(result, params, timing, native=True)
+            if normalized is not None:
+                return normalized
+        if timing is not None:
+            timing["fallback_used"] = True
+        result = self._get_market_data_ex(params, timing=timing)
+        return self._legacy_market_result(result, params, timing)
 
     def _get_market_data_ex(self, params, timing=None):
         func = self._get_callable("get_market_data_ex")

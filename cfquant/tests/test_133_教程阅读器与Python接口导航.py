@@ -155,7 +155,7 @@ def test_first_setup_can_read_without_saving_and_preserves_draft(page, frontend_
     page.locator("#setupQmtTradeDir").fill(draft["setupQmtTradeDir"])
     opener.click()
     page.locator('[data-python-back]').click()
-    page.locator('#tutorialReader [data-guide="quickstart"]').click()
+    page.locator('#tutorialReader [data-guide="web_console"]').click()
     page.locator("#closeTutorialReaderBtn").click()
     expected_draft = {
         **draft,
@@ -171,21 +171,34 @@ def test_first_setup_can_read_without_saving_and_preserves_draft(page, frontend_
     assert errors == []
 
 
-def test_deployment_images_and_navigation_work_before_setup(page, frontend_url):
+@pytest.mark.parametrize("saved_mode,saved_topic", [(None, "latency"), ("ctypes", "quickstart"), ("advanced", "deploy")])
+def test_current_deployment_and_saved_tab_navigation_before_setup(page, frontend_url, saved_mode, saved_topic):
+    page.add_init_script("localStorage.setItem('cfquant.tutorial_topic', '%s')" % saved_topic)
+    if saved_mode:
+        page.add_init_script("localStorage.setItem('cfquant.deploy_mode_tab', '%s')" % saved_mode)
     requests, errors = open_app(page, frontend_url)
     page.locator("#setupOverlay [data-open-tutorial]").click()
+    expect(page.locator('#tutorialReader .tutorial-menu-item.active')).to_have_attribute('data-guide', 'deploy')
+    expect(page.locator('#tutorialReader .tutorial-menu-item')).to_have_count(14)
+    for removed in ("latency", "quickstart"):
+        expect(page.locator('[data-guide="%s"], [data-guide-panel="%s"]' % (removed, removed))).to_have_count(0)
+    expect(page.locator('#tutorialReader [data-guide="api"] strong')).to_have_text('HTTP / WebSocket')
     page.locator('#tutorialReader [data-guide="deploy"]').click()
-    for mode in ("lite", "advanced", "ctypes"):
+    initial_mode = "advanced" if saved_mode == "advanced" else "lite"
+    expect(page.locator('[data-deploy-mode-panel="%s"]' % initial_mode)).to_be_visible()
+    expect(page.locator('[data-deploy-mode="ctypes"]')).to_have_count(0)
+    for mode in ("lite", "advanced"):
         page.locator('#tutorialReader [data-deploy-mode="%s"]' % mode).click()
         expect(page.locator('[data-deploy-mode-panel="%s"]' % mode)).to_be_visible()
-    screenshot = page.locator("#deployModePanelCtypes .guide-image-card img").first
-    expect(screenshot).to_be_visible()
-    screenshot.click()
-    expect(page.locator("#tutorialReader #imageLightbox.open")).to_be_visible()
-    assert page.locator("#imageLightboxImg").evaluate("img => img.complete && img.naturalWidth > 0")
-    page.keyboard.press("Escape")
-    expect(page.locator("#imageLightbox")).not_to_be_visible()
-    expect(page.locator("#tutorialReader")).to_be_visible()
+    expect(page.locator('#deployModePanelAdvanced')).to_contain_text('配置哪个 QMT')
+    expect(page.locator('#deployModePanelAdvanced')).to_contain_text('分别处理启动和登录')
+    panel = page.locator('#tutorialReader [data-guide-panel="deploy"]')
+    expect(panel).to_contain_text('保存并重启 QMT')
+    expect(panel.locator('.guide-image-card')).to_have_count(0)
+    assert '通用模式' not in panel.inner_text()
+    assert_reader_layout(page)
+    page.locator('#tutorialReader [data-guide="bridge"]').click()
+    expect(page.locator('[data-guide-panel="bridge"]')).to_contain_text('由目标中心解析绑定')
     page.locator('#tutorialReader [data-guide="onboarding"]').click()
     expect(page.locator("#tutorialReader")).not_to_be_visible()
     expect(page.locator("#setupOverlay")).to_be_visible()

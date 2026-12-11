@@ -13,20 +13,16 @@ Use the facts summarized in this skill from these public docs:
 | `docs/API_REFERENCE.md` | Current Python compatibility entrypoints and Web API overview. |
 | `docs/AI_AGENT_INTEGRATION.md` | Agent migration workflow, capability levels, authentication, and side-effect confirmation rules. |
 | `docs/外部Python接入.md` | External Python install, imports, `transport=auto`, manual `configure()`, environment variables, troubleshooting. |
-| `docs/QMT函数封装能力清单.md` | Big-QMT bridge positioning, callable boundary, implemented capabilities, conditional capabilities, Web API status. |
-| `docs/xtdata平替追踪.md` | `xtquant.xtdata` compatibility state, implemented and conditional `xtdata` groups, unsupported MiniQMT client semantics. |
-| `docs/xttrader平替追踪.md` | `XtQuantTrader` and callback compatibility state, implemented trading/query methods, conditional account/business methods. |
+| `docs/xtquant原版接口适配清单.md` | Current xtdata/xttrader compatibility, conditional capabilities, field mapping, and unsupported MiniQMT semantics. |
+| `docs/大QMT内置接口.md` | Native QMT functions, session lifecycle, callbacks, and callable boundaries. |
+| `docs/architecture.md`, `docs/bridge_center.md` | Current TCP connection, routing, deployment, and upgrade behavior. |
 | `docs/miniQMT迁移到大QMT指南.md` | Migration scope, workflow, mode selection, account routing, field mapping, latency validation, migration order. |
-| `docs/QMT部署教程*.md`, `docs/极致模式部署指南.md` | Current deployment walkthrough and the single supported extreme-mode QMT script choice. |
+| `docs/QMT部署教程.md`, `docs/极致模式部署指南.md`, `docs/高级模式部署指南.md` | Managed deployment, the default single-QMT mode, and independent runtime preparation for two QMT terminals. |
 | `docs/Web账号运行配置说明.md` | Account binding, account type, QMT directory, `bridge_id`, account routing, multi-account behavior. |
 | `docs/运维与更新.md`, `docs/版本日志.md` | Maintenance, update/rollback concepts, recent published changes. |
 | `web_dashboard/app.js` public API-debug metadata | Shipped Web Console endpoint list, field labels, parameter docs, return-field docs, and callback event examples. Use only the documented debug metadata, not unrelated implementation details. |
 
-The source docs report these update anchors:
-
-- `docs/QMT函数封装能力清单.md`: updated 2026-08-18.
-- `docs/xtdata平替追踪.md`: updated 2026-08-13.
-- `docs/xttrader平替追踪.md`: updated 2026-07-08.
+Deployment and routing guidance was reviewed against CFQuant 0.2.93 on 2026-12-10. Follow the current documentation index and compatibility checklist; historical release notes describe their own versions.
 
 ## Exclusion Rule
 

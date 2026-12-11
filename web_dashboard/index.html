@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>cfquant 控制台</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-  <link rel="stylesheet" href="/styles.css?v=0.2.93">
+  <link rel="stylesheet" href="/styles.css?v=0.2.94">
   <link rel="stylesheet" href="/settings.css?v=settings_20261204_01">
 </head>
 <body>
@@ -40,7 +40,7 @@
             <div class="login-slide-copy">
               <span>Operations</span>
               <h2>多账号运行配置集中管理</h2>
-              <p>默认账号、通用模式、高级模式和数据源状态集中呈现，减少部署和排障时的切换成本。</p>
+              <p>默认账号、极致模式、高级模式和数据源状态集中呈现，减少部署和排障时的切换成本。</p>
             </div>
             <div class="login-metrics" aria-hidden="true">
               <div><strong>HTTP</strong><span>外部接口</span></div>
@@ -413,7 +413,7 @@
         <div class="status-pill" id="tcpStatus"><span></span><strong id="tcpStatusLabel">A TCP（库通信）</strong></div>
         <div class="status-pill" id="normalStatus"><span></span><strong id="normalStatusLabel">通用查询通道</strong></div>
         <div class="status-pill" id="tradeStatus"><span></span><strong id="tradeStatusLabel">通用交易通道</strong></div>
-        <div class="status-pill" id="transportStatus"><span></span><strong id="transportStatusLabel">通用模式</strong></div>
+        <div class="status-pill" id="transportStatus"><span></span><strong id="transportStatusLabel">极致模式</strong></div>
         <div id="versionAlert" class="topbar-alert hidden" title="">版本探测失败，不影响交易和行情功能</div>
         <button id="topbarProfileBtn" class="topbar-profile" type="button" title="个人资料">
           <img id="topbarAvatarImg" src="/avatars/market-blue.svg" alt="">
@@ -461,21 +461,12 @@
           <div class="panel span-12 view-panel view-overview home-intro-panel">
             <div class="home-intro">
               <div class="home-intro-copy">
-                <span class="home-kicker">QMT 能力转接控制台</span>
-                <h2>用 cfquant 替代 miniqmt，把大 QMT 的交易、行情和多账号能力统一接出来。</h2>
-                <p>项目在本机启动中心 A，外部 Python 通过 TCP 直连 A，网页调用 A 的服务；请求按照账号配置路由到对应 QMT。新用户优先使用通用模式，一个 QMT 加载一个 ctypes 文件即可完成资金、持仓、委托、下单、撤单和回调验证。</p>
-                <div class="home-intro-tags" aria-label="核心能力">
-                  <span>通用模式单文件部署</span>
-                  <span>高级模式低延迟交易</span>
-                  <span>TCP 直连 A</span>
-                  <span>PipeHub 通用后端</span>
-                  <span>多账号自动路由</span>
-                  <span>WebSocket 回调</span>
-                </div>
-                <div class="home-intro-actions">
-                  <button class="primary" type="button" data-view-jump="tutorial" data-guide="web_console">查看网页端教程</button>
-                  <button type="button" data-view-jump="tutorial" data-guide="project">查看架构说明</button>
-                </div>
+                <h2>账号概览</h2>
+                <p>查看资金、持仓和委托；连接异常时先检查账号绑定。</p>
+              </div>
+              <div class="home-intro-actions">
+                <button type="button" data-view-jump="bindings">管理账号</button>
+                <button type="button" data-view-jump="tutorial" data-guide="deploy">部署帮助</button>
               </div>
             </div>
           </div>
@@ -496,16 +487,18 @@
 
           <div class="panel span-4 view-panel view-overview view-status home-status-panel">
             <div class="panel-head">
-              <h2>操作</h2>
+              <h2>运行状态</h2>
               <span id="lastRefresh" class="metric-note"></span>
             </div>
             <div class="action-row">
-              <button id="tcpStartBtn" disabled data-runtime-disabled="true">随 A 启动</button>
-              <button id="tcpStopBtn" disabled data-runtime-disabled="true">随 A 停止</button>
               <button id="statusBtn">状态检查</button>
               <button id="ordersBtn">刷新委托</button>
+              <button id="openAccessSettingsBtn" type="button">访问设置</button>
             </div>
             <div id="tcpRuntime" class="runtime-note"></div>
+            <details id="connectionDetails" class="console-details">
+              <summary>连接详情</summary>
+              <div class="console-details-body">
             <div class="runtime-status-grid" aria-label="A TCP 运行状态">
               <div><span>TCP 地址</span><strong id="tcpAddress">--</strong></div>
               <div><span>所属进程</span><strong id="tcpPid">--</strong></div>
@@ -514,8 +507,12 @@
             </div>
             <div class="remote-access-box">
               <div id="serverAccessStatus" class="runtime-note"></div>
-              <button id="openAccessSettingsBtn" type="button">访问设置</button>
             </div>
+              </div>
+            </details>
+            <details id="accountOverviewDetails" class="console-details">
+              <summary>账号与绑定详情</summary>
+              <div class="console-details-body">
             <div class="pair-box">
               <div class="pair-head">
                 <strong>账号配置</strong>
@@ -547,6 +544,8 @@
                 </table>
               </div>
             </div>
+              </div>
+            </details>
           </div>
 
           <div class="panel span-8 view-panel view-overview positions-panel">
@@ -757,41 +756,25 @@
           </div>
 
           <div class="panel span-12 view-panel view-status">
-            <div class="panel-head">
-              <h2>系统状态</h2>
-              <span class="metric-note">TCP / normal / trade</span>
-            </div>
-            <pre id="statusDetail" class="json-box"></pre>
+            <details id="rawStatusDetails" class="console-details raw-status-details">
+              <summary>诊断数据（JSON）</summary>
+              <pre id="statusDetail" class="json-box"></pre>
+            </details>
           </div>
-
-          <div class="panel span-12 view-panel view-bindings binding-action-panel">
-            <div class="panel-head binding-action-head">
-              <h2>绑定操作</h2>
-              <div class="binding-action-buttons">
-                <button id="resumeBindingDraftBtn" type="button" hidden>恢复草稿</button>
-                <button id="openBindingDialogBtn" class="primary" type="button">添加绑定</button>
-                <button id="openOnboardingGuideBtn" type="button">新手引导</button>
-              </div>
-            </div>
-            <div class="binding-action-body">
-              <div class="panel-title-stack">
-                <strong>账号绑定</strong>
-                <span id="bindingCount" class="metric-note">--</span>
-              </div>
-              <div class="binding-guide">
-                <strong>列表维护账号绑定</strong>
-                <span>绑定信息、运行状态和验证入口集中显示。</span>
-              </div>
-              <div id="bindingPageNotice" class="binding-page-notice hidden" role="status" aria-live="polite"></div>
-            </div>
-          </div>
-
 
           <div class="panel span-12 view-panel view-bindings bindings-panel">
             <div class="panel-head bindings-head">
-              <h2>绑定列表</h2>
-              <span class="metric-note">在线状态每 5 秒自动更新</span>
+              <div class="panel-title-stack">
+                <h2>账号绑定</h2>
+                <span id="bindingCount" class="metric-note">--</span>
+              </div>
+              <div class="binding-action-buttons">
+                <button id="resumeBindingDraftBtn" type="button" hidden>恢复草稿</button>
+                <button id="openBindingDialogBtn" class="primary" type="button">添加绑定</button>
+                <button id="openOnboardingGuideBtn" type="button">绑定向导</button>
+              </div>
             </div>
+            <div id="bindingPageNotice" class="binding-page-notice hidden" role="status" aria-live="polite"></div>
             <div class="table-wrap binding-table-wrap">
               <table class="binding-table">
                 <thead>
@@ -909,8 +892,8 @@
               </aside>
               <section class="api-workbench">
                 <div class="api-settings-tip">
-                  <span>API Key 和 IP 访问策略在设置页配置，文档调试会自动使用已保存的配置。</span>
-                  <button id="openSettingsBtn" type="button">打开设置</button>
+                  <span>调试使用已保存的访问配置。</span>
+                  <button id="openSettingsBtn" type="button">访问配置</button>
                 </div>
                 <div class="api-head">
                   <div>
@@ -993,7 +976,7 @@
                     <pre id="apiRequestPreview" class="json-box small-json"></pre>
                   </div>
                   <div>
-                    <div class="api-test-result-heading"><h3>响应</h3><button type="button" id="apiCopyResultBtn">复制结果</button><button type="button" id="apiClearResultBtn">清空结果</button></div>
+                    <div class="api-test-result-heading"><h3>响应</h3><button type="button" id="apiCopyResultBtn">复制预览</button><button type="button" id="apiDownloadResultBtn" disabled>下载完整结果</button><button type="button" id="apiClearResultBtn">清空结果</button></div>
                     <div id="apiResultSummary"></div>
                     <div id="apiResponseLatency" class="api-response-latency hidden" aria-live="polite">
                       <span id="apiResponseLatencyLabel" class="api-response-latency-label">接口耗时</span>
@@ -1009,9 +992,9 @@
 
           <div class="panel span-12 view-panel view-tests tests-panel">
             <div class="panel-head">
-              <h2>测试</h2>
+              <h2>测试示例</h2>
               <div class="head-actions">
-                <span id="testSourceSummary" class="metric-note">从 cfquant/tests 读取测试脚本</span>
+                <span id="testSourceSummary" class="metric-note">脚本目录：cfquant/tests</span>
                 <button id="refreshTestsBtn" type="button">刷新</button>
               </div>
             </div>
@@ -1021,17 +1004,13 @@
                   <span>搜索测试</span>
                   <input id="testSearchInput" type="search" autocomplete="off" placeholder="输入名称、文件或说明">
                 </label>
-                <div class="tests-root-note">
-                  <strong>来源目录</strong>
-                  <span>cfquant/tests</span>
-                </div>
                 <div id="testSourceList" class="test-source-list" aria-label="测试脚本列表"></div>
               </aside>
               <section class="test-source-viewer">
                 <div class="test-source-toolbar">
                   <div class="test-source-title-block">
                     <strong id="testSourceTitle">请选择测试脚本</strong>
-                    <span id="testSourceDesc">左侧列表会逐个罗列 tests 目录下的脚本。</span>
+                    <span id="testSourceDesc">选择脚本查看说明与代码。</span>
                   </div>
                   <div class="test-source-actions">
                     <button id="copyTestCommandBtn" type="button">复制命令</button>
@@ -1047,7 +1026,7 @@
 
           <div class="panel span-12 view-panel view-settings settings-panel">
             <div class="settings-heading">
-              <div><h2>系统设置</h2><p>管理连接、访问权限与日常维护。</p></div>
+              <div><h2>系统设置</h2></div>
               <span id="settingsVersion" class="settings-version" hidden></span>
             </div>
             <div class="settings-layout">
@@ -1085,13 +1064,13 @@
                     <strong>个人资料</strong><span>显示名称与头像</span>
                   </button>
                 </div>
-                <div class="settings-menu-footnote">QMT 运行模式在账号绑定中设置。<button type="button" data-view-jump="bindings">前往账号绑定 <span aria-hidden="true">→</span></button></div>
+                <div class="settings-menu-footnote">QMT 配置在账号绑定中管理。<button type="button" data-view-jump="bindings">前往账号绑定 <span aria-hidden="true">→</span></button></div>
               </nav>
               <label class="settings-mobile-nav" for="settingsCategorySelect"><span>设置分类</span><select id="settingsCategorySelect"></select></label>
               <section id="settings-tcp-listener" class="settings-section active" data-settings-tab="tcp-listener" aria-labelledby="settings-title-tcp-listener">
                 <div class="settings-page-head">
                 <span class="settings-eyebrow">连接与授权</span><h3 id="settings-title-tcp-listener">SDK TCP 连接</h3>
-                <p class="metric-note">设置 Python SDK 接入 CFQuant 服务的地址。默认开放全部 IPv4 网卡，也可限定到本机或指定网卡。</p>
+                <p class="metric-note">配置 SDK 的 TCP 监听地址与端口。</p>
                 </div>
                 <form id="tcpListenerForm" class="server-settings-form">
                   <div class="server-access-summary tcp-listener-summary" aria-live="polite">
@@ -1122,7 +1101,7 @@
               <section id="settings-web-access" class="settings-section" data-settings-tab="web-access" aria-labelledby="settings-title-web-access" hidden>
                 <div class="settings-page-head">
                 <span class="settings-eyebrow">连接与授权</span><h3 id="settings-title-web-access">网页访问</h3>
-                <p class="settings-note">设置控制台的网页端口、访问范围与登录方式。Python SDK 的连接地址请在「SDK TCP 连接」中设置。</p>
+                <p class="settings-note">管理网页访问与登录；Python SDK 使用独立的 TCP 设置。</p>
                 </div>
                 <form id="apiServerForm" class="server-settings-form">
                   <div class="server-access-summary" aria-live="polite">
@@ -1211,7 +1190,7 @@
               <section id="settings-api-key" class="settings-section" data-settings-tab="api-key" aria-labelledby="settings-title-api-key" hidden>
                 <div class="settings-page-head">
                 <span class="settings-eyebrow">连接与授权</span><h3 id="settings-title-api-key">API 密钥</h3>
-                <p class="metric-note">为 MCP、AI 或其他 API 客户端创建独立密钥，分别控制查询、交易权限与账号范围。</p>
+                <p class="metric-note">按客户端分配密钥，限制查询、交易权限和账号范围。</p>
                 </div>
                 <p id="accessKeyMessage" role="status" aria-live="polite"></p>
                 <form id="accessKeyForm" class="access-key-form">
@@ -1289,7 +1268,7 @@
                 <div class="settings-section-head settings-page-head">
                   <div>
                     <span class="settings-eyebrow">维护与更新</span><h3 id="settings-title-update">系统更新</h3>
-                    <p class="settings-note">一次更新完整版本，并把最新 cfquant 核心同步到所有已绑定 QMT 目录。</p>
+                    <p class="settings-note">更新项目并同步已绑定 QMT 的托管入口。</p>
                   </div>
                 </div>
                 <div class="update-workspace">
@@ -1301,7 +1280,7 @@
                       <div>
                         <span>更新保护</span>
                         <strong>先备份，再更新</strong>
-                        <small>每次更新前自动创建完整回退点。更新期间网页新委托会暂时锁定；系统会先关闭已绑定且正在运行的 QMT，再覆盖入口文件，请在非交易时段操作。</small>
+                        <small>更新前创建回退点，期间暂停网页新委托。自动关闭选项会停止已绑定的运行中 QMT，请在非交易时段操作。</small>
                         <label class="update-auto-close-option"><input id="updateAutoCloseQmt" type="checkbox" checked> 更新前自动关闭已绑定且正在运行的 QMT</label>
                       </div>
                       <span id="projectUpdateBackupSummary" class="metric-note" aria-live="polite">暂无可回退版本</span>
@@ -1355,7 +1334,7 @@
               <section id="settings-log-cleanup" class="settings-section" data-settings-tab="log-cleanup" aria-labelledby="settings-title-log-cleanup" hidden>
                 <div class="settings-page-head">
                 <span class="settings-eyebrow">维护与更新</span><h3 id="settings-title-log-cleanup">日志管理</h3>
-                <p class="settings-note">集中管理 QMT 日志显示、本地日志保留与历史记录。</p>
+                <p class="settings-note">设置日志显示与保留时间，查看历史记录。</p>
                 </div>
                 <div class="settings-form-block">
                   <h4>QMT 日志显示</h4>
@@ -1394,7 +1373,7 @@
               <section id="settings-python-environment" class="settings-section" data-settings-tab="python-environment" aria-labelledby="settings-title-python-environment" hidden>
                 <div class="settings-page-head">
                 <span class="settings-eyebrow">维护与更新</span><h3 id="settings-title-python-environment">SDK 安装</h3>
-                <p class="settings-note">将 CFQuant SDK 安装到运行策略的 Python 环境。此设置仅指定 SDK 安装目标，CFQuant 服务仍使用当前启动的 Python。</p>
+                <p class="settings-note">为策略的 Python 环境安装 SDK；不改变 CFQuant 服务的解释器。</p>
                 </div>
                 <form id="pythonEnvironmentForm" class="settings-stacked-form">
                   <label class="field">
@@ -1415,7 +1394,7 @@
                 <div class="settings-section-head settings-page-head">
                   <div>
                     <span class="settings-eyebrow">维护与更新</span><h3 id="settings-title-system-info">系统信息</h3>
-                    <p class="settings-note">查看当前 Web 服务加载的版本、安装目录和启动脚本位置。</p>
+                    <p class="settings-note">查看运行版本与文件位置。</p>
                   </div>
                   <button id="refreshSystemInfoBtn" type="button">刷新</button>
                 </div>
@@ -1533,23 +1512,19 @@
             <div class="tutorial-layout">
               <aside class="tutorial-menu" aria-label="教程菜单">
                 <button class="tutorial-menu-item recommended active" type="button" data-guide="deploy">
-                  <strong>QMT 部署教程 <em>推荐</em></strong>
-                  <span>通用、极致、高级三种模式</span>
+                  <strong>QMT 部署 <em>推荐</em></strong>
+                  <span>单 QMT 默认极致模式，双 QMT 选择高级模式</span>
                 </button>
                 <button class="tutorial-menu-item" type="button" data-guide="onboarding">
-                  <strong>新手引导</strong>
-                  <span>单账号极致模式，快速完成绑定</span>
+                  <strong>绑定向导</strong>
+                  <span>填写账号与目录，检测连接</span>
                 </button>
                 <button class="tutorial-menu-item" type="button" data-guide="project">
-                  <strong>项目架构</strong>
-                  <span>交互式架构与调用链路</span>
-                </button>
-                <button class="tutorial-menu-item" type="button" data-guide="quickstart">
-                  <strong>快速开始</strong>
-                  <span>启动、部署、验证</span>
+                  <strong>运行架构</strong>
+                  <span>中心 A、QMT 与 SDK 调用链路</span>
                 </button>
                 <button class="tutorial-menu-item" type="button" data-guide="web_console">
-                  <strong>网页端教程</strong>
+                  <strong>控制台使用</strong>
                   <span>页面分工和操作顺序</span>
                 </button>
                 <button class="tutorial-menu-item" type="button" data-guide="python">
@@ -1557,44 +1532,40 @@
                   <span>新旧调用对照、完整示例、迁移排查</span>
                 </button>
                 <button class="tutorial-menu-item" type="button" data-guide="ai_agent">
-                  <strong>AI 接入文档</strong>
-                  <span>复制给 AI，读取 Markdown 原文</span>
+                  <strong>AI 接入</strong>
+                  <span>MCP 接入与策略迁移文档</span>
                 </button>
                 <button class="tutorial-menu-item" type="button" data-guide="cftrader">
-                  <strong>cftrader 批量交易与撤单</strong>
-                  <span>批量下单、批量撤单、原回调</span>
+                  <strong>批量交易</strong>
+                  <span>cftrader 批量下单、撤单与回调</span>
                 </button>
                 <button class="tutorial-menu-item" type="button" data-guide="algorithm">
-                  <strong>算法交易 · TWAP / VWAP / POV</strong>
-                  <span>共享行情、完整示例、任务管理</span>
+                  <strong>算法交易</strong>
+                  <span>TWAP / VWAP / POV 与任务管理</span>
                 </button>
                 <button class="tutorial-menu-item" type="button" data-guide="same_account_market">
-                  <strong>同账号独立市场</strong>
-                  <span>沪深两个交易端自动分流</span>
+                  <strong>沪深独立市场</strong>
+                  <span>同一 QMT 的沪深中心绑定与分流</span>
                 </button>
                 <button class="tutorial-menu-item" type="button" data-guide="bridge">
-                  <strong>多账号通道</strong>
-                  <span>多 QMT 的内部路由</span>
+                  <strong>账号路由</strong>
+                  <span>多账号、多 QMT 与目标通道</span>
                 </button>
                 <button class="tutorial-menu-item" type="button" data-guide="account">
                   <strong>账号绑定</strong>
-                  <span>多账号、信用账户、共享行情源</span>
+                  <span>账户类型、QMT 目录与共享行情源</span>
                 </button>
                 <button class="tutorial-menu-item" type="button" data-guide="trade">
                   <strong>交易与回调</strong>
-                  <span>下单、撤单、回调确认</span>
-                </button>
-                <button class="tutorial-menu-item" type="button" data-guide="latency">
-                  <strong>实测延迟</strong>
-                  <span>链路量级和测试口径</span>
+                  <span>下单、撤单与结果确认</span>
                 </button>
                 <button class="tutorial-menu-item" type="button" data-guide="api">
-                  <strong>外部接口</strong>
-                  <span>HTTP、WebSocket、API Key</span>
+                  <strong>HTTP / WebSocket</strong>
+                  <span>HTTP API、事件订阅与 API Key</span>
                 </button>
                 <button class="tutorial-menu-item" type="button" data-guide="troubleshooting">
-                  <strong>排查问题</strong>
-                  <span>按层定位故障</span>
+                  <strong>故障排查</strong>
+                  <span>按部署、连接、账号与权限定位</span>
                 </button>
               </aside>
 
@@ -1916,37 +1887,9 @@
                   </div>
                 </article>
 
-                <article class="tutorial-topic" data-guide-panel="quickstart">
-                  <div class="guide-section">
-                    <h3>快速开始</h3>
-                    <ol class="guide-list detailed">
-                      <li><strong>启动服务。</strong>运行 <code>start_cfquant.bat</code>，或执行 <code>cfquant --open-browser</code>。</li>
-                      <li><strong>完成初始化。</strong>填写资金账号、账户类型、QMT 安装目录或 <code>bin.x64</code> 目录和运行模式。</li>
-                      <li><strong>启动 QMT。</strong>保存绑定后系统自动同步项目代码和 QMT 内部策略代码，并按选择配置启动；随后按登录前提完成 QMT 登录。</li>
-                      <li><strong>启动脚本。</strong>通用模式启动一个入口；高级模式分别启动普通端和极速交易端。</li>
-                      <li><strong>验证账号。</strong>回到“绑定”页刷新状态，再查资金、持仓。</li>
-                      <li><strong>接入外部程序。</strong>先在“接口”页调通参数，再改外部 Python 代码。</li>
-                    </ol>
-                  </div>
-
-                  <div class="guide-section">
-                    <h3>启动后看哪里</h3>
-                    <div class="guide-kv wide">
-                      <span>首页</span>
-                      <strong>看当前账号资金、持仓和实时委托。</strong>
-                      <span>绑定</span>
-                      <strong>维护账号、QMT 目录、模式和共享行情源。</strong>
-                      <span>状态</span>
-                      <strong>确认 中心 A、TCP 和 QMT 入口是否在线。</strong>
-                      <span>接口</span>
-                      <strong>调试 HTTP、WebSocket、行情下载和回调。</strong>
-                    </div>
-                  </div>
-                </article>
-
                 <article class="tutorial-topic" data-guide-panel="web_console">
                   <div class="guide-section">
-                    <h3>网页端</h3>
+                    <h3>控制台使用</h3>
                     <p>网页端负责配置、验证和排查。外部策略接入前，先用网页确认账号和 QMT 链路是通的。</p>
                     <div class="web-tutorial-grid">
                       <div class="web-tutorial-card"><strong>首页</strong><span>当前账号的资产、持仓、委托和基础状态。</span></div>
@@ -1963,7 +1906,7 @@
                     <h3>推荐顺序</h3>
                     <ol class="guide-list detailed">
                       <li>先在“绑定”保存账号配置。</li>
-                      <li>再在 QMT 启动对应入口脚本。</li>
+                      <li>等待系统部署托管策略，按页面提示完成登录并检测连接。</li>
                       <li>回网页刷新绑定状态，确认实际模式在线。</li>
                       <li>查资金和持仓，确认账号没有串。</li>
                       <li>最后再测试下单、撤单和外部接口。</li>
@@ -2304,14 +2247,14 @@ finally:
 
 configure(transport="ctypes", pipe_name=r"\\.\pipe\cfquant_pipe_hub")
 # 然后再创建 trader 或调用 xtdata</pre>
-                    <h4>现在：使用自动发现和账号路由</h4>
+                    <h4>现在：由中心解析账号绑定</h4>
                     <pre class="guide-code" data-language="python">from cfquant import configure, xtdata
 
 # 无旧配置时可省略；迁移旧脚本时可显式选择 auto
 configure(transport="auto")
 print(xtdata.get_full_tick(["000001.SZ"]))</pre>
                     <p>检查旧脚本及启动环境中的 <code>CFQUANT_TRANSPORT</code>，避免仍被固定为 <code>ctypes</code> 或停用的旧通信模式。自定义 TCP 地址、端口、认证或 Pipe 名称仍需保持一致；auto 不会自动修复这些连接参数。</p>
-                    <h4>排查时：显式指定 Web 路由</h4>
+                    <h4>排查时：显式连接中心 A</h4>
                     <pre class="guide-code" data-language="python">from cfquant import configure
 
 configure(
@@ -2319,7 +2262,6 @@ configure(
     host="127.0.0.1",
     port=2049,
     token="cfquant",
-    web_request_channel="cfquant.web.request",
     timeout=15,
 )
 # 然后再创建 trader 或调用 xtdata</pre>
@@ -2337,7 +2279,7 @@ configure(
                           <tr><td>连接成功，但账号查询为空或报错</td><td>核对资金账号字符串、STOCK / CREDIT 等账户类型、绑定目录和 QMT 登录账号；先在网页执行同一查询，区分绑定问题与脚本问题。</td></tr>
                           <tr><td>快照 / 历史数据为空</td><td>核对证券代码后缀、日期范围、周期、行情源、下载完成情况及券商权限。先查单只证券的小区间，再扩大批量。</td></tr>
                           <tr><td>没有回调</td><td>检查回调注册、对应的行情或账号订阅、进程是否仍在运行，以及 QMT 是否实际产生了该事件；<code>stop()</code> 后本进程不再监听。</td></tr>
-                          <tr><td>同名接口不可用 / 字段不一致</td><td>对照项目文档 <code>docs/xtquant原版接口适配清单.md</code>、<code>docs/xtdata平替追踪.md</code> 和 <code>docs/xttrader平替追踪.md</code>。条件适配接口仍依赖券商大 QMT 暴露对应 callable；客户端连接管理、本地目录语义及部分异步接口不能只替换导入就假定完全兼容。</td></tr>
+                          <tr><td>同名接口不可用 / 字段不一致</td><td>对照项目文档 <code>docs/xtquant原版接口适配清单.md</code> 和 <code>docs/大QMT内置接口.md</code>。条件适配接口仍依赖券商大 QMT 暴露对应 callable；客户端连接管理、本地目录语义及部分异步接口不能只替换导入就假定完全兼容。</td></tr>
                         </tbody>
                       </table>
                     </div>
@@ -2672,165 +2614,58 @@ else:
 
                 <article class="tutorial-topic active" data-guide-panel="deploy">
                   <div class="guide-section">
-                    <h3>【cfquant】QMT 部署教程</h3>
-                    <p>本教程介绍如何在大 QMT 中部署 cfquant，并通过本地 Web 控制台或外部 Python 调用行情、查询、交易和回调能力。</p>
-                    <div class="guide-recommend">
-                      <strong>建议先部署通用模式</strong>
-                      <span>通用模式只需要一个 QMT 和一个入口脚本，最适合首次验证。国泰君安和国泰海通的 QMT 建议直接使用极致模式；国泰海通无法部署高级模式。</span>
-                    </div>
+                    <h3>QMT 部署教程</h3>
+                    <p>按 CFQuant 0.2.93 核对，更新于 2026-12-10。先安装券商大 QMT，再通过绑定页准备环境、部署托管策略并验证连接。</p>
+                    <div class="guide-recommend"><strong>首次部署使用极致模式</strong><span>一个 QMT 即可。首次绑定前可以不登录，系统按配置准备运行库、身份和策略；需要双端分工时再选择高级模式。</span></div>
                     <div class="deploy-primer-grid">
-                      <div>
-                        <strong>1. 先启动本地服务</strong>
-                        <span>通过 <code>start_cfquant.bat</code> 或 <code>cfquant --open-browser</code> 打开 Web 控制台，默认地址是 <code>http://127.0.0.1:8765/</code>。</span>
-                      </div>
-                      <div>
-                        <strong>2. 再准备 QMT 环境</strong>
-                        <span>登录 QMT，并确认“模型研究”或“模型交易”里的 Python 环境已经安装可用。</span>
-                      </div>
-                      <div>
-                        <strong>3. 最后绑定账号验证</strong>
-                        <span>在网页“绑定”页填写资金账号、QMT 安装目录或 <code>bin.x64</code> 和运行模式，能查到资产、持仓或行情即部署成功。</span>
-                      </div>
-                    </div>
-                    <div class="guide-table-wrap">
-                      <table>
-                        <thead>
-                          <tr>
-                            <th>模式</th>
-                            <th>入口脚本</th>
-                            <th>QMT 数量</th>
-                            <th>说明</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          <tr>
-                            <td>通用模式</td>
-                            <td><code>CFQUANT_CTYPE_ALL_LOWLAT.py</code></td>
-                            <td>1 个</td>
-                            <td>默认推荐，适合大多数行情、查询、下单、撤单和回调场景。</td>
-                          </tr>
-                          <tr>
-                            <td>极致模式</td>
-                            <td><code>CFQUANT_LITE.py</code></td>
-                            <td>1 个</td>
-                            <td>适合 QMT 对 Python 包导入有限制，或国泰君安、国泰海通等环境。</td>
-                          </tr>
-                          <tr>
-                            <td>高级模式</td>
-                            <td><code>CFQUANT.py</code> + <code>CFQUANT_TRADE_LOWLAT.py</code></td>
-                            <td>2 个</td>
-                            <td>部署复杂，但外部程序到 QMT 内部的下单链路延迟更低。</td>
-                          </tr>
-                        </tbody>
-                      </table>
+                      <div><strong>1. 启动服务</strong><span>运行 <code>start_cfquant.bat</code> 或 <code>cfquant run</code>，打开 <code>http://127.0.0.1:8765/</code>。</span></div>
+                      <div><strong>2. 保存绑定</strong><span>填写资金账号、账户类型和实际 QMT 目录，在“运行环境”检查执行器，确认登录与自动运行设置。</span></div>
+                      <div><strong>3. 检测连接</strong><span>等待托管策略运行和通道在线，查询行情、资金与持仓，核对返回账号。</span></div>
                     </div>
                   </div>
-
                   <div class="deploy-mode-tabs" role="tablist" aria-label="QMT 部署模式">
-                    <button id="deployModeCtypes" class="active" type="button" role="tab" aria-selected="true" aria-controls="deployModePanelCtypes" data-deploy-mode="ctypes">
-                      <strong>通用模式</strong>
-                      <span>一个 QMT，默认推荐</span>
-                    </button>
-                    <button id="deployModeLite" type="button" role="tab" aria-selected="false" aria-controls="deployModePanelLite" data-deploy-mode="lite">
-                      <strong>极致模式</strong>
-                      <span>国泰君安、国泰海通等场景</span>
-                    </button>
-                    <button id="deployModeAdvanced" type="button" role="tab" aria-selected="false" aria-controls="deployModePanelAdvanced" data-deploy-mode="advanced">
-                      <strong>高级模式</strong>
-                      <span>两个 QMT，低延迟链路</span>
-                    </button>
+                    <button id="deployModeLite" class="active" type="button" role="tab" aria-selected="true" aria-controls="deployModePanelLite" data-deploy-mode="lite"><strong>极致模式</strong><span>一个 QMT，默认选择</span></button>
+                    <button id="deployModeAdvanced" type="button" role="tab" aria-selected="false" aria-controls="deployModePanelAdvanced" data-deploy-mode="advanced"><strong>高级模式</strong><span>两个独立 QMT，分工运行</span></button>
                   </div>
-
                   <div class="deploy-mode-panels">
-                    <section id="deployModePanelCtypes" class="deploy-mode-panel active" role="tabpanel" aria-labelledby="deployModeCtypes" data-deploy-mode-panel="ctypes">
-                      <div class="guide-section">
-                        <h3>通用模式自动部署</h3>
-                        <ol class="guide-list detailed">
-                          <li><strong>配置账号。</strong>选择通用模式，填写对应 QMT 安装目录或 bin.x64。国泰君安和国泰海通 QMT 请使用极致模式。</li>
-                          <li><strong>保存绑定。</strong>勾选“自动导入并管理 QMT 策略”，确认账号、模拟／实盘和策略自动运行设置后保存。初始化与后续绑定均由系统自动导入策略。</li>
-                          <li><strong>启动并登录 QMT。</strong>按保存后的提示重启 QMT；勾选“自动启动 QMT”后，在启动的 QMT 中登录即可。QMT 已设置自动登录时，请等待自动登录完成。</li>
-                          <li><strong>检查连接。</strong>登录后查看绑定列表中的通道状态，或点击“检测连接”。未勾选“QMT 启动后自动运行”时，在“模型交易”运行已导入的托管策略。</li>
-                        </ol>
-                        <div class="guide-callout warning">
-                          <strong>QMT 登录前提</strong>
-                          <span>在绑定设置中保存 QMT 登录账号和密码后，项目可在启动和交易日重启时自动登录。请先完成 QMT 内的 Python 库下载。</span>
-                        </div>
-                        <div class="guide-callout">
-                          <strong>等待退出或部署失败</strong>
-                          <span>提示等待退出时，请正常退出 QMT，保持 cfquant 运行，等待模型配置完成后再启动。部署失败时，按错误提示修正目录、权限或 QMT 登录状态 后重新保存。</span>
-                        </div>
-                        <figure class="guide-image-card">
-                          <img src="/image/qmt_deploy/image-10.png" alt="通用模式账号绑定示意">
-                          <figcaption>通用模式账号与 QMT 目录配置示意，以当前绑定表单为准。</figcaption>
-                        </figure>
-                      </div>
-                    </section>
-
-                    <section id="deployModePanelLite" class="deploy-mode-panel" role="tabpanel" aria-labelledby="deployModeLite" data-deploy-mode-panel="lite">
+                    <section id="deployModePanelLite" class="deploy-mode-panel active" role="tabpanel" aria-labelledby="deployModeLite" data-deploy-mode-panel="lite">
                       <div class="guide-section">
                         <h3>极致模式自动部署</h3>
                         <ol class="guide-list detailed">
-                          <li><strong>配置账号。</strong>选择极致模式，填写对应 QMT 安装目录或 bin.x64。系统会自动部署自包含策略。</li>
-                          <li><strong>保存绑定。</strong>勾选“自动导入并管理 QMT 策略”，确认账号、模拟／实盘和策略自动运行设置后保存。初始化与后续绑定均由系统自动导入策略。</li>
-                          <li><strong>启动并登录 QMT。</strong>按保存后的提示重启 QMT；勾选“自动启动 QMT”后，在启动的 QMT 中登录即可。QMT 已设置自动登录时，请等待自动登录完成。</li>
-                          <li><strong>检查连接。</strong>登录后查看绑定列表中的通道状态，或点击“检测连接”。未勾选“QMT 启动后自动运行”时，在“模型交易”运行已导入的托管策略。</li>
+                          <li><strong>填写绑定。</strong>资金账号保留前导零，普通证券选 STOCK，信用选 CREDIT；选择 QMT 安装目录或 bin.x64，默认关闭“同账号独立市场路由”。</li>
+                          <li><strong>准备环境。</strong>在“运行环境”检查该目录可用的 Python 执行器，按提示安装或切换。QMT 执行器与外部策略的 Python 环境分别管理。</li>
+                          <li><strong>保存绑定。</strong>确认模拟／实盘、自动启动和策略自动运行设置。系统生成身份与通道配置，部署自包含托管策略，无需手工复制入口或新建模型。</li>
+                          <li><strong>完成登录。</strong>自动填写开启且客户端支持时，使用保存的 QMT 登录信息；关闭自动填写或需人工验证时按提示处理。QMT 登录账号可能与资金账号不同。</li>
+                          <li><strong>验证就绪。</strong>等待“托管策略已运行”，点击“检测连接”，确认查询、交易和回调通道在线，再查询行情、资金与持仓。</li>
                         </ol>
-                        <div class="guide-callout warning">
-                          <strong>QMT 登录前提</strong>
-                          <span>在绑定设置中保存 QMT 登录账号和密码后，项目可在启动和交易日重启时自动登录。请先完成 QMT 内的 Python 库下载。</span>
-                        </div>
-                        <div class="guide-callout">
-                          <strong>等待退出或部署失败</strong>
-                          <span>提示等待退出时，请正常退出 QMT，保持 cfquant 运行，等待模型配置完成后再启动。部署失败时，按错误提示修正目录、权限或 QMT 登录状态 后重新保存。</span>
-                        </div>
-                        <figure class="guide-image-card">
-                          <img src="/image/qmt_deploy/image-13.png" alt="极致模式账号绑定示意">
-                          <figcaption>极致模式账号与 QMT 目录配置示意，以当前绑定表单为准。</figcaption>
-                        </figure>
                       </div>
                     </section>
-
-                    <section id="deployModePanelAdvanced" class="deploy-mode-panel" role="tabpanel" aria-labelledby="deployModeAdvanced" data-deploy-mode-panel="advanced">
+                    <section id="deployModePanelAdvanced" class="deploy-mode-panel" role="tabpanel" aria-labelledby="deployModeAdvanced" data-deploy-mode-panel="advanced" hidden>
                       <div class="guide-section">
                         <h3>高级模式自动部署</h3>
                         <ol class="guide-list detailed">
-                          <li><strong>配置账号。</strong>选择高级模式，分别填写普通端和极速交易端两个不同的 QMT 目录，系统分别部署对应策略。</li>
-                          <li><strong>保存绑定。</strong>勾选“自动导入并管理 QMT 策略”，确认账号、模拟／实盘和策略自动运行设置后保存。初始化与后续绑定均由系统自动导入策略。</li>
-                          <li><strong>启动并登录 QMT。</strong>按保存后的提示重启 QMT；勾选“自动启动 QMT”后，在启动的 QMT 中登录即可。QMT 已设置自动登录时，请等待自动登录完成。</li>
-                          <li><strong>检查连接。</strong>登录后查看绑定列表中的通道状态，或点击“检测连接”。未勾选“QMT 启动后自动运行”时，在“模型交易”运行已导入的托管策略。</li>
+                          <li><strong>准备两个目录。</strong>普通端负责行情和账户回调，交易端负责下单、撤单与账户查询。两端登录同一资金账号，必须使用两个独立 QMT 安装目录。</li>
+                          <li><strong>选择通信类型。</strong>默认 ctypes，也可选 socket；ctypes 高级模式与“同账号独立市场路由”互斥。</li>
+                          <li><strong>分别准备运行环境。</strong>通过“配置哪个 QMT”选择普通端或交易端，为当前目录检查、安装执行器。两端支持的 Python 版本可能不同，一端完成不代表另一端就绪。</li>
+                          <li><strong>保存并等待两端。</strong>系统向两端部署对应角色。启用自动启动时，分别处理启动和登录；自动运行按绑定设置恢复。</li>
+                          <li><strong>分别检查状态。</strong>确认两个 QMT 已登录、托管策略运行，查询与交易通道在线，再做只读查询。</li>
                         </ol>
-                        <div class="guide-callout warning">
-                          <strong>QMT 登录前提</strong>
-                          <span>在绑定设置中保存 QMT 登录账号和密码后，项目可在启动和交易日重启时自动登录。请先完成 QMT 内的 Python 库下载。</span>
-                        </div>
-                        <div class="guide-callout">
-                          <strong>等待退出或部署失败</strong>
-                          <span>提示等待退出时，请正常退出 QMT，保持 cfquant 运行，等待模型配置完成后再启动。部署失败时，按错误提示修正目录、权限或 QMT 登录状态 后重新保存。</span>
-                        </div>
-                        <p>两个 QMT 都需要完成登录。自动启动选项仅启动绑定的主 QMT 目录，极速交易端需单独启动并登录。</p>
-                        <figure class="guide-image-card">
-                          <img src="/image/qmt_deploy/image-19.png" alt="高级模式账号绑定示意">
-                          <figcaption>高级模式账号与 QMT 目录配置示意，以当前绑定表单为准。</figcaption>
-                        </figure>
                       </div>
                     </section>
                   </div>
-
                   <div class="guide-section">
-                    <h3>四、写在最后</h3>
-                    <ul class="guide-list detailed">
-                      <li>部署相对复杂一些，但延迟确实是做得比较低。</li>
-                      <li>有不清楚的可以通过首页加入项目交流群。</li>
-                      <li>如有远程帮忙部署指导需求，可以添加微信 <code>13696119612</code>，服务费 100 元/次。</li>
-                      <li>如有其他二次开发需求、整体系统架构方案、多账号交易矩阵、低延迟链路需求，敬请联系。</li>
-                    </ul>
+                    <h3>保存、部署与在线分别确认</h3>
+                    <div class="guide-callout"><strong>保存并重启 QMT</strong><span>目标目录中的 QMT 已运行时，页面会列出受影响账号；继续部署会关闭并重新启动该终端，同目录账号和策略会短暂断开。等待新部署代次上线后再使用。</span></div>
+                    <p>“暂存草稿”只保留表单；“配置保存成功”与“导入包和模型已准备”都不表示策略已运行。失败时按绑定页阶段检查目录、权限、执行器和登录结果，再重新保存或检测连接。</p>
+                    <p>外部 SDK 通过 TCP 连接中心 A，默认端口 2049；本地控制台 HTTP 默认端口 8765。升级后同步更新服务、SDK 和托管入口，按提示重启相关进程。</p>
+                    <p><a href="https://cfquant.org/docs/deployment.html" target="_blank" rel="noopener">官网部署指南</a> · <a href="https://cfquant.org/qa" target="_blank" rel="noopener">已解决问题 QA</a></p>
                   </div>
                 </article>
 
                 <article class="tutorial-topic" data-guide-panel="same_account_market">
                   <div class="guide-section">
-                    <h3>同账号独立市场</h3>
-                    <p>适合同一资金账号拆成上海、深圳两个 QMT 交易端的场景。网页保存一个主账号，交易请求按证券后缀自动分流。</p>
+                    <h3>沪深独立市场</h3>
+                    <p>适合同一 QMT、同一资金账号存在沪深两个中心绑定的场景。普通单端绑定默认关闭此选项；启用后系统部署两套市场策略，交易请求按证券后缀分流。</p>
                     <div class="guide-kv wide">
                       <span><code>*.SH</code></span>
                       <strong>走上海 QMT 子桥。</strong>
@@ -2847,8 +2682,8 @@ else:
                       <li>在“绑定”页编辑账号，打开“同账号独立市场路由”。</li>
                       <li>在“账号与目录”填写一个 QMT 的 <code>bin.x64</code> 目录，沪深策略共用此目录。</li>
                       <li>按需填写上海、深圳中心绑定 Key；保存后同一目录生成两份市场身份文件。</li>
-                      <li>同一 QMT 内分别加载 <code>_SH.py</code>、<code>_SZ.py</code>，对应上海、深圳中心绑定。</li>
-                      <li>深圳入口需挂在深市标的运行，例如 <code>SZ399001</code> 或 <code>000001.SZ</code>；不要把 <code>_SZ.py</code> 挂在 <code>SH000300</code> 上。</li>
+                      <li>保存后系统在同一 QMT 部署并管理 <code>CFQUANT_LITE_SH.py</code>、<code>CFQUANT_LITE_SZ.py</code>，对应沪深中心绑定。</li>
+                      <li>检测沪深两个市场通道及绑定 Key。ctypes 高级模式不能同时开启此选项；旧版分端目录配置以绑定页的实际状态为准。</li>
                     </ol>
                   </div>
 
@@ -2865,19 +2700,9 @@ else:
                         </thead>
                         <tbody>
                           <tr>
-                            <td>通用</td>
-                            <td><code>CFQUANT_CTYPE_ALL_LOWLAT_SH.py</code></td>
-                            <td><code>CFQUANT_CTYPE_ALL_LOWLAT_SZ.py</code></td>
-                          </tr>
-                          <tr>
                             <td>极致</td>
                             <td><code>CFQUANT_LITE_SH.py</code></td>
                             <td><code>CFQUANT_LITE_SZ.py</code></td>
-                          </tr>
-                          <tr>
-                            <td>高级交易端</td>
-                            <td><code>CFQUANT_TRADE_LOWLAT_SH.py</code></td>
-                            <td><code>CFQUANT_TRADE_LOWLAT_SZ.py</code></td>
                           </tr>
                         </tbody>
                       </table>
@@ -2887,7 +2712,7 @@ else:
 
                 <article class="tutorial-topic" data-guide-panel="bridge">
                   <div class="guide-section">
-                    <h3>多账号通道</h3>
+                    <h3>账号路由</h3>
                     <p><code>bridge_id</code> 是内部路由标识。普通用户只需要填写账号和 QMT 目录，Web 会按目录复用或分配通道。</p>
                     <div class="guide-table-wrap">
                       <table>
@@ -2900,7 +2725,7 @@ else:
                         <tbody>
                           <tr>
                             <td>单 QMT 单账号</td>
-                            <td>使用默认通道 <code>default</code>。</td>
+                            <td>按资金账号与账户类型使用服务端实际绑定，无需手填通道。</td>
                           </tr>
                           <tr>
                             <td>单 QMT 多账号</td>
@@ -2920,7 +2745,7 @@ else:
                     <ul class="guide-list detailed">
                       <li>QMT 日志里的 <code>bridge_id</code> 要和网页绑定状态一致。</li>
                       <li>目录填错时，Web 可能把身份文件写到另一个 QMT。</li>
-                      <li>外部程序优先传 <code>account_id</code>，不要手动写死 <code>bridge_id</code>。</li>
+                      <li>外部程序优先传资金账号和账户类型。0.2.93 未显式指定 <code>bridge_id</code> 时由目标中心解析绑定；显式指定时严格匹配，多个候选需要明确选择。</li>
                     </ul>
                   </div>
                 </article>
@@ -2948,7 +2773,7 @@ else:
                           </tr>
                           <tr>
                             <td>运行模式</td>
-                            <td><code>ctypes</code>、<code>lite</code>、<code>socket</code> 三选一。</td>
+                            <td>默认极致模式 <code>lite</code>；高级模式可选 <code>lite_advanced</code>（ctypes）或 <code>socket</code>。</td>
                           </tr>
                           <tr>
                             <td>高级模式第二目录</td>
@@ -2968,7 +2793,7 @@ else:
                     <ol class="guide-list detailed">
                       <li>刷新“绑定状态”，看首选模式和实际模式。</li>
                       <li>点击“验证”，确认资金和持仓来自正确账号。</li>
-                      <li>高级模式离线时会自动回退通用模式，状态里会显示回退原因。</li>
+                      <li>高级模式分别确认两个终端与所需通道；离线时先按状态排查，不以自动切换模式作为连接成功依据。</li>
                     </ol>
                   </div>
                 </article>
@@ -3022,65 +2847,9 @@ else:
                   </div>
                 </article>
 
-                <article class="tutorial-topic" data-guide-panel="latency">
-                  <div class="guide-section">
-                    <h3>延迟参考</h3>
-                    <p>延迟只表示本机程序到 QMT 脚本的链路量级，不代表券商柜台或交易所确认速度。实际结果会受 QMT 版本、券商环境、机器负载和交易时段影响。</p>
-                    <div class="guide-callout">
-                      <strong>推荐读法</strong>
-                      <span>普通用户优先看稳定性；低延迟交易再比较极速交易端和 ctypes 交易通道。</span>
-                    </div>
-                  </div>
-
-                  <div class="guide-section">
-                    <h3>当前测试量级</h3>
-                    <div class="guide-table-wrap latency-table wide">
-                      <table>
-                        <thead>
-                          <tr>
-                            <th>链路</th>
-                            <th>查询量级</th>
-                            <th>下单请求样本</th>
-                            <th>适合场景</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          <tr>
-                            <td>通用 ctypes</td>
-                            <td>约 180-260 ms</td>
-                            <td>约 20 ms</td>
-                            <td>部署简单、功能验证、多账号日常使用。</td>
-                          </tr>
-                          <tr>
-                            <td>高级普通端</td>
-                            <td>约 250 ms</td>
-                            <td>约 176 ms</td>
-                            <td>查询、行情、账号级回调。</td>
-                          </tr>
-                          <tr>
-                            <td>高级极速交易端</td>
-                            <td>约 1-4 ms</td>
-                            <td>约 1 ms</td>
-                            <td>追求更低本机到 QMT 下单链路。</td>
-                          </tr>
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-
-                  <div class="guide-section">
-                    <h3>注意事项</h3>
-                    <ul class="guide-list detailed">
-                      <li>撤单请求返回和委托状态变成“已撤”不是同一个时点。</li>
-                      <li>午间、收盘后和首次请求通常比交易时段更不稳定。</li>
-                      <li>需要严肃评估时，用自己的券商、账号、机器和目标时间段重新测。</li>
-                    </ul>
-                  </div>
-                </article>
-
                 <article class="tutorial-topic" data-guide-panel="api">
                   <div class="guide-section">
-                    <h3>外部接口</h3>
+                    <h3>HTTP / WebSocket</h3>
                     <p>“接口”页就是在线调试台。外部程序接入前，先在这里跑通同一个账号和参数。</p>
                     <pre class="guide-code">curl -H "X-API-Key: your-api-key" ^
   "http://127.0.0.1:8765/api/account?account_id=YOUR_ACCOUNT_ID&sections=asset,positions&force=1"</pre>
@@ -3118,7 +2887,7 @@ else:
 
                 <article class="tutorial-topic" data-guide-panel="troubleshooting">
                   <div class="guide-section">
-                    <h3>排查问题</h3>
+                    <h3>故障排查</h3>
                     <p>按层排查最快：先确认 Web 能访问，再看本地服务，再看 QMT 脚本，最后看账号和权限。</p>
                     <div class="guide-table-wrap">
                       <table>
@@ -3729,18 +3498,18 @@ else:
   </div>
 
   <script src="/vendor/mermaid.min.js?v=10.9.1"></script>
-  <script src="/python-api-data.js?v=20261017_whole_quote_markets_01"></script>
+  <script src="/python-api-data.js?v=20261211_market_shape"></script>
   <script src="/cftrader-api-data.js?v=20261103_algorithm_01"></script>
   <script src="/smart-order-api-data.js?v=20261105_smart_orders_01"></script>
   <script src="/notify-api-data.js?v=20261111_01"></script>
   <script src="/qmt-inner-api-data.js?v=20261106_inner_scope_01"></script>
-  <script src="/api-tester.js?v=20261111_notify_01"></script>
+  <script src="/api-tester.js?v=20261211_market_preview"></script>
   <script src="/python-api.js?v=20261111_notify_01"></script>
   <script src="/trading-monitor.js?v=20261111_runtime_window_01"></script>
   <script src="/navigation.js?v=web_20261108_nav_03"></script>
   <script src="/activity-log.js?v=web_20261108_logs_01"></script>
   <script src="/binding-drafts.js?v=20261206_01"></script>
-  <script src="/app.js?v=0.2.93"></script>
+  <script src="/app.js?v=0.2.94"></script>
   <script src="/remote-management.js?v=20261103"></script>
 </body>
 </html>

@@ -324,6 +324,24 @@ def _patch_source(source, core):
 ''',
         anchor="class TxTradeBridge(object):",
     )
+    # Keep market adapters sourced from the shared implementation, including
+    # support for both native QMT frames and already-normalized xtdata results.
+    market_source = (ROOT / "cfquant" / "level2.py").read_text(encoding="utf-8")
+    market_lines = market_source.splitlines(True)
+    for node in parse_source(market_source).body:
+        if not isinstance(node, ast.FunctionDef) or node.name not in {
+            "market_data_legacy_shape", "normalize_market_data_result", "market_data_result_needs_fallback",
+        }:
+            continue
+        replacement = "".join(market_lines[node.lineno - 1:node.end_lineno])
+        existing = next((item for item in parse_source(source).body
+                         if isinstance(item, ast.FunctionDef) and item.name == node.name), None)
+        if existing:
+            lines = source.splitlines(True)
+            lines[existing.lineno - 1:existing.end_lineno] = [replacement]
+            source = "".join(lines)
+        else:
+            source = _ensure_top_level(source, "def %s(" % node.name, replacement)
     source = _ensure_top_level(
         source,
         "SMT_ASYNC_ARGUMENT_COUNTS =",

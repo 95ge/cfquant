@@ -96,3 +96,34 @@ def test_display_modes_keyboard_tooltips_and_hidden_state_persist(page, frontend
     expect(sidebar.locator('.nav-icon:visible')).to_have_count(11)
     assert all(method == 'GET' for method, _ in requests)
     assert not errors
+
+
+def test_compact_overview_keeps_diagnostics_and_binding_actions_accessible(page, frontend_url):
+    requests, errors = open_console(page, frontend_url)
+    page.evaluate("setView('overview')")
+    expect(page.locator('#tcpStartBtn, #tcpStopBtn')).to_have_count(0)
+    expect(page.locator('#tcpRuntime')).to_be_visible()
+    expect(page.locator('#tcpAddress')).not_to_be_visible()
+    page.locator('#connectionDetails summary').focus()
+    page.keyboard.press('Enter')
+    expect(page.locator('#tcpAddress')).to_be_visible()
+    assert 'undefined' not in page.locator('#connectionDetails').inner_text()
+    page.locator('#accountOverviewDetails summary').click()
+    expect(page.locator('#savePairBtn')).to_be_visible()
+    expect(page.locator('#accountPairList')).to_be_visible()
+    page.locator('#openAccessSettingsBtn').click()
+    expect(page.locator('.settings-section.active')).to_have_attribute('data-settings-tab', 'tcp-listener')
+
+    page.evaluate("setView('overview')")
+    page.locator('.home-intro-actions [data-view-jump="bindings"]').click()
+    expect(page.locator('#bindingCount')).to_be_visible()
+    page.locator('#openBindingDialogBtn').click()
+    expect(page.locator('#bindingDialogOverlay')).to_be_visible()
+    expect(page.locator('#bindingAccountId')).to_have_value('')
+    page.evaluate("closeBindingDialog(); setView('status')")
+    expect(page.locator('#statusDetail')).not_to_be_visible()
+    page.locator('#rawStatusDetails summary').click()
+    expect(page.locator('#statusDetail')).to_be_visible()
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    assert all(method == 'GET' for method, _ in requests)
+    assert not errors

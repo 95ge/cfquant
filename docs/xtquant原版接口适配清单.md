@@ -49,7 +49,7 @@
 | `call_formula` | 运行指定证券、周期和参数的 VBA 模型 | ❌ 条件待验证 | 仅转发底层同名函数，需验证模型运行环境及结果结构。 |
 | `call_formula_batch` | 一次执行多组模型与证券组合 | ❌ 条件待验证 | 已补显式参数入口及大 QMT 批量模型调用，不再依赖单模型入口；不猜测旧版签名，模型环境、数据权限及真实结果仍待终端验证。 |
 | `generate_index_data` | 批量计算模型因子并输出本地文件 | ❌ 未适配 | 尚无官网所述因子生成和文件输出流程。 |
-| `get_market_data` | 按字段、证券和时间范围读取 K 线或分笔数据 | ✅ 部分适配 | 已映射大 QMT 行情查询；直接返回底层结构，缺少该函数时还会回退到扩展查询，未统一保证官网的按字段组织结构。 |
+| `get_market_data` | 按字段、证券和时间范围读取 K 线或分笔数据 | ✅ 部分适配 | 1m、1d 等 K 线统一为字段 → DataFrame（行是证券代码，列是时间），支持单证券、多证券及旧核心返回结构；无法确定时间轴时回退扩展查询。Tick 等非 K 线周期保留各自结构。 |
 | `get_local_data` | 批量读取本地已有历史行情 | ✅ 部分适配 | 优先使用大 QMT `get_market_data_ex(..., subscribe=False)` 读取本地数据；已知不支持该签名的旧接口走本地读取，保留空结果，不用自动订阅掩盖缺失数据。`data_dir` 不实现 MiniQMT 本地目录切换语义。 |
 | `get_full_tick` | 查询证券或市场当前的最新分笔快照 | ✅ 已适配 | 已接入实时 tick 查询；高级模式优先交易桥，失败后尝试普通桥。 |
 | `get_divid_factors` | 查询分红、配股等除权数据及因子 | ✅ 部分适配 | 将大 QMT 除权数据转换为 xtquant 风格的 DataFrame，保留毫秒 time 列，以北京时间的 YYYYMMDD 为索引；兼容时间戳和日期键，按指定时间范围筛选并排序。实际因子数据取决于终端。 |
@@ -255,4 +255,4 @@
 - Level2 的 `l2quote/l2quoteaux/l2order/l2transaction/l2transactioncount/l2orderqueue` 已实现查询和原生订阅适配，仍需终端支持和行情权限。千档是独立能力：三个千档入口仅在存在真实 callable 时转发，不能用一档队列替代，继续标为条件待验证。ETF 清单、期权及投研特色数据不因本次改动变为已适配。
 - 股票资金、委托、持仓、成交及兼容层只读 `query_*_async` 已使用后台查询和独立回调线程，立即返回请求序号。包含三类新增两融查询；底层QMT能力和对象转换限制不因此消失。查询或回调异常记录到 `cfquant.xttrader` 日志，不伪造成功结果；停止后未开始的旧任务及旧结果不再派发，已经进入的回调可以执行完毕。
 - 本批自动化验证见 [大QMT接口适配测试](../cfquant/tests/17_大QMT接口适配测试.py)，未执行真实板块修改。升级信用对象及桥模块后需完整退出并重启 QMT 进程，同时重启使用 SDK 的外部 Python 进程；仅重启网页或重新运行策略不能保证替换已加载的模块。官网后续增加或更名的接口，应以官网章节为依据更新清单，不再通过枚举 Python 包自动扩大统计范围。
-- 核对入口：[行情兼容层](../cfquant/xtdata.py)、[交易兼容层](../cfquant/xttrader.py)、[交易数据对象](../cfquant/xttype.py)、[QMT 桥能力映射](../cfquant/tx_trade_bridge.py)、[服务端路由](../cfquant_web_server.py)。更详细的大 QMT 能力边界见 [QMT函数封装能力清单](QMT函数封装能力清单.md)。
+- 核对入口：[行情兼容层](../cfquant/xtdata.py)、[交易兼容层](../cfquant/xttrader.py)、[交易数据对象](../cfquant/xttype.py)、[QMT 桥能力映射](../cfquant/tx_trade_bridge.py)、[服务端路由](../cfquant_web_server.py)。更详细的大 QMT 能力边界见 [大 QMT 内置接口](大QMT内置接口.md)。

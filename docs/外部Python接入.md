@@ -9,7 +9,7 @@
 推荐直接从 PyPI 安装：
 
 ```powershell
-pip install cfquant
+python -m pip install -U cfquant
 ```
 
 A 的 TCP 分发使用 Python 标准库，无需额外分发服务。升级时同步更新 A、QMT 脚本和 SDK，详见 [TCP 接入与升级](bridge_center.md)。
@@ -157,7 +157,7 @@ order_id = trader.order_stock(
 
 默认路由规则：
 
-- SDK 的基础行情和交易请求直接通过 A 内置 TCP 的 `cfquant.center.request` 进入独立桥接中心 A；`auto` 和 `center` 使用相同入口。
+- SDK 的基础行情和交易请求直接通过 A 内置 TCP 的 `cfquant.center.request` 进入独立桥接中心 A；`auto`、`center`、`tcp`、`socket` 使用相同入口。
 - A 根据保存的资金账号和桥接配置路由基础查询、交易请求，不需要 Web 进程参与。
 - A 未启动或暂时不可用时，请求会报错或超时，入口保持为 A，不再回退 Web 或直连 PipeHub。A 的登记仅供状态观察，不决定 SDK 的请求入口。
 - `xtdata.subscribe_whole_quote` 直接订阅 A 的 TCP 频道 `all_gp_hq`，每个订阅有独立内存队列和线程，不再进入通用回调落盘队列。需要同步升级 A、QMT 脚本和 SDK。
@@ -185,7 +185,7 @@ configure(
 )
 ```
 
-强制直连通用 PipeHub：
+诊断时显式直连 PipeHub（需要自行核对本机管道与账号映射）：
 
 ```python
 from cfquant import configure
@@ -215,12 +215,16 @@ configure(
 
 ```text
 CFQUANT_TRANSPORT=auto
-CFQUANT_DISCOVERY_KEY=cfquant.runtime
-CFQUANT_WEB_REQUEST_CHANNEL=cfquant.web.request
 CFQUANT_SOCKET_HOST=127.0.0.1
 CFQUANT_SOCKET_PORT=2049
 CFQUANT_SOCKET_TOKEN=cfquant
 ```
+
+远程连接请将地址、端口和认证设置为目标中心的实际值。中心路由不依赖旧 Web 发现参数；从 0.2.93 起，未显式指定 `bridge_id` 的交易账号由目标中心解析，不从本地旧配置补入通道。多个绑定匹配或需要固定通道时，按服务端实际配置显式指定。升级后重启原策略 Python 环境，详见 [行情正常，交易连接失败](QA_行情正常交易连接失败.md)。
+
+## 断线后的账号订阅
+
+账号订阅成功后，SDK 会在后台约每两秒重新确认订阅。用户程序保持运行时，QMT、独立中心 A 或通信服务重启后，待桥接策略恢复授权、通道可用，SDK 会自动恢复该账号的新回调；默认 A 路由和显式配置的 Pipe/TCP 直连均适用。主动 `unsubscribe(account)` 后不会再恢复该账号，`stop()` / `disconnect()` 会停止后台恢复。此机制只恢复账号订阅，不补发停机期间的回调，也不重试委托或撤单。升级 SDK 后需先重启一次用户程序加载新代码，此后无需随 QMT 重启用户程序。
 
 ## 排查要点
 

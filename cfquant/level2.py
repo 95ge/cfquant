@@ -60,6 +60,59 @@ def market_data_legacy_shape(result, period, field_list=None, stock_list=None):
     return converted
 
 
+def normalize_market_data_result(result, period, field_list=None, stock_list=None):
+    """Normalize native K-lines to field -> stock/time DataFrame.
+
+    None means the native layout is ambiguous and the caller must query the
+    extended API instead. Never invent a timestamp for a scalar/snapshot.
+    Non-K-line results keep their existing tick/Level2 contract.
+    """
+    if period not in KLINE_PERIODS:
+        return result
+    import pandas as pd
+
+    stocks = list(dict.fromkeys(stock_list or []))
+    fields = list(field_list or [])
+    if isinstance(result, dict):
+        if any(code in result for code in stocks):
+            if not all(isinstance(frame, pd.DataFrame) for frame in result.values()):
+                return None
+            return market_data_legacy_shape(result, period, fields, stocks)
+        # Already the xtdata field -> DataFrame layout; do not transpose twice.
+        if all(isinstance(frame, pd.DataFrame) for frame in result.values()):
+            return result
+        return None
+    if not isinstance(result, pd.DataFrame):
+        return None
+
+    columns = list(result.columns)
+    if columns and all(isinstance(column, (tuple, list)) and len(column) == 2 for column in columns):
+        # QMT uses (stock, field) columns. RPC can restore these as either a
+        # MultiIndex or an ordinary Index of tuples; use positions for both.
+        frames = {}
+        for code, _ in columns:
+            if code in frames:
+                continue
+            if stocks and code not in stocks:
+                return None
+            positions = [i for i, column in enumerate(columns) if column[0] == code]
+            names = [columns[i][1] for i in positions]
+            if len(set(names)) != len(names):
+                return None
+            frame = result.iloc[:, positions].copy()
+            frame.columns = names
+            frames[code] = frame
+        return market_data_legacy_shape(frames, period, fields, stocks)
+    if len(stocks) == 1 and not any(code in result.index for code in stocks):
+        if not result.columns.is_unique or (fields and not all(field in columns for field in fields)):
+            return None
+        return market_data_legacy_shape({stocks[0]: result}, period, fields, stocks)
+    if len(fields) == 1 and columns and all(code in stocks for code in columns):
+        # Single-field, multiple-stock history with time rows and stock columns.
+        return {fields[0]: result.T.reindex([code for code in stocks if code in columns])}
+    return None
+
+
 def market_data_result_needs_fallback(result):
     """Whether a native get_market_data result is unusable for xtdata callers.
 

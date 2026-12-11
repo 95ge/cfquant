@@ -1,6 +1,6 @@
 # CFQuant 运行架构与数据流
 
-核对日期：2026-11-30。范围：当前源码的部署组成、请求路径与运行边界；安装旧发布包时，应同时核对核心、QMT 入口和 SDK 版本。
+核对日期：2026-12-10，对应 CFQuant 0.2.93。范围：当前版本的部署组成、请求路径与运行边界；安装旧发布包时，应同时核对核心、QMT 入口和 SDK 版本。
 
 CFQuant 由 **QMT 终端、独立中心 A、Python SDK 和可选浏览器界面**组成。SDK 通过原生 TCP 直连 A，由 A 内置消息分发。
 
@@ -42,7 +42,7 @@ flowchart LR
 
 普通调用沿 `SDK → A → 选定 QMT` 发出，结果按请求 ID 返回对应客户端。`auto`、`center`、`tcp`、`socket` 使用同一个 A 入口；A 不在线时不会自动改走另一条交易路径。
 
-账号定位使用 `account_key`，或 `bridge_id + account_type + account_id`。多绑定时应明确身份，避免依赖默认账号。`XtQuantTrader(account=...)` 的无参数查询也使用绑定账号；显式传入的请求身份优先。
+账号定位使用 `account_key`，或 `bridge_id + account_type + account_id`。多绑定时应明确身份，避免依赖默认账号。`XtQuantTrader(account=...)` 的无参数查询也使用绑定账号；显式传入的请求身份优先。SDK TCP 地址由 `configure(host=..., port=..., token=...)` 或 `CFQUANT_SOCKET_*` 环境变量指定；控制台的 HTTP 地址与 SDK TCP 端口是不同入口。
 
 `XtQuantTrader` 在 `auto`、`center`、`tcp`、`socket` 模式下，未显式指定账号的 `bridge_id` 时，仅按资金账号和账户类型请求目标中心解析绑定，不再从客户端本地部署配置或其内存缓存补入通道 ID。旧安装目录中遗留的 `cfquant_web_config.json` 因此不会干扰中心路由；单纯重启或清空缓存并不能修正旧文件中的映射。若中心存在多个同号同类型的启用绑定，请在 `StockAccount(..., bridge_id="目标中心的实际通道ID")` 中明确指定。显式指定的 ID 不会被自动替换，匹配失败也不会改选其他通道重试。显式使用 PipeHub 或 `direct_tcp` 直连模式时，仍保留本地账号映射。
 

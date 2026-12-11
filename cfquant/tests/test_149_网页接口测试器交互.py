@@ -1,6 +1,7 @@
 """网页接口测试器交互的自动化回归测试。"""
 
 from pathlib import Path
+import json
 import sys
 
 import pytest
@@ -332,3 +333,81 @@ def test_market_ex_switch_keeps_query_and_displays_response_timing(page, fronten
     assert page.evaluate('currentApiRequest().body') == before
     assert all(method == 'GET' for method, path in requests)
     assert errors == []
+
+
+@pytest.mark.parametrize('inline', [False, True], ids=['main-market', 'inline-market-ex'])
+def test_large_market_response_has_bounded_preview_and_complete_download(page, frontend_url, tmp_path, inline):
+    if inline:
+        panel, requests, errors = open_test(page, frontend_url, 'xtdata.get_market_data_ex')
+        form = panel.locator('form')
+        output = panel.locator('[data-test-output]')
+        download_button = panel.locator('[data-test-download]')
+        clear_button = panel.locator('[data-test-clear]')
+        route_pattern = '**/api/python/xtdata'
+    else:
+        requests, errors = open_app(page, frontend_url, setup_required=False)
+        page.locator('#closeOnboardingBtn').click()
+        page.evaluate("() => { setView('api'); renderApiDocs('market_data'); }")
+        panel = page.locator('.api-workbench')
+        form = page.locator('#apiForm')
+        output = page.locator('#apiResponseBox')
+        download_button = page.locator('#apiDownloadResultBtn')
+        clear_button = page.locator('#apiClearResultBtn')
+        route_pattern = '**/api/data/market'
+    expect(form.locator('[name="count"]')).to_have_value('1000')
+    expect(download_button).to_be_disabled()
+    form.locator('[name="period"]').fill('1m')
+    form.locator('[name="count"]').fill('-1')
+    fields = ['open', 'high', 'low', 'close', 'volume']
+    rows = {str(20261201000000 + i): {field: i + 0.25 for field in fields} for i in range(36000)}
+    result = {'000001.SZ': rows} if inline else {
+        field: {'000001.SZ': {stamp: row[field] for stamp, row in rows.items()}} for field in fields}
+    raw = json.dumps({'ok': True, 'data': {'result': result, 'latency_ms': 2600}}, separators=(',', ':'))
+    sent = []
+
+    def reply(route):
+        sent.append(route.request.post_data_json)
+        route.fulfill(body=raw, content_type='application/json')
+
+    page.route(route_pattern, reply)
+    form.locator('[type="submit"]').click()
+    expect(output).to_contain_text('仅显示部分预览')
+    expect(form.locator('[type="submit"]')).to_be_enabled()
+    assert len(output.text_content()) < 64000
+    assert len(output.text_content().splitlines()) < 2000
+    assert sent[0]['count'] == -1 and sent[0]['period'] == '1m'
+    assert sent[0].get('start_time', '') == '' and sent[0].get('end_time', '') == ''
+    with page.expect_download() as downloaded:
+        download_button.click()
+    destination = tmp_path / 'complete.json'
+    downloaded.value.save_as(destination)
+    assert destination.read_text(encoding='utf-8') == raw
+    assert panel.evaluate('node => node.scrollWidth <= node.clientWidth')
+    clear_button.click()
+    expect(output).to_have_text('')
+    expect(download_button).to_be_disabled()
+    page.route(route_pattern, lambda route: route.fulfill(json={'ok': True, 'data': {'result': {'last': 7}}}))
+    form.locator('[type="submit"]').click()
+    expect(output).to_contain_text('"last": 7')
+    expect(output).not_to_contain_text('仅显示部分预览')
+    assert errors == []
+
+
+def test_response_preview_bounds_strings_and_nested_collections_without_mutation(page, frontend_url):
+    open_app(page, frontend_url)
+    result = page.evaluate('''() => {
+        const payload = {ok: true, data: {rows: Array.from({length: 20000}, (_, i) => ({
+            id: i, text: 'a'.repeat(10000), nested: {values: Array(200).fill(i)}
+        }))}};
+        const text = apiDebugOutput(payload, {endpointId: 'market_data', method: 'POST'}, performance.now());
+        const preview = JSON.parse(text);
+        return {length: text.length, notice: preview.debug.response_preview,
+                rows: payload.data.rows.length, last: payload.data.rows.at(-1).id,
+                stringLength: payload.data.rows[0].text.length,
+                error: apiDebugOutput({ok: false, error: 'bad query'}, {method: 'POST'}, performance.now())};
+    }''')
+    assert result['length'] < 64000
+    assert '仅显示部分预览' in result['notice']
+    assert result['rows'] == 20000 and result['last'] == 19999 and result['stringLength'] == 10000
+    assert json.loads(result['error'])['error'] == 'bad query'
+    assert 'response_preview' not in json.loads(result['error'])['debug']

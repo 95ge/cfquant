@@ -767,7 +767,7 @@ def _resolve_batch_order_ids(bridge, account, pending, before_ids):
         time.sleep(min(0.05, remaining))
 # END GENERATED CFTRADER BATCH
 
-CORE_VERSION = "0.2.93"
+CORE_VERSION = "0.2.94"
 
 # BEGIN GENERATED DIAGNOSTIC CONTEXT
 """Version context for cfquant diagnostics without changing application logging."""
@@ -2255,12 +2255,21 @@ def _is_zero_time_value(value):
 
 
 def market_data_result_needs_fallback(result):
+    """Whether a native get_market_data result is unusable for xtdata callers.
+
+    Some QMT builds expose get_market_data but return an empty frame (or a
+    scalar latest value) for the xtdata signature.  In that case the extended
+    API still contains the requested history and can be converted safely.
+    """
     if result is None:
         return True
     if isinstance(result, dict):
         return not result or all(getattr(value, "empty", False) for value in result.values())
     if getattr(result, "empty", False):
         return True
+    # xtdata.get_market_data is expected to return a frame/dict, never a
+    # scalar.  A scalar indicates the QMT context interpreted the arguments
+    # using a different signature.
     return not hasattr(result, "columns") and not hasattr(result, "to_records")
 
 SMT_ASYNC_ARGUMENT_COUNTS = {
@@ -2364,6 +2373,58 @@ def pack_whole_quote_event(event, data, client_id=None, subscription_id=None):
                            "subscription_id": subscription_id, "meta": {"quote_json_plain": True}})
     return header[:-1] + ',"data":' + quotes_json + '}'
 
+
+def normalize_market_data_result(result, period, field_list=None, stock_list=None):
+    """Normalize native K-lines to field -> stock/time DataFrame.
+
+    None means the native layout is ambiguous and the caller must query the
+    extended API instead. Never invent a timestamp for a scalar/snapshot.
+    Non-K-line results keep their existing tick/Level2 contract.
+    """
+    if period not in KLINE_PERIODS:
+        return result
+    import pandas as pd
+
+    stocks = list(dict.fromkeys(stock_list or []))
+    fields = list(field_list or [])
+    if isinstance(result, dict):
+        if any(code in result for code in stocks):
+            if not all(isinstance(frame, pd.DataFrame) for frame in result.values()):
+                return None
+            return market_data_legacy_shape(result, period, fields, stocks)
+        # Already the xtdata field -> DataFrame layout; do not transpose twice.
+        if all(isinstance(frame, pd.DataFrame) for frame in result.values()):
+            return result
+        return None
+    if not isinstance(result, pd.DataFrame):
+        return None
+
+    columns = list(result.columns)
+    if columns and all(isinstance(column, (tuple, list)) and len(column) == 2 for column in columns):
+        # QMT uses (stock, field) columns. RPC can restore these as either a
+        # MultiIndex or an ordinary Index of tuples; use positions for both.
+        frames = {}
+        for code, _ in columns:
+            if code in frames:
+                continue
+            if stocks and code not in stocks:
+                return None
+            positions = [i for i, column in enumerate(columns) if column[0] == code]
+            names = [columns[i][1] for i in positions]
+            if len(set(names)) != len(names):
+                return None
+            frame = result.iloc[:, positions].copy()
+            frame.columns = names
+            frames[code] = frame
+        return market_data_legacy_shape(frames, period, fields, stocks)
+    if len(stocks) == 1 and not any(code in result.index for code in stocks):
+        if not result.columns.is_unique or (fields and not all(field in columns for field in fields)):
+            return None
+        return market_data_legacy_shape({stocks[0]: result}, period, fields, stocks)
+    if len(fields) == 1 and columns and all(code in stocks for code in columns):
+        # Single-field, multiple-stock history with time rows and stock columns.
+        return {fields[0]: result.T.reindex([code for code in stocks if code in columns])}
+    return None
 
 # BEGIN CFQUANT INNER API
 """Allowlisted built-in QMT API, grouped like the official innerApi manual.
@@ -4778,11 +4839,12 @@ class TxTradeBridge(object):
             timing["native_ms"] = round(timing["native_ms"] + elapsed, 3)
             timing["native_calls"].append({"method": name, "elapsed_ms": round(elapsed, 3), "ok": succeeded})
 
-    def _legacy_market_result(self, result, params, timing):
+    def _legacy_market_result(self, result, params, timing, native=False):
         started = time.perf_counter()
         try:
-            return market_data_legacy_shape(result, params.get("period", "1d"),
-                                            params.get("field_list", []), params.get("stock_list", []))
+            convert = normalize_market_data_result if native else market_data_legacy_shape
+            return convert(result, params.get("period", "1d"),
+                           params.get("field_list", []), params.get("stock_list", []))
         finally:
             if timing is not None:
                 timing["convert_ms"] = round(timing["convert_ms"] + (time.perf_counter() - started) * 1000, 3)
@@ -5173,12 +5235,14 @@ class TxTradeBridge(object):
             params.get("dividend_type", "none"),
             params.get("count", -1),
         )
-        if market_data_result_needs_fallback(result):
-            if timing is not None:
-                timing["fallback_used"] = True
-            result = self._get_market_data_ex(params, timing=timing)
-            return self._legacy_market_result(result, params, timing)
-        return result
+        if not market_data_result_needs_fallback(result):
+            normalized = self._legacy_market_result(result, params, timing, native=True)
+            if normalized is not None:
+                return normalized
+        if timing is not None:
+            timing["fallback_used"] = True
+        result = self._get_market_data_ex(params, timing=timing)
+        return self._legacy_market_result(result, params, timing)
 
     def _get_market_data_ex(self, params, timing=None):
         func = self._get_callable("get_market_data_ex")

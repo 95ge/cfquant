@@ -1,4 +1,4 @@
-const FRONTEND_VERSION = '0.2.93';
+const FRONTEND_VERSION = '0.2.94';
 
 const state = {
   accountId: '',
@@ -1716,7 +1716,7 @@ const API_ENDPOINTS = [
     title: '实时 Tick',
     method: 'POST',
     path: '/api/data/full-tick',
-    desc: '查询指定证券的实时全推快照。通用模式走 ctypes 单桥， 高级模式按所选通道请求。',
+    desc: '查询指定证券的实时全推快照。极致模式通过命名管道接入中心 A， 高级模式按所选通道请求。',
     defaults: { channel: 'trade', code_list: '000001.SZ,600000.SH', timeout: String(API_DEBUG_QMT_TIMEOUT_SECONDS) },
     fields: ['bridge_id', 'channel', 'code_list', 'timeout'],
   },
@@ -1727,8 +1727,8 @@ const API_ENDPOINTS = [
     functionName: 'get_market_data',
     method: 'POST',
     path: '/api/data/market',
-    desc: '查询行情数据，字段、证券列表、周期和区间可配置。通用模式走 ctypes 单桥，高级模式支持极速优先并回退普通 QMT。',
-    defaults: { channel: 'trade', field_list: 'open,high,low,close,volume', stock_list: '000001.SZ', period: '1d', count: '-1', dividend_type: 'none', fill_data: '1', timeout: String(API_DEBUG_QMT_TIMEOUT_SECONDS) },
+    desc: '查询行情数据，网页测试默认读取最近 1000 根 K 线。count=-1 且起止时间为空时读取全部可用历史；大结果仅显示部分预览，可下载完整结果。极致模式通过命名管道接入中心 A，高级模式支持极速优先并回退普通 QMT。',
+    defaults: { channel: 'trade', field_list: 'open,high,low,close,volume', stock_list: '000001.SZ', period: '1d', count: '1000', dividend_type: 'none', fill_data: '1', timeout: String(API_DEBUG_QMT_TIMEOUT_SECONDS) },
     fields: ['bridge_id', 'channel', 'field_list', 'stock_list', 'period', 'start_time', 'end_time', 'count', 'dividend_type', 'fill_data', 'timeout'],
   },
   {
@@ -1738,8 +1738,8 @@ const API_ENDPOINTS = [
     functionName: 'get_market_data_ex',
     method: 'POST',
     path: '/api/data/market-ex',
-    desc: '测试 get_market_data_ex，可配置证券、字段、周期、日期范围和条数。结果按证券代码 → 时间 → 字段展示；count=-1 读取指定范围内的全部可用数据。请求完成后可查看 QMT 取数、编码及页面往返耗时。',
-    defaults: { channel: 'trade', field_list: 'open,high,low,close,volume', stock_list: '000001.SZ', period: '1d', count: '-1', dividend_type: 'none', fill_data: '1', timeout: String(API_DEBUG_QMT_TIMEOUT_SECONDS) },
+    desc: '测试 get_market_data_ex，网页测试默认读取最近 1000 根 K 线，结果按证券代码 → 时间 → 字段展示。count=-1 读取指定范围内全部数据，起止时间为空时读取全部可用历史；大结果仅显示部分预览，可下载完整结果。请求完成后可查看 QMT 取数、编码及页面往返耗时。',
+    defaults: { channel: 'trade', field_list: 'open,high,low,close,volume', stock_list: '000001.SZ', period: '1d', count: '1000', dividend_type: 'none', fill_data: '1', timeout: String(API_DEBUG_QMT_TIMEOUT_SECONDS) },
     fields: ['bridge_id', 'channel', 'field_list', 'stock_list', 'period', 'start_time', 'end_time', 'count', 'dividend_type', 'fill_data', 'timeout'],
   },
   {
@@ -1767,7 +1767,7 @@ const API_ENDPOINTS = [
     title: '合约详情',
     method: 'POST',
     path: '/api/data/instrument',
-    desc: '查询证券合约详情。通用模式走 ctypes 单桥，高级模式支持极速优先并回退普通 QMT。',
+    desc: '查询证券合约详情。极致模式通过命名管道接入中心 A，高级模式支持极速优先并回退普通 QMT。',
     defaults: { channel: 'trade', stock_code: '000001.SZ', iscomplete: '0', timeout: String(API_DEBUG_QMT_TIMEOUT_SECONDS) },
     fields: ['bridge_id', 'channel', 'stock_code', 'iscomplete', 'timeout'],
   },
@@ -1777,7 +1777,7 @@ const API_ENDPOINTS = [
     title: '板块成分',
     method: 'POST',
     path: '/api/data/sector',
-    desc: '查询指定板块的证券列表。通用模式走 ctypes 单桥，高级模式支持极速优先并回退普通 QMT。',
+    desc: '查询指定板块的证券列表。极致模式通过命名管道接入中心 A，高级模式支持极速优先并回退普通 QMT。',
     defaults: { channel: 'trade', sector_name: '沪深A股', timeout: String(API_DEBUG_QMT_TIMEOUT_SECONDS) },
     fields: ['bridge_id', 'channel', 'sector_name', 'timeout'],
   },
@@ -1809,7 +1809,7 @@ const API_ENDPOINTS = [
     title: '财务数据',
     method: 'POST',
     path: '/api/data/financial',
-    desc: '读取财务数据，支持填充数据和原始数据两种模式。通用模式走 ctypes 单桥，高级模式支持极速优先并回退普通 QMT。',
+    desc: '读取财务数据，支持填充数据和原始数据两种模式。极致模式通过命名管道接入中心 A，高级模式支持极速优先并回退普通 QMT。',
     defaults: { channel: 'trade', stock_code: '000001.SZ', table: 'ASHAREBALANCESHEET', fields: 'fix_assets', mode: 'filled', report_type: 'announce_time', timeout: String(API_DEBUG_QMT_TIMEOUT_SECONDS) },
     fields: ['bridge_id', 'channel', 'stock_code', 'financial_table', 'financial_fields', 'financial_mode', 'start_time', 'end_time', 'report_type', 'timeout'],
   },
@@ -1935,7 +1935,7 @@ const API_ENDPOINTS = [
     group: 'system',
     title: 'xtquant 平替说明',
     method: 'DOC',
-    path: 'cfquant/docs/xttrader平替追踪.md / cfquant/docs/xtdata平替追踪.md',
+    path: 'docs/xtquant原版接口适配清单.md',
     desc: '说明 cfquant 对 xtquant.xttrader 和 xtquant.xtdata 的平替进度、已实装接口和当前限制。',
     fields: [],
   },
@@ -1945,7 +1945,7 @@ const API_ENDPOINTS = [
     title: '通信模式',
     method: 'GET',
     path: '/api/transport',
-    desc: '查看或切换当前网页通信模式：通用模式使用 ctypes 单桥，极致模式使用纯 ctypes 自包含脚本，高级模式使用两个 QMT 终端的普通桥和极速交易桥。',
+    desc: '查看运行模式：默认单 QMT 极致模式；高级模式使用两个独立 QMT，通信类型可选 ctypes（lite_advanced）或 socket。ctypes 旧模式值仅用于兼容已有配置。',
     fields: [],
   },
   {
@@ -1963,7 +1963,7 @@ const API_ENDPOINTS = [
     title: '通道状态',
     method: 'GET',
     path: '/api/status',
-    desc: '查看高级模式所需的普通 QMT 和极速交易端状态；通用模式仍可通过 PipeHub 状态确认单桥是否接入。',
+    desc: '查看高级模式所需的普通 QMT 和极速交易端状态；极致模式可通过 PipeHub 状态确认对应账号桥是否接入。',
     fields: ['bridge_id'],
   },
   {
@@ -2246,7 +2246,7 @@ const API_PARAM_DOCS = {
   action: '信用查询动作，detail/subjects/slo_code/assure/compacts。',
   credit_action: '信用委托动作，例如 credit_buy、credit_fin_buy、credit_slo_sell、credit_direct_cash_repay。',
   order_action: '期货、期货期权或股票期权委托动作，例如 future_open_long、future_open_short、stock_option_buy_open。',
-  channel: '高级模式下 normal 为普通 QMT，trade 为极速交易端；通用模式由后端按操作类型自动路由到 ctypes 单桥。',
+  channel: '高级模式下 normal 为普通 QMT，trade 为极速交易端；极致模式由中心 A 按账号绑定路由到单 QMT。',
   timeout: '本次调试等待 QMT 响应的秒数。网络或桥接异常时建议保持 12 秒，避免页面长时间请求中。',
   sections: '账号数据段，asset/positions/orders/trades。',
   force: '是否强制刷新缓存，1 表示立即查询。',
@@ -2270,7 +2270,7 @@ const API_PARAM_DOCS = {
   period: '行情周期，例如 tick、1m、5m、1d。',
   start_time: '开始时间，按 QMT 接口要求填写。',
   end_time: '结束时间，按 QMT 接口要求填写。',
-  count: '返回数量，-1 表示按区间返回。',
+  count: '返回数量，-1 表示按区间返回全部数据；起止时间为空时读取全部可用历史。分钟线测试建议先填写 1000。',
   dividend_type: '复权方式，例如 none/front/back，按 QMT 环境支持为准。',
   fill_data: '是否填充数据，1 表示填充，0 表示不填充。',
   iscomplete: '是否查询完整合约信息，1 表示完整。',
@@ -2284,7 +2284,7 @@ const API_PARAM_DOCS = {
   data_type: '导出数据类型，按 QMT export_data 支持值填写，例如 order、deal、position、account 等。',
   user_param: '导出附加参数 JSON 对象，不需要时填 {}。',
   user_param_json: '导出附加参数 JSON 对象，不需要时填 {}。页面会在发送前转换为 user_param。',
-  transport_mode: '通信模式，ctypes 表示通用模式单文件桥，lite 表示极致模式纯 ctypes 自包含脚本，socket 表示高级模式两个 QMT 终端双桥。',
+  transport_mode: '运行模式：lite 为默认极致模式；lite_advanced 为 ctypes 高级模式；socket 为 socket 高级模式。旧值 ctypes 仅兼容已有配置。',
 };
 
 const API_RETURN_DOCS = {
@@ -4592,6 +4592,7 @@ function switchMarketDataEndpoint(endpointId) {
     if (field) field.value = value;
   });
   $('apiResponseBox').textContent = '';
+  window.CfquantApiTester?.setResponse($('apiResponseBox'), null);
   updateApiRequestPreview();
 }
 
@@ -5054,8 +5055,8 @@ function renderApiDocDetail(endpoint) {
     box.innerHTML = `
       <div class="api-doc-extra">
         <h3>模式说明</h3>
-        <p>通用模式加载 <code>CFQUANT_CTYPE_ALL_LOWLAT.py</code>；极致模式加载 <code>CFQUANT_LITE.py</code>，不依赖 <code>cfquant</code> 包导入；高级模式使用两个 QMT 终端。</p>
-        <p>高级模式需要两个 QMT 终端：普通 QMT 运行查询桥，极速交易端 QMT 运行交易桥。只有两者都在线时才允许启用，适合追求更低交易延迟和分别控制请求通道的场景。</p>
+        <p>默认极致模式由系统部署 <code>CFQUANT_LITE.py</code> 自包含策略。高级模式使用两个独立 QMT，可选 ctypes 或 socket；保存绑定后自动部署对应角色。</p>
+        <p>高级模式普通端负责行情与账户回调，交易端负责委托、撤单和账户查询。两端分别准备执行器并检测登录与通道状态，一端在线不能代替另一端。</p>
       </div>
       <div class="api-doc-extra">
         <h3>返回字段</h3>
@@ -5067,8 +5068,8 @@ function renderApiDocDetail(endpoint) {
     box.innerHTML = `
       <div class="api-doc-extra">
         <h3>说明</h3>
-        <p>PipeHub 只在通用模式下有意义。它负责把 QMT 端 named pipe 的请求、响应和回调转成 Web 能识别的标准事件。</p>
-        <p>如果这里显示未运行，说明通用版还没启动，或 QMT 端桥接脚本没有连上 PipeHub。</p>
+        <p>PipeHub 承接 QMT 命名管道桥与中心 A 之间的请求、响应和回调，适用于极致模式及 ctypes 高级模式。外部 SDK 通过 TCP 连接中心 A。</p>
+        <p>排查时结合中心服务、绑定的托管策略和实际通道状态；socket 高级模式直接使用 TCP 桥。</p>
       </div>
       <div class="api-doc-extra">
         <h3>返回字段</h3>
@@ -5224,9 +5225,9 @@ function xttraderCompatDocHtml() {
         ${apiDocTable(dataMissingRows)}
       </section>
       <section>
-        <h3>追踪文档</h3>
-        <p><code>cfquant/docs/xttrader平替追踪.md</code></p>
-        <p><code>cfquant/docs/xtdata平替追踪.md</code></p>
+        <h3>当前兼容文档</h3>
+        <p><code>docs/xtquant原版接口适配清单.md</code></p>
+        <p><code>docs/大QMT内置接口.md</code></p>
       </section>
     </div>`;
 }
@@ -5657,10 +5658,6 @@ function renderTransport(info) {
     const labelNode = $('transportStatusLabel');
     if (labelNode) labelNode.textContent = isCtypesTransportMode(currentMode) ? `${transportModeLabel(currentMode, true)}端` : '高级模式';
   }
-  const startTcpBtn = $('tcpStartBtn');
-  const stopTcpBtn = $('tcpStopBtn');
-  if (startTcpBtn) startTcpBtn.disabled = startTcpBtn.dataset.runtimeDisabled === 'true';
-  if (stopTcpBtn) stopTcpBtn.disabled = stopTcpBtn.dataset.runtimeDisabled === 'true';
   const tcpLabel = $('tcpStatusLabel');
   if (tcpLabel) tcpLabel.textContent = 'A TCP（库通信）';
   syncTransportChannelControls();
@@ -7805,7 +7802,7 @@ function apiFieldHtml(fieldName) {
     return `<label class="field${wide}"><span>${esc(meta.label)}</span><select name="${esc(name)}" data-field="${esc(fieldName)}"><option value="normal">普通 QMT 请求</option><option value="trade">交易端请求</option></select></label>`;
   }
   if (meta.type === 'fixed_channel') {
-    return `<label class="field${wide}"><span>${esc(meta.label)}</span><input name="${esc(name)}" data-field="${esc(fieldName)}" type="text" value="normal" readonly><small>通用模式由 ctypes 单桥统一转发；高级模式全推由普通 QMT 推送</small></label>`;
+    return `<label class="field${wide}"><span>${esc(meta.label)}</span><input name="${esc(name)}" data-field="${esc(fieldName)}" type="text" value="normal" readonly><small>极致模式由单 QMT 推送；高级模式全推由普通端推送</small></label>`;
   }
   if (meta.type === 'trade_channel') {
     return `<label class="field${wide}"><span>${esc(meta.label)}</span><select name="${esc(name)}" data-field="${esc(fieldName)}"><option value="trade">交易端请求</option><option value="normal">普通 QMT 请求</option></select></label>`;
@@ -8341,6 +8338,44 @@ function renderApiResponseLatency(payload, endpoint, clientElapsedMs = null) {
   }
 }
 
+// Bound traversal before pretty-printing: minute history can contain millions
+// of cells. A scrollable <pre> still lays out every line on the main thread.
+function apiDebugPreview(payload) {
+  let remaining = 24000;
+  let nodes = 1500;
+  let truncated = false;
+  const omitted = () => { truncated = true; return '[已省略]'; };
+  function visit(value, depth) {
+    if (--nodes < 0 || remaining <= 0 || depth > 12) return omitted();
+    if (value === null || typeof value !== 'object') {
+      if (typeof value === 'string' && value.length > Math.min(4000, remaining)) {
+        value = value.slice(0, Math.min(4000, remaining)) + '…[已省略]';
+        truncated = true;
+      }
+      remaining -= (JSON.stringify(value) || '').length;
+      return value;
+    }
+    const array = Array.isArray(value);
+    const result = array ? [] : Object.create(null);
+    let count = 0;
+    remaining -= 4 + depth * 4;
+    for (const key in value) {
+      if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
+      if (count >= 100 || nodes <= 0 || remaining <= key.length * 6 + 32 + depth * 2) {
+        truncated = true;
+        break;
+      }
+      remaining -= (array ? 0 : JSON.stringify(key).length) + 4 + depth * 2;
+      const child = visit(value[key], depth + 1);
+      if (array) result.push(child);
+      else result[key] = child;
+      count += 1;
+    }
+    return result;
+  }
+  return { value: visit(payload, 0), truncated };
+}
+
 function apiDebugOutput(payload, request, startedAt, extra = {}) {
   const debug = {
     endpoint: request.endpointId || state.apiEndpointId,
@@ -8348,10 +8383,16 @@ function apiDebugOutput(payload, request, startedAt, extra = {}) {
     elapsed_ms: apiDebugElapsedMs(startedAt),
     ...extra,
   };
-  if (typeof payload === 'string') {
-    return `${payload}\n\n调试信息：${JSON.stringify(debug)}`;
+  const preview = apiDebugPreview(payload);
+  if (preview.truncated) {
+    debug.response_preview = '仅显示部分预览，完整响应未被修改。请点击“下载完整结果”查看全部数据，或缩小 count / 时间范围。';
   }
-  return JSON.stringify({ ...payload, debug }, null, 2);
+  if (typeof payload === 'string') {
+    return `${preview.value}\n\n调试信息：${JSON.stringify(debug)}`;
+  }
+  const output = { debug, ...preview.value };
+  output.debug = debug;
+  return JSON.stringify(output, null, 2);
 }
 
 function isCurrentApiDebugRequest(seq, endpoint) {
@@ -8364,6 +8405,7 @@ async function sendApiDebugRequest(event) {
   const request = currentApiRequest();
   const endpoint = apiEndpointById(state.apiEndpointId);
   const requestSeq = ++state.apiDebugRequestSeq;
+  window.CfquantApiTester?.setResponse($('apiResponseBox'), null);
   renderApiResponseLatency(null, endpoint);
   if (request.method === 'DOC') {
     return;
@@ -8431,6 +8473,7 @@ async function sendApiDebugRequest(event) {
       payload = text;
     }
     if (!isCurrentApiDebugRequest(requestSeq, endpoint)) return;
+    window.CfquantApiTester?.setResponse($('apiResponseBox'), text);
     const jsonTiming = response.headers.get('Server-Timing')?.match(/(?:^|,)\s*web_json;dur=([\d.]+)/);
     const timing = payload?.data?.timing || payload?.timing;
     if (jsonTiming && timing) {
@@ -12633,15 +12676,13 @@ function renderBridgeSelect(bridges) {
 function renderTcpStatus(data) {
   state.tcpStatus = data || null;
   const running = !!(data && data.running);
-  const address = data ? `${data.bind_host || data.host}:${data.port}` : '--';
+  const host = data && (data.bind_host || data.host);
+  const address = host && data.port ? `${host}:${data.port}` : '--';
   setStatus('tcpStatus', running, [`A TCP：${running ? '运行中' : '未连接'}`, `地址：${address}`, '随中心 A 启停']);
   const fields = { tcpAddress: address, tcpPid: running ? '中心 A 内置' : '--',
     tcpLibraryStatus: running ? 'TCP 直连' : '不可用', tcpRestartPolicy: '随 A 启停' };
   for (const [id, value] of Object.entries(fields)) {
     if ($(id)) $(id).textContent = value;
-  }
-  for (const id of ['tcpStartBtn', 'tcpStopBtn']) {
-    if ($(id)) { $(id).disabled = true; $(id).dataset.runtimeDisabled = 'true'; }
   }
   const runtime = $('tcpRuntime');
   if (runtime) runtime.textContent = running
@@ -15764,7 +15805,7 @@ function setTutorialTopic(name) {
     deploy_guide_advanced: 'deploy',
   };
   const deployTabAliases = {
-    deploy_guide: 'ctypes',
+    deploy_guide: 'lite',
     deploy_guide_lite: 'lite',
     deploy_guide_advanced: 'advanced',
   };
@@ -15783,7 +15824,7 @@ function setTutorialTopic(name) {
   document.querySelector('.tutorial-layout')?.classList.toggle('python-reference-active', name === 'python' && Boolean(window.CfquantPythonReference));
   if (name === 'python') window.CfquantPythonReference?.mount();
   if (name === 'deploy') {
-    setDeployModeTab(deployTab || localStorage.getItem(DEPLOY_MODE_TAB_KEY) || 'ctypes');
+    setDeployModeTab(deployTab || localStorage.getItem(DEPLOY_MODE_TAB_KEY) || 'lite');
   }
   if (name === 'onboarding') syncOnboardingWizard();
   if (name === 'ai_agent') loadAiAgentDocument().catch(() => {});
@@ -15959,17 +16000,17 @@ async function copyAiAgentDocument(button, fullText) {
 
 function setDeployModeTab(mode) {
   const aliases = {
-    common: 'ctypes',
-    universal: 'ctypes',
-    ctypes: 'ctypes',
+    common: 'lite',
+    universal: 'lite',
+    ctypes: 'lite',
     lite: 'lite',
     extreme: 'lite',
     advanced: 'advanced',
     socket: 'advanced',
   };
-  mode = aliases[mode] || 'ctypes';
+  mode = aliases[mode] || 'lite';
   if (!document.querySelector(`[data-deploy-mode="${mode}"]`)) {
-    mode = 'ctypes';
+    mode = 'lite';
   }
   localStorage.setItem(DEPLOY_MODE_TAB_KEY, mode);
   document.querySelectorAll('[data-deploy-mode]').forEach((button) => {
@@ -16290,7 +16331,7 @@ function wireDeployModeNavigation() {
       setDeployModeTab(button.dataset.deployMode);
     });
   });
-  setDeployModeTab(localStorage.getItem(DEPLOY_MODE_TAB_KEY) || 'ctypes');
+  setDeployModeTab(localStorage.getItem(DEPLOY_MODE_TAB_KEY) || 'lite');
 }
 
 function wireViewShortcuts() {

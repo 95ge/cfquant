@@ -29,7 +29,26 @@
     'trader.query_credit_assure': ['credit_query', { credit_query_action: 'assure' }],
   };
   const records = new Map();
+  const responses = new WeakMap();
   const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+
+  function setResponse(output, text) {
+    if (text == null) responses.delete(output);
+    else responses.set(output, text);
+    if (output.id === 'apiResponseBox') document.getElementById('apiDownloadResultBtn').disabled = text == null;
+  }
+
+  function downloadResponse(text) {
+    if (text == null) return;
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'cfquant-api-result.json';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 
   function endpointFor(entry) {
     if (!entry) return null;
@@ -100,7 +119,7 @@
     host.innerHTML = `<div class="api-test-heading"><h3 tabindex="-1">${entry.module === 'callback' ? '回调记录' : '在线测试'}</h3><code>${escape(endpoint.method)} ${escape(endpoint.path)}</code></div>
       <form class="api-form api-inline-form"><fieldset class="api-test-fields"></fieldset><div class="api-test-actions"><button class="primary" type="submit">${endpoint.sdkEntry ? sdkSubmitLabel : '发送请求'}</button><button type="button" data-test-reset>重置参数</button><button type="button" data-test-stop disabled>停止等待</button></div></form>
       <details class="api-test-request"><summary>请求预览</summary><pre class="json-box" data-test-request></pre></details>
-      <div class="api-test-result-heading"><strong data-test-status role="status" tabindex="-1">尚未测试</strong><span data-test-time></span><button type="button" data-test-copy disabled>复制结果</button><button type="button" data-test-clear disabled>清空结果</button></div>
+      <div class="api-test-result-heading"><strong data-test-status role="status" tabindex="-1">尚未测试</strong><span data-test-time></span><button type="button" data-test-copy disabled>复制预览</button><button type="button" data-test-download disabled>下载完整结果</button><button type="button" data-test-clear disabled>清空结果</button></div>
       <div data-test-metrics></div><pre class="json-box api-test-output" data-test-output tabindex="0"></pre>`;
     const form = host.querySelector('form');
     const fields = host.querySelector('fieldset');
@@ -140,6 +159,7 @@
       host.querySelector('[data-test-reset]').disabled = record.busy;
       host.querySelector('[data-test-stop]').disabled = !record.busy;
       host.querySelector('[data-test-copy]').disabled = !record.output;
+      host.querySelector('[data-test-download]').disabled = record.rawOutput == null;
       host.querySelector('[data-test-clear]').disabled = record.busy || !record.output;
       host.querySelector('[data-test-status]').textContent = record.busy ? '请求中…' : record.status || '尚未测试';
       host.querySelector('[data-test-time]').textContent = record.at || '';
@@ -158,7 +178,8 @@
     form.addEventListener('change', preview);
     host.querySelector('[data-test-reset]').addEventListener('click', () => { form.reset(); setApiDefaults(endpoint, form); preview(); });
     host.querySelector('[data-test-copy]').addEventListener('click', event => copyText(record.output, event.currentTarget));
-    host.querySelector('[data-test-clear]').addEventListener('click', () => { Object.assign(record, { output: '', metrics: '', at: '', status: '' }); notify(); });
+    host.querySelector('[data-test-download]').addEventListener('click', () => downloadResponse(record.rawOutput));
+    host.querySelector('[data-test-clear]').addEventListener('click', () => { Object.assign(record, { output: '', rawOutput: null, metrics: '', at: '', status: '' }); notify(); });
     host.querySelector('[data-test-stop]').addEventListener('click', () => record.controller?.abort());
     form.addEventListener('submit', async event => {
       event.preventDefault();
@@ -166,11 +187,11 @@
       const request = currentApiRequest(endpoint, form);
       const error = apiTestValidation(endpoint, request);
       if (error) {
-        Object.assign(record, { output: JSON.stringify({ ok: false, error }, null, 2), status: '参数有误', metrics: '', at: '' });
+        Object.assign(record, { output: JSON.stringify({ ok: false, error }, null, 2), rawOutput: null, status: '参数有误', metrics: '', at: '' });
         notify(); return;
       }
       const controller = new AbortController();
-      Object.assign(record, { busy: true, controller, metrics: '', output: '', at: new Date().toLocaleString() });
+      Object.assign(record, { busy: true, controller, metrics: '', output: '', rawOutput: null, at: new Date().toLocaleString() });
       notify();
       const started = performance.now();
       const timer = setTimeout(() => controller.abort(), apiDebugTimeoutMs(request));
@@ -179,6 +200,7 @@
           headers: { 'Content-Type': 'application/json', ...apiDebugAuthHeaders() },
           body: request.body ? JSON.stringify(request.body) : undefined, signal: controller.signal });
         const text = await response.text();
+        record.rawOutput = text;
         let payload;
         try { payload = JSON.parse(text); } catch { payload = { ok: false, error: text }; }
         record.output = apiDebugOutput(payload, request, started, { http_status: response.status });
@@ -197,11 +219,13 @@
 
   document.addEventListener('click', event => {
     if (event.target.closest('#apiCopyResultBtn')) copyText(document.getElementById('apiResponseBox').textContent, event.target.closest('button'));
+    if (event.target.closest('#apiDownloadResultBtn')) downloadResponse(responses.get(document.getElementById('apiResponseBox')));
     if (event.target.closest('#apiClearResultBtn') && !state.apiDebugBusy) {
       document.getElementById('apiResponseBox').textContent = '';
+      setResponse(document.getElementById('apiResponseBox'), null);
       document.getElementById('apiResultSummary').innerHTML = '';
       renderApiResponseLatency(null, apiEndpointById(state.apiEndpointId));
     }
   });
-  window.CfquantApiTester = { button, mount, endpointFor, resultSummary };
+  window.CfquantApiTester = { button, mount, endpointFor, resultSummary, setResponse };
 })();

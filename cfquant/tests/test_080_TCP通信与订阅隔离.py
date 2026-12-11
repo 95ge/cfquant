@@ -301,7 +301,8 @@ def test_bulk_query_retains_callbacks_and_isolates_reply_connection(endpoint):
         client.close()
 
 
-def test_sdk_connects_with_all_legacy_transport_imports_blocked():
+@pytest.mark.parametrize('transport', ['auto', 'center', 'tcp', 'socket'])
+def test_sdk_connects_with_all_legacy_transport_imports_blocked(transport):
     """A fresh SDK process must work even if no LTtx/tx module can be imported."""
     import subprocess
     import sys
@@ -330,7 +331,7 @@ def respond(meta, body):
     return True
 server = TcpServer('127.0.0.1', 0, 'isolated-sdk', on_message=respond).start()
 try:
-    configure(host='127.0.0.1', port=server.port, token='isolated-sdk', transport='tcp')
+    configure(host='127.0.0.1', port=server.port, token='isolated-sdk', transport=sys.argv[1])
     assert xtdata.get_full_tick(['000001.SZ']) == {'000001.SZ': {'lastPrice': 12.5}}
     query = client.get_client()._query_clients['query']
     assert isinstance(query._tx, SocketTransport)
@@ -340,7 +341,7 @@ finally:
     server.close()
 print('SDK direct TCP verified without legacy modules')
 '''
-    result = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True,
+    result = subprocess.run([sys.executable, '-c', code, transport], capture_output=True, text=True,
                             timeout=20, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     assert result.returncode == 0, result.stdout + result.stderr
     assert 'SDK direct TCP verified without legacy modules' in result.stdout

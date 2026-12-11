@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from cfquant import protocol
-from cfquant.level2 import market_data_legacy_shape
+from cfquant.level2 import KLINE_PERIODS, market_data_legacy_shape, normalize_market_data_result
 from cfquant.tx_trade_bridge import TxTradeBridge
 from cfquant.qmt_bridge import CfquantQmtBridge
 
@@ -238,3 +238,137 @@ def test_scalar_native_market_data_falls_back_in_trade_bridge():
 
     assert result["close"].loc["000001.SZ"].tolist() == [11.2, 11.3]
     assert [kind for kind, _ in context.calls] == ["native", "extended"]
+
+
+@pytest.fixture(params=['trade', 'common'] + LITE_PATHS, ids=['trade', 'common'] + [p.stem for p in LITE_PATHS])
+def market_bridge(request):
+    if request.param == 'trade':
+        return TxTradeBridge
+    if request.param == 'common':
+        return CfquantQmtBridge
+    tree = ast.parse(request.param.read_bytes().decode('gbk'), feature_version=(3, 6))
+    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'TxTradeBridge')
+    cls.bases = [ast.Name(id='Base', ctx=ast.Load())]
+    cls.body = [n for n in cls.body if isinstance(n, ast.FunctionDef)
+                and n.name in {'_get_market_data', '_get_market_data_ex', '_legacy_market_result'}]
+    helpers = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in {
+        'normalize_market_data_result', 'market_data_legacy_shape', 'market_data_result_needs_fallback'}]
+    from cfquant import tx_trade_bridge as core
+    namespace = dict(vars(core), Base=TxTradeBridge, KLINE_PERIODS=KLINE_PERIODS)
+    exec(compile(ast.fix_missing_locations(ast.Module(body=helpers + [cls], type_ignores=[])),
+                 str(request.param), 'exec'), namespace)
+    return namespace['TxTradeBridge']
+
+
+def native_history(shape):
+    stocks = ['000001.SZ', '000001.SH'] if shape != 'single' else ['000001.SZ']
+    times = ['20261211093000', '20261211093100']
+    frames = {code: pd.DataFrame({'close': [12.1 + i, 12.2 + i],
+                                  'volume': [BIG_ID + i, BIG_ID + i + 1]}, index=times)
+              for i, code in enumerate(stocks)}
+    fields = ['volume', 'close']
+    expected = market_data_legacy_shape(frames, '1m', fields, stocks)
+    if shape == 'single':
+        native = frames[stocks[0]]
+    elif shape in ('multi_index', 'tuple_columns'):
+        native = pd.concat(frames, axis=1)
+        if shape == 'tuple_columns':
+            native.columns = pd.Index(list(native.columns), tupleize_cols=False)
+    elif shape == 'stock_dict':
+        native = frames
+    elif shape == 'field_dict':
+        native = expected
+    elif shape == 'one_field':
+        fields = ['volume']
+        expected = {'volume': expected['volume']}
+        native = pd.DataFrame({code: frame['volume'] for code, frame in frames.items()})
+    return stocks, fields, native, expected
+
+
+@pytest.mark.parametrize('shape', ['single', 'multi_index', 'tuple_columns', 'stock_dict', 'field_dict', 'one_field'])
+def test_native_history_always_supports_field_stock_time_access(market_bridge, shape):
+    stocks, fields, native, expected = native_history(shape)
+    original = native.copy() if isinstance(native, pd.DataFrame) else None
+    calls = []
+    def legacy(*args):
+        calls.append(args)
+        return native
+    bridge = market_bridge(SimpleNamespace(get_market_data=legacy), show=False)
+    result = bridge._get_market_data(dict(field_list=fields, stock_list=stocks,
+                                         period='1m', count=5, fill_data=False))
+    assert len(calls) == 1  # Converting populated history must not fetch again.
+    assert list(result) == fields
+    for field in fields:
+        pd.testing.assert_frame_equal(result[field], expected[field])
+        assert result[field].loc[stocks[0]].index.tolist() == ['20261211093000', '20261211093100']
+    assert result['volume'].loc[stocks[0]].iloc[0] == BIG_ID
+    if original is not None:
+        pd.testing.assert_frame_equal(native, original)
+
+
+def test_snapshot_without_time_falls_back_without_inventing_kline_timestamp(market_bridge):
+    snapshot = pd.DataFrame({'close': [12.1, 13.1]}, index=['000001.SZ', '000001.SH'])
+    calls = []
+    times = ['20261211093000', '20261211093100']
+    def extended(*args):
+        calls.append(args)
+        return {'000001.SZ': pd.DataFrame({'close': [12.1, 12.2]}, index=times)}
+    bridge = market_bridge(SimpleNamespace(get_market_data=lambda *args: snapshot,
+                                         get_market_data_ex=extended), show=False)
+    result = bridge._get_market_data(dict(field_list=['close'], stock_list=['000001.SZ', '000001.SH'],
+                                         period='1m', count=2, fill_data=False))
+    assert result['close'].loc['000001.SZ'].tolist() == [12.1, 12.2]
+    assert result['close'].columns.tolist() == times
+    assert calls[0][2] == '1m' and calls[0][5] == 2 and calls[0][7] is False
+
+
+@pytest.mark.parametrize('shape', ['single', 'tuple_columns', 'stock_dict', 'field_dict', 'one_field'])
+def test_sdk_normalizes_old_running_bridges_without_second_rpc(monkeypatch, shape):
+    from cfquant import xtdata
+    stocks, fields, native, expected = native_history(shape)
+    calls = []
+    def request(action, params):
+        calls.append((action, params))
+        return native
+    monkeypatch.setattr(xtdata, 'get_client', lambda: SimpleNamespace(request=request))
+    result = xtdata.get_market_data(fields, stocks, period='1m', count=5, fill_data=False)
+    assert len(calls) == 1 and calls[0][0] == 'xtdata.get_market_data'
+    assert calls[0][1]['fill_data'] is False
+    for field in fields:
+        pd.testing.assert_frame_equal(result[field], expected[field])
+
+
+def test_sdk_ambiguous_old_bridge_result_uses_extended_query_with_same_parameters(monkeypatch):
+    from cfquant import xtdata
+    calls = []
+    def request(action, params):
+        calls.append((action, params))
+        if action == 'xtdata.get_market_data':
+            return 12.1
+        return {'000001.SZ': pd.DataFrame({'close': [12.1]}, index=['20261211093100'])}
+    monkeypatch.setattr(xtdata, 'get_client', lambda: SimpleNamespace(request=request))
+    result = xtdata.get_market_data(['close'], ['000001.SZ'], '1m', '20261211093000',
+                                   '20261211100000', 5, 'front', False)
+    assert result['close'].loc['000001.SZ'].tolist() == [12.1]
+    assert [call[0] for call in calls] == ['xtdata.get_market_data', 'xtdata.get_market_data_ex']
+    assert calls[0][1] == calls[1][1]
+    assert calls[1][1]['dividend_type'] == 'front'
+
+
+@pytest.mark.parametrize('period', ['tick', 'l2quote', 'l2transaction'])
+def test_sdk_keeps_non_kline_result_contract(monkeypatch, period):
+    from cfquant import xtdata
+    native = {'000001.SZ': np.array([(BIG_ID, 12.1)], dtype=[('id', 'i8'), ('price', 'f8')])}
+    monkeypatch.setattr(xtdata, 'get_client', lambda: SimpleNamespace(request=lambda *args: native))
+    assert xtdata.get_market_data([], ['000001.SZ'], period=period) is native
+
+
+def test_normalized_history_preserves_missing_bars_without_forward_fill():
+    frames = {'000001.SZ': pd.DataFrame({'close': [12.1, 12.2]}, index=['093000', '093100']),
+              '000001.SH': pd.DataFrame({'close': [3600.]}, index=['093100'])}
+    result = normalize_market_data_result(frames, '1m', ['close'], ['000001.SH', '000001.SZ'])
+    assert result['close'].index.tolist() == ['000001.SH', '000001.SZ']
+    assert pd.isna(result['close'].loc['000001.SH', '093000'])
+    assert result['close'].loc['000001.SH', '093100'] == 3600.
+    empty = normalize_market_data_result(pd.DataFrame(columns=['close']), '1m', ['close'], ['000001.SZ'])
+    assert list(empty) == ['close'] and empty['close'].shape == (1, 0)

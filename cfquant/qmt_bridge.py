@@ -19,6 +19,7 @@ from .level2 import (
     l2_query,
     market_data_legacy_shape,
     market_data_result_needs_fallback,
+    normalize_market_data_result,
     quote_plain,
     require_l2_callable,
     thousand_price,
@@ -370,11 +371,14 @@ class CfquantQmtBridge(object):
             params.get("dividend_type", "none"),
             params.get("count", -1),
         )
-        if market_data_result_needs_fallback(result):
-            result = self._get_market_data_ex(params)
-            return market_data_legacy_shape(result, params.get("period", "1d"),
-                                             params.get("field_list", []), params.get("stock_list", []))
-        return result
+        if not market_data_result_needs_fallback(result):
+            normalized = normalize_market_data_result(result, params.get("period", "1d"),
+                                                      params.get("field_list", []), params.get("stock_list", []))
+            if normalized is not None:
+                return normalized
+        result = self._get_market_data_ex(params)
+        return market_data_legacy_shape(result, params.get("period", "1d"),
+                                         params.get("field_list", []), params.get("stock_list", []))
 
     def _get_market_data_ex(self, params):
         return self.context.get_market_data_ex(
