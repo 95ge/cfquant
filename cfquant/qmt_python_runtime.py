@@ -232,6 +232,45 @@ class QmtPythonRuntime:
     def _metadata_path(self, runtime):
         return self.state_dir / (runtime + ".json")
 
+    def _pending_switch_path(self, account_id=None):
+        account = str(account_id if account_id is not None else self.account_id or "").strip()
+        if not account:
+            return None, account
+        if account in (".", "..") or re.search(r'[/\\:\x00]', account):
+            raise QmtPythonRuntimeError("Invalid QMT account identifier")
+        name = hashlib.sha256(account.encode("utf-8")).hexdigest() + ".json"
+        return self.state_dir / "pending_accounts" / name, account
+
+    def pending_account_switch(self, *, account_id=None):
+        path, account = self._pending_switch_path(account_id)
+        if path is None or not path.exists():
+            return None
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if (data.get("schema") != 1 or data.get("account_id") != account
+                    or data.get("runtime") not in ("py36", "py312")):
+                raise ValueError("invalid pending runtime")
+            return data
+        except (OSError, ValueError, AttributeError) as error:
+            raise QmtPythonRuntimeError("待应用的 QMT Python 配置无法读取，请检查本机运行环境记录") from error
+
+    def defer_account_switch(self, runtime, *, account_id=None):
+        """Remember an installed executor until the account's first offline start."""
+        runtime = _canonical_runtime(runtime)
+        path, account = self._pending_switch_path(account_id)
+        if path is None:
+            raise QmtPythonRuntimeError("account_id is required to switch QMT Python runtime")
+        with self._lock:
+            binding = self.validate_selection(runtime, account_id=account, allow_missing_account_config=True)
+            if not binding["runtimes"][runtime]["installed"]:
+                raise QmtPythonRuntimeError("QMT Python library is not installed: %s" % runtime)
+            data = {"schema": 1, "account_id": account, "runtime": runtime}
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = path.with_suffix(".tmp")
+            temporary.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            os.replace(temporary, path)
+        return data
+
     def _client_version(self):
         """Read the installed client's file version when Windows exposes it."""
         executable = self.bin_dir / "XtItClient.exe"
@@ -435,6 +474,7 @@ class QmtPythonRuntime:
             "runtime_selection": runtime_selection,
             "available_runtimes": available_runtimes,
             "configured_runtime": configured_runtime,
+            "pending_runtime": (self.pending_account_switch(account_id=account) or {}).get("runtime"),
             "selected_runtime": selected,
             "state": state,
             "python_library_downloaded": bool(selected_state and selected_state["installed"]),
@@ -688,6 +728,27 @@ class QmtPythonRuntime:
         return self.inspect(runtime, refresh_remote=False)
 
     def switch_account(self, runtime="py312", *, account_id=None):
+        with self._lock:
+            result = self._switch_account(runtime, account_id=account_id)
+            self.verify_account_runtime(runtime, account_id=account_id)
+            path, _ = self._pending_switch_path(account_id)
+            if path is not None and path.exists():
+                path.unlink()
+            return result
+
+    def verify_account_runtime(self, runtime, *, account_id=None):
+        """Read back the actual account selector and library path, without network access."""
+        runtime = _canonical_runtime(runtime)
+        binding = self.validate_selection(runtime, account_id=account_id)
+        text = Path(binding["config"]).read_text(encoding="utf-8")
+        match = re.search(r'<python\b[^>]*\blibs_path="([^"]*)"', text)
+        if (binding["configured_runtime"] != runtime or not match
+                or os.path.normcase(str(Path(match.group(1)).resolve()))
+                != os.path.normcase(str(self._target_dir(runtime).resolve()))):
+            raise QmtPythonRuntimeError("QMT Python 执行器配置核验失败，请重新应用所选运行环境")
+        return binding
+
+    def _switch_account(self, runtime="py312", *, account_id=None):
         runtime = _canonical_runtime(runtime)
         account = str(account_id if account_id is not None else self.account_id) if (account_id is not None or self.account_id is not None) else None
         if not account:
@@ -820,6 +881,8 @@ class QmtPythonRuntime:
                 "QMT is running; set restart=True before installing or activating a Python runtime")
         try:
             installed = self.inspect(runtime, refresh_remote=False) if reuse else self.install(runtime, package=package, progress_callback=progress_callback)
+            if deferred_account_config:
+                self.defer_account_switch(runtime, account_id=account_id)
             switched = None if deferred_account_config else (
                 self.switch_account(runtime, account_id=account_id)
                 if (account_id or self.account_id) else None
@@ -844,7 +907,7 @@ class QmtPythonRuntime:
                 "archive": str(archive) if archive else None, "reused_installed": reuse,
                 "installed": installed, "switched": switched, "restarted": restarted,
                 "account_config_required": deferred_account_config,
-                "message": ("运行库已安装；请先在 QMT 登录此账号，再重新检测并应用执行器。"
+                "message": ("运行库已安装，已记住所选执行器；保存绑定后将在首次登录生成配置并正常退出后自动应用。"
                              if deferred_account_config else "")}
 
     def _stop_for_switch(self):

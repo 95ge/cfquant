@@ -378,7 +378,7 @@ def test_startup_installs_only_when_version_differs(monkeypatch, tmp_path, insta
 def test_start_script_passes_dot_not_trailing_dp0():
     script = (Path(__file__).resolve().parents[2] / "start_cfquant.bat").read_text(encoding="utf-8")
 
-    assert '"%PYTHON_EXE%" "%CFQUANT_INSTALL_HELPER%" .' in script
+    assert '"%PYTHON_EXE%" "%CFQUANT_STARTUP_HELPER%" install . "%CFQUANT_INSTALL_HELPER%"' in script
     assert '"%PYTHON_EXE%" "%CFQUANT_INSTALL_HELPER%" "%~dp0"' not in script
 
 

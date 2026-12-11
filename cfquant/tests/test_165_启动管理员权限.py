@@ -200,6 +200,7 @@ def test_start_refuses_healthy_but_unprivileged_existing_service(tmp_path, start
         "if ($Mode -eq 'VerifyService') { Write-Host 'UNPRIVILEGED_SERVICE'; exit 1 }; exit 0\n",
         encoding='ascii')
     (tmp_path / 'cfquant').mkdir()
+    shutil.copyfile(ROOT / 'cfquant/_startup_progress.py', tmp_path / 'cfquant/_startup_progress.py')
     (tmp_path / 'cfquant' / '_editable_install.py').write_text('raise SystemExit(0)\n', encoding='ascii')
     (tmp_path / 'cfquant_web_server.py').write_text("raise RuntimeError('Must not launch a second service')\n", encoding='ascii')
     server = ThreadingHTTPServer(('127.0.0.1', 0), HealthyHandler)

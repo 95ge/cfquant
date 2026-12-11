@@ -4,6 +4,7 @@
 from __future__ import print_function
 
 import os
+import json
 import re
 import subprocess
 import sys
@@ -30,6 +31,11 @@ TOMLI_REQUIREMENT = "tomli>=1.1.0"
 MIN_PIP_VERSION = (21, 3)
 # pip 25.1 dropped Python 3.8. Only repair old installers; leave newer ones alone.
 PIP_BOOTSTRAP_REQUIREMENT = "pip>=21.3,<25.1"
+
+
+def startup_progress(message):
+    if os.environ.get("CFQUANT_START_PROGRESS") == "1":
+        print("[CFQUANT_STARTUP] " + json.dumps({"message": message}, ensure_ascii=True), flush=True)
 
 
 def _hidden_subprocess_kwargs():
@@ -277,6 +283,7 @@ def _run_pip_with_sources(command, project_root, timeout=180.0, output_limit=600
     attempts, outputs = [], []
     for candidate in commands:
         label = _pip_source_label(candidate)
+        startup_progress("正在安装或更新依赖 · 来源：%s（%s/%s）" % (label, len(attempts) + 1, len(commands)))
         if attempts:
             print("[INFO] pip source unavailable; trying %s" % label, flush=True)
         result = _run_pip_attempt(candidate, project_root, timeout=timeout,
@@ -328,6 +335,7 @@ def _pip_bootstrap_args(command):
 
 def _ensure_compatible_pip(command, project_root, timeout=180.0, output_limit=6000,
                            subprocess_kwargs=None):
+    startup_progress("正在检查 Python 安装工具")
     probe = _probe_pip_version(command[0], timeout, subprocess_kwargs)
     message = "pip version=%s python=%s" % (probe["version"] or "unavailable", command[0])
     if probe["compatible"]:
@@ -335,6 +343,7 @@ def _ensure_compatible_pip(command, project_root, timeout=180.0, output_limit=60
 
     outputs, attempts = [message], []
     if probe["version"]:
+        startup_progress("正在升级 Python 安装工具")
         print("[INFO] %s; upgrading pip before installing project packages." % message, flush=True)
         upgrade = _run_pip_with_sources(
             _pip_bootstrap_args(command), project_root, timeout, output_limit, subprocess_kwargs)
@@ -734,6 +743,7 @@ def reconcile_startup_frida(project_root, python_exe):
     This launcher runs before Web/Frida loads. Failed optional repair must not
     prevent manual QMT use; the native worker also checks before importing.
     """
+    startup_progress("正在检查 QMT 自动登录组件")
     report = report_startup_dependencies(python_exe) or {}
     if os.environ.get("CFQUANT_QMT_AUTOMATION", "1").lower() in ("0", "false", "off"):
         return
@@ -754,6 +764,7 @@ def reconcile_startup_frida(project_root, python_exe):
 
 
 def ensure_cfquant_installed(project_root, python_exe=None):
+    startup_progress("正在核对项目版本和 Python 环境")
     project_root = Path(project_root).resolve()
     if not (project_root / "pyproject.toml").is_file():
         print("[ERROR] pyproject.toml not found: %s" % project_root, file=sys.stderr)
@@ -781,11 +792,13 @@ def ensure_cfquant_installed(project_root, python_exe=None):
     installed = installed_package_version(python_exe)
     print("cfquant installed=%s project=%s" % (installed or "missing", expected))
     if installed == expected:
+        startup_progress("项目版本一致，跳过安装")
         print("Package versions match; skip installation.")
         reconcile_startup_frida(project_root, python_exe)
         return 0
 
     command = editable_install_args(project_root, python_exe)
+    startup_progress("准备安装项目 %s；首次运行或升级需要下载依赖" % expected)
     print("Installed %s version differs from the project; installing the current project source." % PACKAGE_NAME)
     print("Running: %s" % subprocess.list2cmdline(command))
     completed = run(command, project_root)

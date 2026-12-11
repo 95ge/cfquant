@@ -280,10 +280,12 @@ def test_preinstalled_runtime_without_account_config_can_save_after_selection(pa
     expect(page.locator('#bindingPythonRuntimeDownloadBtn')).to_be_disabled()
     saved = []
     page.route('**/api/account-config', lambda route: (
-        saved.append(route.request.post_data_json), route.fulfill(json={'ok': True, 'data': {'account': route.request.post_data_json}})))
+        saved.append(route.request.post_data_json), route.fulfill(json={'ok': True, 'data': {
+            'account': route.request.post_data_json, 'qmt_python_choices': route.request.post_data_json.get('qmt_python_choices')}})))
     page.locator('#bindingForm [type="submit"]').click()
     page.wait_for_function("document.querySelector('#bindingDialogOverlay').classList.contains('hidden')")
     assert len(saved) == 1
+    assert saved[0]['qmt_python_choices'][role] == 'py36'
     assert not page.evaluate('state.bindingPythonRuntimeChoiceDirty')
     assert not errors
 
@@ -305,4 +307,31 @@ def test_deferred_choice_requires_switch_when_account_config_becomes_available(p
         submitBindingForm({preventDefault() {}, currentTarget: document.querySelector('#bindingForm')});
     }""")
     expect(page.locator('#bindingSaveStatus')).to_contain_text('尚未应用')
+    assert not errors
+
+
+def test_pending_version_is_restored_after_page_reopen(page, frontend_url):
+    status = runtime_status(config_exists=False, py312_installed=True)
+    status['binding']['runtimes']['py36']['installed'] = True
+    status['binding']['pending_runtime'] = 'py36'
+    errors = open_runtime(page, frontend_url, status)
+    expect(page.locator('#bindingPythonRuntimeSelect')).to_have_value('py36')
+    expect(page.locator('#bindingPythonRuntimeChoiceHint')).to_contain_text('自动')
+    assert not errors
+
+
+def test_preinstalled_choice_requires_backend_acknowledgement(page, frontend_url):
+    status = runtime_status(config_exists=False, py312_installed=True)
+    errors = open_runtime(page, frontend_url, status)
+    page.evaluate("""() => {
+        document.querySelector('#bindingQmtAutoLogin').checked = false;
+        fillQmtStrategySettings('binding', {enabled: false});
+    }""")
+    saved = []
+    page.route('**/api/account-config', lambda route: (
+        saved.append(route.request.post_data_json), route.fulfill(json={'ok': True, 'data': {'account': route.request.post_data_json}})))
+    page.locator('#bindingForm [type="submit"]').click()
+    expect(page.locator('#bindingSaveStatus')).to_contain_text('所选 Python 版本未被后端确认')
+    assert saved[0]['qmt_python_choices'] == {'normal': 'py312'}
+    expect(page.locator('#bindingDialogOverlay')).to_be_visible()
     assert not errors

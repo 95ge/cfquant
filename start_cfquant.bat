@@ -1,6 +1,7 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
 cd /d "%~dp0"
+echo [1/4] Checking administrator permissions and Python...
 
 rem Hidden automation callers can explicitly skip the final display delay.
 for %%A in (%*) do if /i "%%~A"=="--no-pause" set "CFQUANT_START_NO_PAUSE=1"
@@ -85,6 +86,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
+set "CFQUANT_STARTUP_HELPER=%~dp0cfquant\_startup_progress.py"
 call :ensure_cfquant_package
 if errorlevel 1 (
     echo [ERROR] cfquant package version check or installation failed.
@@ -108,10 +110,10 @@ set "CFQUANT_WEB_PORT=%WEB_PORT%"
 if not defined CFQUANT_START_REUSE_WAIT_SECONDS set "CFQUANT_START_REUSE_WAIT_SECONDS=10"
 call :log "web stdout/stderr run logs stdout=%WEB_STDOUT% stderr=%WEB_STDERR%"
 
-echo Starting cfquant web dashboard on port %WEB_PORT%...
+echo [3/4] Starting cfquant web dashboard on port %WEB_PORT%...
 echo Logs:
-echo   %WEB_STDOUT%
-echo   %WEB_STDERR%
+echo   "%WEB_STDOUT%"
+echo   "%WEB_STDERR%"
 echo Center A owns TCP distribution, QMT pipes and application workers; the web display is optional.
 call :log "starting web dashboard port=%WEB_PORT%"
 
@@ -202,7 +204,7 @@ if not exist "%CFQUANT_INSTALL_HELPER%" (
     set "CFQUANT_INSTALL_HELPER="
     exit /b 1
 )
-"%PYTHON_EXE%" "%CFQUANT_INSTALL_HELPER%" . >>"%START_LOG%" 2>&1
+"%PYTHON_EXE%" "%CFQUANT_STARTUP_HELPER%" install . "%CFQUANT_INSTALL_HELPER%" "%START_LOG%"
 if errorlevel 1 (
     call :log "cfquant package check or installation failed"
     set "CFQUANT_INSTALL_HELPER="
@@ -236,7 +238,8 @@ exit /b %PORT_RESULT%
 :wait_for_cfquant_web
 set "CFQUANT_START_PORT=%~1"
 set "CFQUANT_START_WAIT=%~2"
-powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$port=[int]$env:CFQUANT_START_PORT; $wait=[int]$env:CFQUANT_START_WAIT; $deadline=(Get-Date).AddSeconds($wait); $url='http://127.0.0.1:' + $port + '/api/health'; while ((Get-Date) -lt $deadline) { if ($env:CFQUANT_START_PID_FILE -and (Test-Path -LiteralPath $env:CFQUANT_START_PID_FILE)) { $childId=[int]([IO.File]::ReadAllText($env:CFQUANT_START_PID_FILE)); if (-not (Get-Process -Id $childId -ErrorAction SilentlyContinue)) { Write-Output ('[ERROR] Web service exited before readiness (PID=' + $childId + ').'); exit 1 } }; try { $req=[Net.WebRequest]::Create($url); $req.Method='GET'; $req.Timeout=1000; $req.ReadWriteTimeout=1000; $req.UserAgent='cfquant-start'; $res=$req.GetResponse(); try { if ([int]$res.StatusCode -eq 200) { $reader=[IO.StreamReader]::new($res.GetResponseStream(), [Text.Encoding]::UTF8); $content=$reader.ReadToEnd(); $reader.Close(); $payload=$content | ConvertFrom-Json; if ($payload.ok -eq $true -and $payload.data.status -eq 'ok') { exit 0 } } } finally { $res.Close() } } catch {}; Start-Sleep -Milliseconds 500 }; exit 1"
+rem Read /api/health in a lightweight Python helper while showing elapsed time.
+"%PYTHON_EXE%" "%CFQUANT_STARTUP_HELPER%" wait %CFQUANT_START_PORT% %CFQUANT_START_WAIT% "%START_LOG%"
 set "WAIT_RESULT=0"
 if errorlevel 1 set "WAIT_RESULT=1"
 if defined CFQUANT_START_PID_FILE del /q "%CFQUANT_START_PID_FILE%" >nul 2>nul
@@ -253,10 +256,10 @@ exit /b 0
 :show_logs
 echo.
 echo ===== startup log =====
-if exist "%START_LOG%" powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "Get-Content -LiteralPath $env:START_LOG -Tail 40 -ErrorAction SilentlyContinue"
+if exist "%START_LOG%" powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "Get-Content -LiteralPath $env:START_LOG -Encoding UTF8 -Tail 40 -ErrorAction SilentlyContinue"
 echo.
 echo ===== stderr log =====
-if exist "%WEB_STDERR%" powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "Get-Content -LiteralPath $env:WEB_STDERR -Tail 80 -ErrorAction SilentlyContinue"
+if exist "%WEB_STDERR%" powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "Get-Content -LiteralPath $env:WEB_STDERR -Encoding UTF8 -Tail 80 -ErrorAction SilentlyContinue"
 echo.
 exit /b 0
 
@@ -276,9 +279,9 @@ powershell -NoProfile -NonInteractive -Command "Start-Sleep -Seconds 5"
 exit /b 0
 
 :log
-set "CFQUANT_LOG_TS="
-for /f "usebackq delims=" %%T in (`powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "Get-Date -Format 'yyyy-MM-ddTHH:mm:ss'"`) do set "CFQUANT_LOG_TS=%%T"
-if not defined CFQUANT_LOG_TS set "CFQUANT_LOG_TS=%time%"
->>"%START_LOG%" echo [%CFQUANT_LOG_TS%] %~1
-set "CFQUANT_LOG_TS="
+set "CFQUANT_LOG_MESSAGE=%~1"
+setlocal EnableDelayedExpansion
+>>"!START_LOG!" echo([!date! !time!] !CFQUANT_LOG_MESSAGE!
+endlocal
+set "CFQUANT_LOG_MESSAGE="
 exit /b 0

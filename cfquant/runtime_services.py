@@ -12489,8 +12489,10 @@ def start_qmt_processes_for_request(body):
                 if launch.get("error"):
                     raise RuntimeError(launch["error"])
             else:
-                QMT_STRATEGIES.prepare_for_start(paths["bin_dir"])
-                launch = _qmt_auto_login_start_xtitclient(paths, use_link=False)
+                with QMT_AUTO_LOGIN_LOCK:
+                    _qmt_apply_pending_python_runtime({}, paths)
+                    QMT_STRATEGIES.prepare_for_start(paths["bin_dir"])
+                    launch = _qmt_auto_login_start_xtitclient(paths, use_link=False)
             time.sleep(0.5)
         after = qmt_process_snapshot(configured)
         results.append({
@@ -12873,6 +12875,37 @@ def _qmt_bootstrap_graceful_exit(row, paths, pid, should_cancel=lambda: False, t
         backend.close()
 
 
+def _qmt_apply_pending_python_runtime(row, paths, *, require_config=False):
+    """Apply only this terminal's saved account choices, while it is stopped."""
+    accounts = {str(row.get("account_id") or "")}
+    accounts.update(item["account_id"] for item in _qmt_terminal_trading_accounts(paths["bin_dir"]))
+    pending, deferred, configs = [], False, {}
+    for account in sorted(accounts - {""}):
+        manager = QmtPythonRuntime(paths["bin_dir"], account_id=account)
+        choice = manager.pending_account_switch()
+        if not choice:
+            continue
+        runtime = choice["runtime"]
+        binding = manager.validate_selection(runtime, allow_missing_account_config=not require_config)
+        if not binding["runtimes"][runtime]["installed"]:
+            raise RuntimeError("所选 QMT Python 运行库缺失，请重新下载后启动")
+        if not binding["config_exists"]:
+            deferred = True
+            continue
+        config_key = os.path.normcase(binding["config"])
+        if config_key in configs and configs[config_key] != runtime:
+            raise RuntimeError("同一 QMT 登录用户的 Python 选择不一致，请统一所选运行环境后重试")
+        configs[config_key] = runtime
+        pending.append((manager, runtime))
+    switched = []
+    if pending:
+        if _qmt_auto_login_processes(paths["bin_dir"], strict=True):
+            raise RuntimeError("QMT 尚未退出，不能应用 Python 执行器配置")
+        for manager, runtime in pending:
+            switched.append(manager.switch_account(runtime))
+    return {"pending": deferred, "switched": switched}
+
+
 def _qmt_complete_strategy_bootstrap(row, paths, pid, should_cancel):
     """Continue the saved binding after its first successful automatic login."""
     def phase(name, message):
@@ -12891,7 +12924,7 @@ def _qmt_complete_strategy_bootstrap(row, paths, pid, should_cancel):
         _qmt_bootstrap_graceful_exit(row, paths, pid, should_cancel=should_cancel)
         # Serialize offline configuration and the second launch with other starts.
         with QMT_AUTO_LOGIN_LOCK:
-            if not phase("configuring", "正在自动识别策略账户并配置 QMT 模型"):
+            if not phase("configuring", "正在配置所选 Python 执行器和 QMT 策略账户"):
                 return
             preparation = QMT_STRATEGIES.prepare_for_start(paths["bin_dir"]) or {}
             if preparation.get("waiting_account"):
@@ -13148,7 +13181,19 @@ def _qmt_component_login_worker(row, paths, pid, config_path):
             return
         if not should_cancel():
             bootstrap_phase = _qmt_auto_login_saved_session(row).get("strategy_bootstrap_phase")
-            if bootstrap_phase == "restarting" and updates.get("login_succeeded"):
+            if updates.get("login_succeeded"):
+                try:
+                    for switched in paths.get("python_runtime_switches", []):
+                        manager = QmtPythonRuntime(paths["bin_dir"], account_id=switched["account_id"])
+                        try:
+                            manager.verify_account_runtime(switched["runtime"])
+                        except Exception:
+                            # Retain the requested version for the next explicit start.
+                            manager.defer_account_switch(switched["runtime"])
+                            raise
+                except Exception as error:
+                    updates.update(error=str(error), message=str(error), state="python_runtime_error")
+            if bootstrap_phase == "restarting" and updates.get("login_succeeded") and not updates.get("error"):
                 updates.update(strategy_bootstrap_phase="complete", strategy_bootstrap_error="",
                                message="QMT 首次初始化已完成，已重新登录，等待托管策略连接")
             elif bootstrap_phase in ("waiting_login", "restarting") and updates.get("error"):
@@ -13160,7 +13205,8 @@ def _qmt_component_login_worker(row, paths, pid, config_path):
                 updates["message"] += "；" + updates["strategy_deploy_message"]
             _qmt_auto_login_update_session(row, updates)
     try:
-        if paths.get("strategy_bootstrap_pending") and updates.get("login_succeeded") and not should_cancel():
+        if (paths.get("strategy_bootstrap_pending") and updates.get("login_succeeded")
+                and not updates.get("error") and not should_cancel()):
             _qmt_complete_strategy_bootstrap(row, paths, pid, should_cancel)
     finally:
         with QMT_AUTO_LOGIN_LOCK:
@@ -13344,7 +13390,11 @@ def _qmt_auto_login_apply_for_target(row, request=None, restart=False, reason="s
                 raise RuntimeError("旧 QMT 进程未完全退出，已停止重启，避免重复启动")
             launch = None
             preparation = {}
+            python_preparation = {}
             if not running:
+                python_preparation = _qmt_apply_pending_python_runtime(
+                    row, paths, require_config=reason == "strategy-bootstrap-final")
+                paths["python_runtime_switches"] = python_preparation["switched"]
                 if (requested_restart and os.path.exists(paths.get("exe_path") or "")
                         and (row.get("qmt_strategy") or {}).get("enabled")):
                     # A manual or scheduled QMT restart must rebuild the
@@ -13403,7 +13453,9 @@ def _qmt_auto_login_apply_for_target(row, request=None, restart=False, reason="s
             result["login_state"] = login_state
             result["strategy_deploy_deferred"] = bool(preparation.get("waiting_account"))
             # Runtime installation owns its own stop/switch/start sequence.
-            bootstrap_pending = (result["strategy_deploy_deferred"]
+            result["python_runtime_pending"] = bool(python_preparation.get("pending"))
+            result["python_runtime_switches"] = python_preparation.get("switched", [])
+            bootstrap_pending = ((result["strategy_deploy_deferred"] or result["python_runtime_pending"])
                                  and settings["auto_fill_credentials"] and not manual_reason
                                  and not reason.startswith("python-runtime-bootstrap-")
                                  and reason != "strategy-bootstrap-final")
@@ -13412,8 +13464,10 @@ def _qmt_auto_login_apply_for_target(row, request=None, restart=False, reason="s
                                                    "restarting" if reason == "strategy-bootstrap-final" else "")
             result["strategy_bootstrap_error"] = ""
             result["strategy_deploy_message"] = (
-                "正在自动完成首次登录、正常退出、识别策略账户和重新启动，请保持 cfquant 运行"
+                "正在自动完成首次登录、正常退出、应用 Python 执行器和策略配置，再重新启动，请保持 cfquant 运行"
                 if bootstrap_pending else
+                "所选 Python 执行器等待首次登录生成配置；请完成登录并正常退出，再从绑定页面启动以自动应用"
+                if result["python_runtime_pending"] else
                 "策略部署等待 QMT 登录生成账号绑定键；首次登录后请正常退出 QMT，再重新启动以完成部署"
                 if result["strategy_deploy_deferred"] else "")
             if manual_reason:
@@ -16423,11 +16477,33 @@ def ensure_account_runtime(mode):
     return results
 
 
+def _qmt_binding_python_choices(body):
+    """Validate both terminal choices before any binding save or process stop."""
+    choices = body.get("qmt_python_choices") or {}
+    if not isinstance(choices, dict) or set(choices) - {"normal", "trade"}:
+        raise ValueError("QMT Python 选择必须按 normal/trade 指定")
+    account = str(body.get("account_id") or "").strip()
+    plans = []
+    for role, runtime in choices.items():
+        directory = (body.get("qmt_dir") or body.get("python_dir")) if role == "normal" else body.get("qmt_trade_dir")
+        if not account or not directory or runtime not in ("py36", "py312"):
+            raise ValueError("QMT Python 选择需要有效的账号、对应目录和运行环境")
+        if role == "trade" and not is_advanced_transport_mode(body.get("mode")):
+            raise ValueError("交易端 Python 选择仅适用于高级模式")
+        manager = QmtPythonRuntime(qmt_root(directory), account_id=account)
+        binding = manager.validate_selection(runtime, allow_missing_account_config=True)
+        if not binding["runtimes"][runtime]["installed"]:
+            raise ValueError("所选 QMT Python 运行库尚未安装，请先下载")
+        plans.append((manager, runtime))
+    return plans
+
+
 @serialized_account_configuration
 @qmt_binding_transaction
 def save_account_runtime_config(body):
     body = body or {}
     WEB_CONFIG.validate_account_auto_login(body)
+    python_choices = _qmt_binding_python_choices(body)
     # Check every configured QMT instance before writing config files or injecting strategies.
     qmt_process_preflight(body=body)
     account_id = str(body.get("account_id") or "").strip()
@@ -16467,6 +16543,8 @@ def save_account_runtime_config(body):
         notification_webhook=body.get("notification_webhook") if "notification_webhook" in body else None,
     )
     row_enabled = account_config_is_enabled(row)
+    for manager, runtime in python_choices:
+        manager.defer_account_switch(runtime)
     qmt_core_deploy = auto_deploy_qmt_core_for_account(
         row,
         enabled=row_enabled and parse_config_bool(body.get("auto_deploy_qmt_core"), True),
@@ -16494,6 +16572,7 @@ def save_account_runtime_config(body):
         "qmt_strategy_deploy": qmt_strategy_deploy,
         "qmt_auto_login": qmt_auto_login,
         "qmt_python_runtime": qmt_python_runtime,
+        "qmt_python_choices": dict(body.get("qmt_python_choices") or {}),
         "runtime": runtime,
         "setup": WEB_CONFIG.setup_info(),
         "account_pairs": WEB_CONFIG.account_pairs(),

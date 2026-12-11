@@ -43,12 +43,15 @@ def test_health_wait_stops_when_launched_process_exits(tmp_path):
     pid_file.write_text('2147483647', encoding='ascii')
     env = os.environ.copy()
     env['CFQUANT_START_PID_FILE'] = str(pid_file)
+    env['PYTHON_EXE'] = sys.executable
+    env['CFQUANT_STARTUP_HELPER'] = str(ROOT / 'cfquant/_startup_progress.py')
+    env['START_LOG'] = str(tmp_path / 'startup.log')
     result = subprocess.run(
         ['cmd.exe', '/d', '/c', str(script), '1', '90'],
         env=env, capture_output=True, timeout=15,
     )
     assert result.returncode == 1, result.stdout
-    assert b'Web service exited before readiness' in result.stdout
+    assert '后台进程已退出' in result.stdout.decode('utf-8')
     assert not pid_file.exists()
 
 

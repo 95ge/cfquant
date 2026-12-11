@@ -1,4 +1,4 @@
-const FRONTEND_VERSION = '0.2.96';
+const FRONTEND_VERSION = '0.2.97';
 
 const state = {
   accountId: '',
@@ -11472,6 +11472,8 @@ function bindingPythonRuntimeBinding(status = state.bindingPythonRuntime) {
 
 function preferredBindingPythonRuntime(status) {
   const binding = bindingPythonRuntimeBinding(status);
+  if (['py36', 'py312'].includes(binding.pending_runtime)
+      && (binding.pending_runtime === 'py36' || binding.py312_supported)) return binding.pending_runtime;
   if (binding.py312_supported && binding.runtimes?.py312?.installed) return 'py312';
   if (binding.runtimes?.py36?.installed) return 'py36';
   return binding.py312_supported ? 'py312' : 'py36';
@@ -11537,7 +11539,7 @@ function renderBindingPythonRuntimeProgress() {
   meta.textContent = `${phaseText}${percent === null ? '' : `，${percent.toFixed(0)}%`}${bytes}${speedText}${etaText}`;
   const deferred = state.bindingPythonRuntimeDeferred || !!data.result?.account_config_required;
   text.textContent = data.error || (phase === 'done'
-    ? (deferred ? '运行库已安装，可以保存绑定；首次登录 QMT 后重新检测并应用执行器' : '执行器已配置，QMT 重启流程已完成')
+    ? (deferred ? '运行库已安装，可以保存绑定；所选版本将在首次登录生成配置并正常退出后自动应用，再次启动时生效' : '执行器已配置，QMT 重启流程已完成')
     : phaseText);
 }
 
@@ -11613,8 +11615,8 @@ function renderBindingPythonRuntimeStatus(status = state.bindingPythonRuntime, e
     choiceHint.textContent = !accountId ? '填写账号后可配置执行器；请使用已在此 QMT 登录过的账号。'
       : '未找到可读的账号配置，请先在该 QMT 登录此账号一次，再重新检测。';
   } else if (missingAccountConfig) {
-    choiceHint.textContent = installedBeforeLogin ? '运行库已安装，可以保存绑定；登录此 QMT 后重新检测并应用所选执行器。'
-      : '账号尚未在此 QMT 登录，可先下载运行库；登录后重新检测并应用所选执行器。';
+    choiceHint.textContent = installedBeforeLogin ? '运行库已安装，可以保存绑定；首次自动登录后会正常退出、应用所选 Python 版本并再次启动。手动登录时，请完成登录并正常退出，再从绑定页面启动。'
+      : '账号尚未在此 QMT 登录，可先下载运行库；保存绑定后会记住所选版本，在首次登录生成配置后自动应用。';
   } else if (binding.selected_runtime) {
     choiceHint.textContent = `当前配置：${bindingPythonRuntimeName(binding.selected_runtime)}。`
       + (ready ? '已就绪。' : '点击下方按钮应用所选执行器，完成后会重启此 QMT。');
@@ -11920,6 +11922,13 @@ async function submitBindingForm(event) {
     return;
   }
   storeBindingPythonRuntimeContext();
+  const pythonChoices = {};
+  runtimeTargets.forEach(target => {
+    const cached = state.bindingPythonRuntimeContexts[bindingPythonRuntimeTargetKey(target)];
+    if (cached && !cached.error && bindingPythonRuntimeSelection(cached.status, cached.choice).installedBeforeLogin) {
+      pythonChoices[target.role] = cached.choice;
+    }
+  });
   const pendingRuntime = runtimeTargets.find(target => state.bindingPythonRuntimeContexts[bindingPythonRuntimeTargetKey(target)]?.dirty);
   if (pendingRuntime) {
     $('bindingPythonRuntimeTarget').value = pendingRuntime.role;
@@ -12031,10 +12040,14 @@ async function submitBindingForm(event) {
       market_bridges: marketBridges,
       qmt_strategy: strategySettings,
       qmt_runtime: normalizeTransportMode(mode) === 'socket' ? undefined : qmtRuntime,
+      qmt_python_choices: Object.keys(pythonChoices).length ? pythonChoices : undefined,
       qmt_vm: qmtVm,
       notification_webhook: notificationWebhook,
     });
     const responseAccount = data.account && typeof data.account === 'object' ? data.account : {};
+    if (Object.entries(pythonChoices).some(([role, runtime]) => data.qmt_python_choices?.[role] !== runtime)) {
+      throw new Error('所选 Python 版本未被后端确认，请重启 CFQuant 后重新保存绑定。');
+    }
     if (notificationWebhook.enabled && (!responseAccount.notification_webhook?.enabled
         || !responseAccount.notification_webhook?.url_configured
         || responseAccount.notification_webhook?.provider !== notificationWebhook.provider)) {
