@@ -1,0 +1,95 @@
+#algorithmTrading {
+  min-width: 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+#algorithmTrading [hidden] { display: none !important; }
+#algorithmTrading :is(h3, h4, dl, dd) { margin: 0; }
+#algorithmTrading h3 { font-size: 16px; line-height: 24px; }
+#algorithmTrading h4 { font-size: 14px; padding: 20px 0 10px; }
+#algorithmTrading :is(input, select, button) { font-size: 13px; min-width: 0; }
+#algorithmTrading :is(input, select):not([type=checkbox], [type=radio]) { width: 100%; height: 36px; }
+#algorithmTrading input:read-only:not([type=radio],[type=checkbox]) { background: var(--surface-2, #f3f6fa); color: var(--muted); }
+#algorithmTrading input[type=checkbox] { width: 15px; height: 15px; padding: 0; min-height: 0; margin: 0; accent-color: var(--accent); }
+#algorithmTrading :is(summary, button, select) { cursor: pointer; }
+#algorithmTrading :is(button, select, input, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#algorithmTrading :is(.algo-top, .algo-tools, .algo-heading, .algo-actions) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+}
+#algorithmTrading .algo-top { padding-bottom: 14px; }
+#algorithmTrading .algo-top label, #algorithmTrading .algo-check { display: flex; align-items: center; gap: 8px; white-space: nowrap; min-width: 0; }
+#algorithmTrading .algo-top > label { flex: 1 1 300px; max-width: 490px; }
+#algorithmTrading .algo-tools { color: var(--muted); font-size: 12px; }
+#algoRefresh { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; }
+#algorithmTrading .algo-workspace { display: grid; grid-template-columns: minmax(295px, 32%) minmax(0, 1fr); background: var(--panel); border-block: 1px solid var(--line); }
+#algoForm, .algo-tasks { min-width: 0; padding: 18px; }
+#algoForm { border-right: 1px solid var(--line); }
+#algoFields { border: none; display: grid; grid-template-columns: minmax(0,1fr); gap: 14px; min-width: 0; padding: 0; margin: 16px 0 0; }
+#algoFields label, #algoFields .algo-pair > div { display: grid; min-width: 0; gap: 6px; font-size: 12px; color: var(--muted); }
+#algoFields .algo-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+#algoFields .algo-segment { display: flex; height: 36px; }
+#algoFields .algo-segment label { position: relative; flex: 1; cursor: pointer; }
+#algoFields .algo-segment input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+#algoFields .algo-segment span { display: grid; place-items: center; font-size: 13px; font-weight: 600; border: 1px solid var(--line); }
+#algoFields .algo-segment label:first-child span { border-radius: 5px 0 0 5px; }
+#algoFields .algo-segment label:last-child span { border-radius: 0 5px 5px 0; }
+#algoFields .algo-segment label + label { margin-left: -1px; }
+#algoFields .algo-segment input:checked + span { z-index: 1; background: var(--accent); color: white; border-color: transparent; }
+#algoFields .algo-segment input:focus-visible + span { outline: 2px solid var(--text); outline-offset: 2px; }
+#algoFields .algo-side input[value="23"]:checked + span { background: var(--danger); }
+#algoFields .algo-side input[value="24"]:checked + span { background: var(--good); }
+#algoFields details { border-top: 1px solid var(--line); padding-top: 12px; }
+#algoFields details label { margin-top: 10px; }
+#algoFields .algo-estimate { font-size: 12px; line-height: 1.6; color: var(--muted); }
+#algoPreview { height: 40px; }
+#algoCount { color: var(--muted); font-weight: normal; }
+#algorithmTrading #algoFilter { width: auto; }
+#algoList { max-height: 290px; margin-top: 12px; }
+#algorithmTrading .algo-scroll { max-height: 320px; overflow: auto; scrollbar-gutter: stable; }
+#algorithmTrading table { min-width: 100%; width: 100%; table-layout: auto; border-collapse: collapse; }
+#algorithmTrading :is(td,th) { white-space: nowrap; padding: 10px; text-align: left; font-size: 12px; border-bottom: 1px solid var(--line); }
+#algorithmTrading th { background: var(--surface-2, #f4f7fa); color: var(--muted); position: sticky; top: 0; z-index: 1; font-weight: 500; }
+#algoList tbody tr { cursor: pointer; }
+#algoList tbody tr:hover, #algoList .is-selected { background: color-mix(in srgb, var(--accent) 7%, var(--panel)); }
+#algoList .is-selected td:first-child { box-shadow: inset 3px 0 var(--accent); }
+#algoList td button { background: none; height: auto; min-height: 0; border: 0; color: var(--text); padding: 0; font-weight: 600; }
+#algoList td small { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; }
+#algoList progress { display: block; width: 100%; height: 6px; margin-top: 6px; accent-color: var(--accent); }
+#algoList :is([data-status=WAITING_MARKET],[data-status=PAUSED],[data-status=CANCELLING]) { color: var(--warn); }
+#algoList :is([data-status=RUNNING],[data-status=COMPLETED]) { color: var(--good); }
+#algoList [data-status=FAILED], #algorithmTrading [data-op=cancel] { color: var(--danger); }
+#algoDetail { margin-top: 20px; }
+#algorithmTrading .algo-id { margin: 6px 0 12px; font: 12px/1.5 monospace; overflow-wrap: anywhere; color: var(--muted); }
+#algorithmTrading .algo-empty { text-align: center; color: var(--muted); padding: 36px 0; }
+#algorithmTrading .algo-notice, #algoMessage { border-left: 3px solid currentColor; padding: 8px 12px; margin: 0 0 12px; color: var(--warn); background: var(--panel); overflow-wrap: anywhere; line-height: 1.6; }
+#algoMessage { color: var(--good); }
+#algoMessage.algo-danger { color: var(--danger); }
+#algoDetail dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px,1fr)); gap: 14px; padding: 14px 0; border-block: 1px solid var(--line); }
+#algorithmTrading dt { font-size: 12px; color: var(--muted); }
+#algoDetail dd { margin-top: 5px; font-weight: 600; overflow-wrap:anywhere; }
+#algoConfirm { color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; width: min(460px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); margin: auto; padding: 20px; overflow: auto; }
+#algoConfirm::backdrop { background: rgb(15 23 42 / 48%); }
+#algoConfirm dl { margin: 16px 0; }
+#algoConfirm dl > div { display: grid; grid-template-columns: 110px minmax(0,1fr); gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+#algoConfirm dd { text-align: right; overflow-wrap: anywhere; }
+#algoConfirm p { line-height: 1.6; color: var(--muted); }
+#algoConfirm .algo-actions { justify-content: flex-end; }
+@media (max-width: 1050px) {
+  #algorithmTrading .algo-workspace { grid-template-columns: minmax(0,1fr); }
+  #algoForm { border-right: 0; border-bottom: 1px solid var(--line); }
+  #algoFields { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  #algoFields > :is(.algo-segment, details, button, .algo-estimate) { grid-column: 1/-1; }
+}
+@media (max-width: 720px) {
+  #algoFields { grid-template-columns: minmax(0,1fr); }
+  #algoForm, .algo-tasks { padding: 14px 10px; }
+  #algorithmTrading .algo-tools { width: 100%; gap: 6px; }
+  #algorithmTrading .algo-tools #algoRefresh { width: 36px; flex-shrink: 0; }
+  #algorithmTrading .algo-actions button { width: auto; }
+  #algoFields :is(input,select) { max-width: 100%; }
+}

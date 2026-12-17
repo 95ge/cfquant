@@ -1,0 +1,223 @@
+/* System settings: shared navigation, form rhythm and responsive layout. */
+body[data-view="settings"] .toolbar { display: none; }
+
+.settings-panel { --settings-muted: #5b6b7d; }
+.settings-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 24px 28px;
+  border-bottom: 1px solid var(--line);
+}
+.settings-heading h2 { margin: 0; font-size: 21px; font-weight: 650; letter-spacing: -.4px; }
+.settings-heading p { margin: 6px 0 0; color: var(--settings-muted); font-size: 13px; }
+.settings-version {
+  flex-shrink: 0;
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  color: var(--settings-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.settings-layout { grid-template-columns: 208px minmax(0, 1fr); min-height: 650px; }
+.settings-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding: 22px 12px;
+  background: #f8fafc;
+}
+.settings-menu-group { display: grid; gap: 3px; }
+.settings-menu-group h3 {
+  margin: 0 12px 5px;
+  color: var(--settings-muted);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: .6px;
+}
+.settings-menu-item {
+  position: relative;
+  min-height: 53px;
+  gap: 3px;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  box-shadow: none;
+}
+.settings-menu-item strong { font-size: 13px; font-weight: 550; }
+.settings-menu-item span { color: var(--settings-muted); font-size: 11px; }
+.settings-menu-item:hover { border-color: transparent; background: #edf1f6; }
+.settings-menu-item.active { border-color: transparent; background: #e9f1ff; }
+.settings-menu-item.active::before {
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  left: 0;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--primary, #1f6feb);
+  content: "";
+}
+.settings-menu-item.active strong { color: #175bbd; font-weight: 650; }
+.settings-menu-footnote {
+  margin: auto 10px 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  color: var(--settings-muted);
+  font-size: 11px;
+  line-height: 1.8;
+}
+.settings-menu-footnote button {
+  display: block;
+  margin-top: 4px;
+  padding: 0;
+  height: auto;
+  min-height: 28px;
+  border: 0;
+  background: transparent;
+  color: #175bbd;
+  font-size: 12px;
+}
+.settings-mobile-nav { display: none; }
+.settings-section {
+  width: 100%;
+  max-width: 1100px;
+  min-width: 0;
+  padding: 30px 32px 36px;
+}
+.settings-section.active { display: grid; align-content: start; gap: 24px; }
+.settings-section[hidden] { display: none; }
+.settings-section .field[hidden] { display: none; }
+.settings-section > * { min-width: 0; }
+.settings-page-head { margin: 0; padding-bottom: 22px; border-bottom: 1px solid var(--line); }
+.settings-eyebrow { display: block; margin-bottom: 8px; color: var(--settings-muted); font-size: 11px; letter-spacing: .5px; }
+.settings-section .settings-page-head h3 { margin: 0 0 9px; color: var(--text); font-size: 24px; font-weight: 650; line-height: 1.3; letter-spacing: -.4px; }
+.settings-section .settings-page-head p { max-width: 740px; }
+.settings-section h4 { margin: 0; font-size: 14px; font-weight: 650; }
+.settings-section p { margin: 0; line-height: 1.8; }
+.settings-section .metric-note,
+.settings-section .settings-note,
+.settings-section .field small { color: var(--settings-muted); font-size: 12px; line-height: 1.8; white-space: normal; overflow-wrap: anywhere; }
+.settings-section :is(p, span)[role="status"]:empty { display: none; }
+.settings-section code { overflow-wrap: anywhere; }
+.settings-section :is(button, input, select, summary):focus-visible,
+.settings-menu button:focus-visible,
+.settings-mobile-nav select:focus-visible { outline: 2px solid #1f6feb; outline-offset: 3px; }
+.settings-section :is(input:not([type="checkbox"]):not([type="radio"]), select) { width: 100%; min-width: 0; min-height: 40px; }
+.settings-section input[type="checkbox"] { flex: 0 0 16px; width: 16px; height: 16px; accent-color: #1f6feb; }
+.settings-section .field { min-width: 0; gap: 7px; }
+.settings-section .field > span { color: #36465a; font-size: 12px; font-weight: 550; }
+.settings-section button { min-height: 36px; font-size: 12px; }
+.settings-section .toggle { gap: 8px; min-height: 40px; line-height: 1.6; white-space: normal; }
+.settings-section .form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.settings-section .server-settings-form,
+.settings-stacked-form { display: grid; align-content: start; gap: 18px; margin: 0; padding: 0; border: 0; }
+.settings-form-block { display: grid; align-content: start; gap: 14px; }
+.settings-section > .settings-form-block + .settings-form-block { padding-top: 24px; border-top: 1px solid var(--line); }
+.settings-section .server-access-summary {
+  gap: 18px;
+  margin: 0 0 6px;
+  padding: 18px 20px;
+  border: 0;
+  border-radius: 6px;
+  background: #f4f7fb;
+}
+.settings-section .server-access-summary strong { overflow: visible; font-size: 14px; line-height: 1.5; white-space: normal; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.settings-section .server-access-summary span { color: var(--settings-muted); }
+.settings-section .tcp-listener-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.settings-section .server-settings-grid { gap: 18px; }
+.settings-section .server-settings-grid .wide { grid-column: 1 / -1; }
+.settings-section .server-settings-groups { gap: 24px; }
+.settings-section .server-settings-group { gap: 16px; padding-top: 24px; }
+.settings-section .server-settings-group:first-child { padding-top: 0; }
+.settings-section .server-settings-actions { gap: 14px; padding-top: 20px; border-top: 1px solid var(--line); }
+.settings-section .server-settings-actions .metric-note { flex-basis: 100%; }
+.settings-section .server-action-buttons { flex-wrap: wrap; }
+.settings-section .server-url-row { grid-template-columns: minmax(0, 1fr) auto auto; }
+.settings-address-guide { display: flex; flex-wrap: wrap; gap: 8px 20px; color: var(--settings-muted); font-size: 11px; line-height: 1.8; }
+.settings-address-guide code { color: #36465a; }
+.settings-save-notice { padding: 14px 16px; border-left: 3px solid #b3cae9; background: #f7f9fc; }
+.settings-save-notice strong { color: #36465a; font-size: 12px; font-weight: 600; }
+.settings-save-notice p { margin-top: 4px; color: var(--settings-muted); font-size: 12px; }
+.settings-log-reader { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 14px 10px; }
+.settings-log-content { max-height: 420px; margin: 0; padding: 16px; overflow: auto; border: 1px solid var(--line); border-radius: 5px; background: #f8fafc; font-size: 12px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.settings-log-content:empty { display: none; }
+.settings-section .access-key-form { margin: 0; gap: 18px; }
+.settings-section .access-key-form > .field:first-of-type { grid-column: span 2; }
+.settings-section .access-key-form fieldset,
+.settings-section #remoteConnectionForm fieldset { padding: 14px 16px; border: 1px solid var(--line); border-radius: 5px; }
+.settings-section .access-key-table-wrap { margin: 0; }
+.settings-section .settings-disclosure,
+.settings-section .update-advanced,
+.settings-section .update-result-details { margin: 0; padding: 16px 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; }
+.settings-section summary { cursor: pointer; color: #36465a; font-size: 13px; font-weight: 600; line-height: 1.6; }
+.settings-disclosure summary span { margin-left: 12px; color: var(--settings-muted); font-size: 11px; font-weight: 400; }
+.settings-disclosure-body { display: grid; gap: 16px; padding-top: 18px; }
+.settings-section .access-key-legacy > p { margin: 16px 0; }
+.settings-section .api-keybar { grid-template-columns: minmax(0, 1fr) repeat(4, auto); padding: 0; border: 0; }
+.settings-section #apiKeyStatus { grid-column: 1 / -1; }
+.settings-section #remoteConnectionForm fieldset { display: grid; gap: 12px; min-width: 0; margin: 0; }
+.settings-section #remoteConnectionForm legend { padding: 0 6px; font-size: 12px; }
+.settings-section #remoteConnectionForm .checkbox-field { display: flex; align-items: center; gap: 8px; font-size: 13px; line-height: 1.7; }
+.settings-section #remoteConnectionForm .form-actions a { font-size: 12px; overflow-wrap: anywhere; }
+.settings-section .system-info-overview { gap: 0; padding: 18px 0; border-bottom: 1px solid var(--line); }
+.settings-section .system-info-primary { padding: 0 18px; border: 0; border-right: 1px solid var(--line); border-radius: 0; background: transparent; box-shadow: none; }
+.settings-section .system-info-primary:first-child { padding-left: 0; }
+.settings-section .system-info-primary:last-child { border-right: 0; }
+.settings-section .system-info-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.settings-section .system-info-card { padding: 16px 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; }
+.settings-section .system-info-card:last-child { border-bottom: 0; }
+.settings-section .update-lane { gap: 20px; padding: 0; border: 0; background: transparent; }
+.settings-section .update-status-row { padding: 0; border: 0; background: transparent; }
+.settings-section .update-safety-panel { border: 0; border-left: 3px solid #b3cae9; border-radius: 0; background: #f7f9fc; box-shadow: none; }
+.settings-section .update-rollback-row { padding: 20px 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; }
+.settings-section .profile-settings { grid-template-columns: 160px minmax(0, 1fr); gap: 28px; }
+.settings-section .profile-preview { padding: 12px 0; border: 0; background: transparent; }
+.settings-section .profile-preview img { width: 88px; height: 88px; box-shadow: none; }
+
+@media (max-width: 1180px) {
+  .settings-layout { grid-template-columns: 184px minmax(0, 1fr); }
+  .settings-section { padding: 26px 24px; }
+  .settings-section .server-access-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .settings-section .api-keybar { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .settings-section .api-keybar .field { grid-column: 1 / -1; }
+  .settings-section .profile-settings { grid-template-columns: minmax(0, 1fr); }
+  .settings-section .profile-preview { display: flex; gap: 18px; text-align: left; }
+}
+@media (max-width: 980px) {
+  .settings-layout { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+  .settings-menu { display: none; }
+  .settings-mobile-nav { display: grid; gap: 8px; padding: 18px 24px; border-bottom: 1px solid var(--line); background: #f8fafc; }
+  .settings-mobile-nav > span { color: var(--settings-muted); font-size: 12px; }
+  .settings-mobile-nav select { width: 100%; min-width: 0; min-height: 44px; font-size: 14px; }
+  .settings-heading { padding: 22px 24px; }
+  .settings-section .server-settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .settings-section .system-info-overview { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .settings-heading { align-items: flex-start; gap: 10px; padding: 20px 16px; }
+  .settings-heading h2 { font-size: 18px; }
+  .settings-heading p { font-size: 12px; line-height: 1.7; }
+  .settings-version { padding: 4px 6px; font-size: 11px; }
+  .settings-mobile-nav { padding: 14px 16px; }
+  .settings-section { padding: 24px 16px; }
+  .settings-section .settings-page-head h3 { font-size: 22px; }
+  .settings-section :is(button, input:not([type="checkbox"]):not([type="radio"]), select) { min-height: 44px; }
+  .settings-section .server-settings-grid,
+  .settings-section .access-key-form { grid-template-columns: minmax(0, 1fr); }
+  .settings-section .access-key-form > .field:first-of-type { grid-column: auto; }
+  .settings-section .server-access-summary { gap: 16px; padding: 16px; }
+  .settings-section .server-access-summary strong { font-size: 13px; }
+  .settings-section .server-url-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .settings-section .server-url-row .field { grid-column: 1 / -1; }
+  .settings-section .server-action-buttons { display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; }
+  .settings-section .form-actions > button { flex: 1 1 auto; }
+  .settings-section .form-actions > .metric-note { flex-basis: 100%; }
+  .settings-section .api-keybar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .settings-section .system-info-overview { grid-template-columns: minmax(0, 1fr); gap: 20px; padding-top: 0; }
+  .settings-section .system-info-primary { padding: 0; border: 0; }
+  .settings-disclosure summary span { display: block; margin: 4px 0 0 16px; }
+  .settings-section .profile-preview { padding-top: 0; }
+}

@@ -1,0 +1,59 @@
+include README.md
+include requirements.txt
+include main.py
+include cfquant_web_server.py
+include cfquant_pipe_hub.py
+
+recursive-include cfquant *.py
+include cfquant/launcher/*.ps1 cfquant/launcher/*.vbs
+include cfquant/qmt_component_agent.js
+include cfquant/qmt_strategy_agent.js
+include cfquant/qmt_vm_agent.js
+include cfquant/qmt_mac_agent.js
+include cfquant/tools/THIRD_PARTY.md
+recursive-include cfquant/tools/upx *
+recursive-include cfquant/tests *.py *.md
+include cfquant/tests/qmt_vm_native_fixture.js
+
+recursive-include web_dashboard *.html *.css *.js *.svg *.png
+recursive-include web_dashboard/docs *.md
+recursive-include qmt_scripts *.py *.md
+recursive-include enterprise_relay *.py *.md *.service *.ps1
+
+recursive-exclude runtime *
+recursive-exclude log *
+recursive-exclude docs *
+recursive-exclude scripts *
+recursive-exclude log_data *
+recursive-exclude tx_log *
+recursive-exclude reports *
+recursive-exclude dataframe_data *
+recursive-exclude file_data *
+recursive-exclude official_site *
+recursive-exclude offcial_site *
+recursive-exclude remotion_intro *
+recursive-exclude pip_library_dev *
+recursive-exclude .cfquant_project_updates *
+recursive-exclude .cfquant_updates *
+recursive-exclude .updates *
+recursive-exclude .cfquant_ops *
+recursive-exclude .pytest_cache *
+recursive-exclude .playwright-cli *
+recursive-exclude .local_archive *
+recursive-exclude .vscode *
+
+exclude AGENTS.md
+exclude .gitignore
+exclude *.bat
+exclude *.log
+exclude *.db
+exclude *.sqlite
+exclude *.sqlite3
+exclude *.mp4
+exclude *.mov
+exclude *.avi
+exclude *.mkv
+exclude *.webm
+global-exclude __pycache__/*
+global-exclude *.py[cod]
+global-exclude *.pyo
