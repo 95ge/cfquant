@@ -456,6 +456,47 @@
       $('monitorRuntimeTargets').querySelector('[aria-pressed=true]')?.focus();
     }));
   }
+  const incidentList = document.createElement('div');
+  incidentList.id = 'monitorRuntimeIncidents';
+  incidentList.className = 'monitor-note';
+  $('monitorRuntimeDetailNote').after(incidentList);
+  function renderRuntimeIncidents(samples) {
+    const events = [];
+    const lastPid = {};
+    const labels = {disconnected: '通道断开', connected: '通道恢复', pid_changed: 'QMT 进程变更',
+      overdue: '等待响应超时', late_reply: '超时后收到响应', slow_reply: '慢查询'};
+    for (const sample of samples) {
+      for (const channel of ['normal', 'trade']) {
+        const perf = sample[channel] || {};
+        const pid = perf.process?.pid || sample.process?.[channel]?.pid;
+        const incidents = perf.incidents || [];
+        const name = channel === 'normal' ? '普通' : '交易';
+        if (pid && lastPid[channel] && pid !== lastPid[channel] && !incidents.some(row => row.kind === 'pid_changed')) {
+          events.push([sample.sampled_at, `${name} · 采样发现 PID 变化 ${lastPid[channel]} → ${pid}`]);
+        }
+        if (pid) lastPid[channel] = pid;
+        for (const row of incidents) {
+          const detail = row.action ? `${row.action} · ${row.elapsed_ms} ms · 中心待处理 ${row.pending}`
+            : row.previous_pid ? `PID ${row.previous_pid} → ${row.pid}` : row.pid ? `PID ${row.pid}` : '';
+          events.push([row.at, `${name} · ${labels[row.kind] || row.kind} ${detail}`]);
+        }
+      }
+    }
+    incidentList.replaceChildren();
+    if (!events.length) return;
+    const summary = document.createElement('strong');
+    summary.textContent = `通道与查询事件 ${events.length} 条`;
+    incidentList.append(summary);
+    events.sort((left, right) => right[0] - left[0]);
+    const more = document.createElement('details');
+    more.innerHTML = '<summary>查看更多事件（最近 100 条）</summary>';
+    events.slice(0, 100).forEach(([at, text], index) => {
+      const line = document.createElement('div');
+      line.textContent = `${stamp(at)} · ${text}`;
+      (index < 3 ? incidentList : more).append(line);
+    });
+    if (events.length > 3) incidentList.append(more);
+  }
   let runtimeDetailKey = '', runtimeDetailTitle = '', runtimeDetailData = null;
   const runtimePageSize = 100;
   let runtimeDetailPage = 1, runtimeRequest = null, runtimeTimer = null, runtimeCleaning = false;
@@ -468,6 +509,7 @@
   }
   function clearRuntimeDetail() {
     runtimeDetailData = null;
+    incidentList.replaceChildren();
     runtimeDataSignature = '';
     clearRuntimeCharts();
     $('monitorRuntimeMetricCards').replaceChildren();
@@ -710,6 +752,7 @@
     const signature = JSON.stringify(samples);
     if (!preserveView || signature !== runtimeDataSignature) {
       runtimeDataSignature = signature;
+      renderRuntimeIncidents(samples);
       renderRuntimeMetricCards(samples);
       renderRuntimeCharts(samples);
       if (!preserveView) runtimeDetailPage = Math.max(1, Math.ceil(samples.length / runtimePageSize));
@@ -833,6 +876,7 @@
       $('monitorRuntimeDetailNote').textContent = '清理完成：删除 ' + n(result.deleted) + ' 个样本，剩余 ' + n(result.remaining) + ' 个。';
       if (all) {
         runtimeDetailData = {samples: []};
+        incidentList.replaceChildren();
         renderRuntimeMetricCards([]);
         renderRuntimeCharts([]);
         renderRuntimeSamples();

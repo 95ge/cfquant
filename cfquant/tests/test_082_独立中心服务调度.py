@@ -22,6 +22,104 @@ from cfquant.protocol import loads_message, pack_request
 from cfquant.tests.test_081_独立中心路由与转发 import broker, eventually
 
 
+def test_history_adapts_to_time_size_and_memory(monkeypatch):
+    from cfquant import center_history
+    monkeypatch.setattr(center_history, 'batch_memory_headroom', lambda: 128 << 20)
+    assert center_history.next_size(4, .01, 1024) == 8
+    assert center_history.next_size(8, 1.6, 1024) == 2
+    assert center_history.next_size(8, .01, 4 << 20) == 2
+    assert center_history.next_size(64, .01, 1024) == 64
+    monkeypatch.setattr(center_history, 'batch_memory_headroom', lambda: 0)
+    with pytest.raises(MemoryError):
+        center_history.next_size(1, .01, 1024)
+
+
+def test_history_serializes_ten_clients_and_yields_until_trade_reply(tmp_path):
+    from cfquant.bridge_center import CenterRoutes
+    from cfquant.channels import channels_for_bridge
+    hub = SimpleNamespace(state_lock=threading.Lock(), pending={})
+    center = BridgeCenter(hub, routes=CenterRoutes(tmp_path / 'absent.json'))
+    first, release, trade = threading.Event(), threading.Event(), threading.Event()
+    batches, errors, replies = [], [], []
+    codes = [str(index) for index in range(12)]
+
+    def request(msg, action, params, timeout, **options):
+        batches.append((msg['client_id'], len(params['stock_list'])))
+        first.set()
+        assert release.wait(3)
+        return {code: [code] for code in params['stock_list']}
+
+    def handle(msg):
+        with hub.state_lock:
+            hub.pending['query'] = dict(request_channel=channels_for_bridge('default')['trade'], action=msg['action'])
+        trade.set()
+
+    center._batch_request = request
+    center.handle = handle
+    center.publish = lambda kind, raw, target: replies.append(loads_message(raw))
+    try:
+        for index in range(10):
+            center.enqueue(dict(client_id=str(index), id=str(index), action='xtdata.get_market_data_ex',
+                                params=dict(stock_list=codes)), errors.append)
+        assert first.wait(1)
+        center.enqueue(dict(client_id='0', action='xttrader.query_stock_asset'), errors.append)
+        assert trade.wait(1)
+        release.set()
+        eventually(lambda: center.history.status()['last_batch'].get('stocks') == 4)
+        time.sleep(.04)
+        assert batches == [('0', 4)]
+        with hub.state_lock:
+            hub.pending.clear()
+        eventually(lambda: len(replies) == 10)
+        assert not errors
+        assert all(row['result'] == {code: [code] for code in codes} for row in replies)
+        assert [row['id'] for row in replies] == [str(index) for index in range(10)]
+    finally:
+        release.set()
+        center.close()
+
+
+@pytest.mark.parametrize('codes', ['abcd', 'abcdef'])
+def test_history_deadline_stops_without_partial_reply(tmp_path, codes):
+    from cfquant.bridge_center import CenterRoutes
+    center = BridgeCenter(SimpleNamespace(), routes=CenterRoutes(tmp_path / 'absent.json'))
+    seen, errors, replies = [], [], []
+    def request(msg, action, params, timeout, **options):
+        seen.append(params['stock_list'])
+        time.sleep(timeout + .01)
+        return {}
+    center._batch_request = request
+    center.publish = lambda *args: replies.append(args)
+    try:
+        center.enqueue(dict(client_id='one', timeout=.15, action='xtdata.get_market_data_ex',
+                            params=dict(stock_list=list(codes))), errors.append)
+        eventually(lambda: bool(errors))
+        assert isinstance(errors[0], TimeoutError)
+        assert seen == [list('abcd')] and not replies
+    finally:
+        center.close()
+
+
+def test_rejected_and_failed_trades_release_history_priority(tmp_path):
+    from cfquant.bridge_center import CenterRoutes
+    center = BridgeCenter(SimpleNamespace(), routes=CenterRoutes(tmp_path / 'absent.json'))
+    errors = []
+    def fail(msg):
+        raise RuntimeError('failed trade')
+    center.handle = fail
+    try:
+        msg = dict(client_id='one', action='xttrader.query_stock_asset')
+        center.enqueue(msg, errors.append)
+        eventually(lambda: len(errors) == 1)
+        assert center.history.status()['priority_requests'] == 0
+        center.trade_queries.close()
+        center.enqueue(msg, errors.append)
+        assert isinstance(errors[-1], BufferError)
+        assert center.history.status()['priority_requests'] == 0
+    finally:
+        center.close()
+
+
 def test_notification_block_does_not_block_algorithms_or_core_control():
     center = BridgeCenter(SimpleNamespace())
     release, entered, notified = threading.Event(), threading.Event(), threading.Event()

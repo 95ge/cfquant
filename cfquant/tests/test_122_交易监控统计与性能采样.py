@@ -228,6 +228,78 @@ def test_runtime_samples_are_minute_deduplicated_and_collect_all_hours(monitor):
     assert result['samples'][1]['normal'] == {}
 
 
+def test_runtime_reconnect_and_late_query_survive_minute_update(monitor, monkeypatch):
+    from cfquant import runtime_services as runtime
+    from cfquant.pipe_hub import CfquantPipeHub
+    hub = CfquantPipeHub(show=False)
+    pending = dict(action='xttrader.query_stock_asset', api_received_at=10, timeout=6, request_channel='trade')
+    monkeypatch.setattr(time, 'time', lambda: NOW + 25)
+    hub._observe_query(pending, 17)
+    hub._observe_query(pending, 18)
+    hub._observe_query(pending, 19, completed=True)
+    assert [row['kind'] for row in hub.query_incidents] == ['overdue', 'late_reply']
+    client = runtime.GlobalTxClient()
+    cache = runtime.AccountDataCache()
+    monkeypatch.setattr(runtime, 'CLIENTS', client)
+    monkeypatch.setattr(runtime, 'ACCOUNT_CACHE', cache)
+    key = cache._cache_key('qmt-one', 'trade', 'paper', 'asset')
+    cache._refresh_failures[key] = {'retry_monotonic': time.monotonic() + 60}
+    client._mark_failed(('lite', 'qmt-one', 'trade'), 'offline')
+    sampler = runtime.ChannelStatusMonitor()
+    for seconds, pid in [(0, 123), (10, None), (20, 456), (30, 456), (40, 456)]:
+        snapshot = dict(bridge_id='qmt-one', checked_at=NOW + seconds,
+            monitor=dict(transport_mode='ctypes'))
+        for channel in ('normal', 'trade'):
+            snapshot[channel] = dict(online=bool(pid), channel=channel, process_id=pid, performance={})
+        sampler._observe_runtime(snapshot, {'query_incidents': list(hub.query_incidents)})
+        monitor.record_snapshot(snapshot)
+    assert not client._cooldown_until
+    assert cache._due_sections(key[:-1], ['asset']) == ['asset']
+    assert monitor.flush()
+    sample, = monitor.query_runtime(minutes=5, now=NOW + 50)['samples']
+    assert [row['kind'] for row in sample['trade']['incidents']] == [
+        'disconnected', 'connected', 'pid_changed', 'overdue', 'late_reply']
+    assert sample['normal']['incidents'][-1]['previous_pid'] == '123'
+    assert sample['trade']['incidents'][-1]['elapsed_ms'] == 9000
+
+
+def test_status_loop_preserves_hub_incidents(monkeypatch, monitor):
+    from cfquant import runtime_services as runtime
+    sampler = runtime.ChannelStatusMonitor()
+    monkeypatch.setattr(runtime, 'TRADING_MONITOR', monitor)
+    monkeypatch.setattr(runtime, 'pipe_hub_info', lambda: {})
+    monkeypatch.setattr(runtime, 'enabled_account_configs', lambda: {})
+    monkeypatch.setattr(runtime, 'current_bridges', lambda: ['qmt-one'])
+    monkeypatch.setattr(runtime, 'bridge_has_tcp_account', lambda bridge: False)
+    monkeypatch.setattr(runtime, 'bridge_config', lambda bridge: {'name': 'test'})
+    now = time.time()
+    event = dict(at=now, channel='trade', kind='late_reply', elapsed_ms=45925,
+                 action='xttrader.query_stock_asset')
+    hub = dict(sampled_at=now, query_incidents=[event])
+    monkeypatch.setattr(runtime, 'ctypes_bridge_status', lambda bridge: dict(
+        monitor=dict(pipe_hub=dict(status=hub)), normal=dict(online=True, channel='normal'),
+        trade=dict(online=True, channel='trade')))
+    monkeypatch.setattr(sampler._stop_event, 'wait', lambda delay: setattr(sampler, '_running', False))
+    sampler._running = True
+    sampler._loop()
+    assert monitor.flush()
+    sample, = monitor.query_runtime(minutes=5, bridge_id='qmt-one')['samples']
+    assert sample['trade']['incidents'] == [event]
+
+
+def test_asset_timeout_does_not_freeze_next_query(monkeypatch):
+    from cfquant import runtime_services as runtime
+    from unittest.mock import Mock
+    client = runtime.GlobalTxClient()
+    transport = Mock()
+    transport.request.side_effect = [runtime.CfquantTimeout('asset'), []]
+    monkeypatch.setattr(client, '_get_client', lambda mode: transport)
+    with pytest.raises(runtime.CfquantTimeout):
+        client.request('default', 'trade', 'xttrader.query_stock_asset', mode='lite', mark_offline_on_timeout=True)
+    assert client.request('default', 'trade', 'xttrader.query_stock_positions', mode='lite') == []
+    assert transport.request.call_count == 2
+
+
 def test_runtime_retention_setting_and_cleanup(tmp_path):
     instance = TradingMonitor(tmp_path / 'runtime.sqlite3')
     instance.configure(False, runtime_retention_days=2)

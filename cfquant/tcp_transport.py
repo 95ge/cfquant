@@ -86,6 +86,7 @@ class _Connection:
     def run(self):
         try:
             while not self.closed:
+                body = payload = None
                 meta, body = self.reader.read()
                 if meta.get('op') == 'ack':
                     with self.lock:

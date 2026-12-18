@@ -85,6 +85,33 @@
 
 ### 基础行情信息
 
+CFQuant 扩展：单股接口的签名和返回值不变。批量查询请使用独立的 `*_cfbatch` 函数，先同步更新 SDK 和 QMT 桥接并重新加载策略。
+
+**返回格式：** 批量接口始终返回 `{证券代码: 原单股返回值}`，即使只查一只也是字典。原来用 `detail['InstrumentName']`，批量后要先按代码取值，例如 `details['600000.SH']['InstrumentName']`。单股结果可能是 `None`，取字段前应检查。品种判断要看 `flags[code]`，不能用整个字典判断某只股票是否符合条件。
+
+```python
+from cfquant import xtdata
+
+detail = xtdata.get_instrument_detail('600000.SH')
+codes = ['600000.SH', '000001.SZ']
+details = xtdata.get_instrument_detail_cfbatch(code_list=codes, iscomplete=True)
+names = xtdata.get_stock_name_cfbatch(codes)
+flags = xtdata.is_stock_cfbatch(codes)
+for code, item in details.items():
+    if item is not None and flags[code]:
+        print(code, names[code], item.get('PreClose'))
+
+all_details = xtdata.get_instrument_detail_cfbatch(market='ALL')
+```
+
+另有 `get_stock_type_cfbatch`、`get_open_date_cfbatch`、`get_contract_expire_date_cfbatch`、`get_contract_multiplier_cfbatch`、`is_fund_cfbatch`、`is_future_cfbatch`。仅合约详情支持 `iscomplete`。
+
+`code_list` 和 `market` 二选一。列表或元组按首次出现顺序去重，空列表返回 `{}`。市场字符串可直接作为第一个参数，例如 `get_stock_name_cfbatch('SH')`。`SH`、`SZ`、`BJ` 分别表示沪、深、北 A 股，`SHSZ` 表示沪深 A 股，`ALL` 表示沪深京 A 股。QMT 只在首次请求时取对应板块成分，以当前行情源的板块数据为准。
+
+不设固定标的数量上限。QMT 根据每条结果的编码大小和处理时间动态分批，SDK 自动合并。按市场或一次查询至少 1,000 个不同代码时会发出 `UserWarning`，提醒耗时和内存开销，不向结果字典插入提示字段。保留 `None` 和 `False`；原生调用抛出异常时停止并报告失败代码，不返回部分结果。
+
+SDK 和 QMT 分别按本机物理内存总量的 5% 预留可用空间，结合单条结果大小动态缩小批次。若预计完整结果无法放入内存，请改用较小的代码列表逐段处理。该预留是采样估算，不能保证其他进程同时分配内存时仍维持 5%。每页结束后静默释放临时引用，不强制全局垃圾回收；调用方持有的结果字典仍会占用内存。
+
 来源：[基础行情信息](https://dict.thinktrader.net/nativeApi/xtdata.html#基础行情信息)。
 
 | 原版接口 | 功能释义 | 适配 | 适配情况 |

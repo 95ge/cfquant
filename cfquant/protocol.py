@@ -69,6 +69,35 @@ def normalize_json_value(value, path="message", _active=None):
         active.remove(identity)
 
 
+def batch_memory_headroom():
+    """Physical bytes available above the 5% reserve, also in standalone QMT."""
+    import sys
+    if sys.platform == 'win32':
+        import ctypes
+        class MemoryStatus(ctypes.Structure):
+            _fields_ = [
+                ('length', ctypes.c_uint32),
+                ('memory_load', ctypes.c_uint32),
+                ('total_phys', ctypes.c_uint64),
+                ('avail_phys', ctypes.c_uint64),
+                ('total_page_file', ctypes.c_uint64),
+                ('avail_page_file', ctypes.c_uint64),
+                ('total_virtual', ctypes.c_uint64),
+                ('avail_virtual', ctypes.c_uint64),
+                ('avail_extended', ctypes.c_uint64),
+            ]
+        status = MemoryStatus()
+        status.length = ctypes.sizeof(status)
+        if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+            raise OSError('Cannot read system memory for batch query')
+        total, available = status.total_phys, status.avail_phys
+    else:
+        import psutil
+        status = psutil.virtual_memory()
+        total, available = status.total, status.available
+    return max(0, available - (total + 19) // 20)
+
+
 def dumps_message(payload):
     data = dict(payload)
     data.setdefault("protocol", "cfquant")

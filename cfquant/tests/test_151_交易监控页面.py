@@ -113,6 +113,9 @@ def test_runtime_minute_presets_custom_polling_and_pause(page, frontend_url, tmp
             route.fulfill(status=503, json={'ok': False, 'error': 'temporary failure'})
             return
         data = runtime_history(205)
+        data['samples'][-1]['trade'] = {'incidents': [
+            dict(kind='pid_changed', at=NOW, previous_pid='123', pid='456'),
+            dict(kind='late_reply', at=NOW + 1, action='xttrader.query_stock_asset', elapsed_ms=9000, pending=2)]}
         data['samples'][-1]['normal']['process']['cpu_percent'] = revision[0]
         data['generated_at'] = NOW + revision[0]
         if 'minutes' in params:
@@ -123,6 +126,8 @@ def test_runtime_minute_presets_custom_polling_and_pause(page, frontend_url, tmp
     page.locator('#monitorSelectedHistory').click()
     expect(page.locator('#monitorRuntimeAuto')).to_be_checked()
     expect(page.locator('#monitorRuntimePageText')).to_contain_text('第 3 / 3 页')
+    expect(page.locator('#monitorRuntimeIncidents')).to_contain_text('PID 123 → 456')
+    expect(page.locator('#monitorRuntimeIncidents')).to_contain_text('超时后收到响应 xttrader.query_stock_asset · 9000 ms')
     for minutes in [5, 30, 60, 120, 360, 1440]:
         page.locator('#monitorRuntimeRange').select_option('minutes:' + str(minutes))
         expect(page.locator('#monitorRuntimeDetailNote')).to_contain_text('最近 ' + format(minutes, ',') + ' 分钟')
@@ -509,7 +514,7 @@ def test_monitor_remembered_view_requires_opt_in_and_validates_empty_selection(p
             posted.append(route.request.post_data_json)
         route.fulfill(json={'ok':True, 'data':{'enabled':False, 'account_keys':None, 'accounts':bound_accounts()}})
     page.route('**/api/monitor/settings', settings)
-    page.evaluate("localStorage.setItem('cfquant.view', 'monitor')")
+    page.evaluate("persistUiState({view: 'monitor'})")
     page.reload()
     dialog = page.locator('#monitorSettingsDialog')
     expect(dialog).to_be_visible()

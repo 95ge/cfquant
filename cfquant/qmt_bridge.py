@@ -255,6 +255,9 @@ class CfquantQmtBridge(object):
             return pack_response(request_id, ok=False, error=e)
 
     def _dispatch(self, action, params, msg):
+        if action == 'xtdata.get_basic_batch':
+            from .tx_trade_bridge import TxTradeBridge
+            return TxTradeBridge._get_basic_batch(self, params)
         if action.startswith("qmt_inner."):
             from .qmt_inner_runtime import dispatch_inner_api
             return dispatch_inner_api(self, action, params, msg)
@@ -665,6 +668,10 @@ class CfquantQmtBridge(object):
             return [stock_list]
         size = cls._history_download_batch_size(params)
         return [stock_list[index:index + size] for index in range(0, len(stock_list), size)]
+
+    def _call_stock_callable(self, method, params):
+        from .tx_trade_bridge import TxTradeBridge
+        return TxTradeBridge._call_stock_callable(self, method, params)
 
     def _get_instrument_detail(self, params):
         func = getattr(self.context, "get_instrument_detail")

@@ -81,6 +81,8 @@ class PipeRpcClient(object):
             self._close_conns_locked()
             self._fail_pending("cfquant pipe client closed")
 
+    _decode_result = staticmethod(decode_value)
+
     def request(self, action, params=None, timeout=None, request_channel=None, response_meta=None):
         effective_timeout = float(timeout or self.timeout)
         request_id = new_id("req")
@@ -120,7 +122,7 @@ class PipeRpcClient(object):
                 from .client import CfquantError
 
                 raise CfquantError(err.get("message") or str(err), details=err)
-            return timing.decode(msg.get("result"), decode_value)
+            return timing.decode(msg.get("result"), self._decode_result)
         except (KeyboardInterrupt, SystemExit):
             self.close()
             raise

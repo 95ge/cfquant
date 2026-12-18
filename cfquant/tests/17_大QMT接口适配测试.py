@@ -1,5 +1,6 @@
 import itertools
 import threading
+import weakref
 from types import SimpleNamespace
 
 import pandas as pd
@@ -21,6 +22,123 @@ def make_bridge(functions=None, cls=TxTradeBridge, context=None):
     bridge = cls(context or object(), globals_dict=functions or {}, show=False)
     bridge._log = lambda message: None
     return bridge
+
+
+@pytest.mark.parametrize('cls', [TxTradeBridge, NormalQmtBridge, PipeTradeBridge, PipeNormalQmtBridge])
+def test_detail_batch_chunking(monkeypatch, cls):
+    codes = ['%06d.SZ' % number for number in range(5000)]
+    client, _ = wire_sdk(monkeypatch, {'get_instrument_detail': lambda code, full: {'code': code, 'full': full}}, cls)
+    with pytest.warns(UserWarning, match='单股结果'):
+        result = xtdata.get_instrument_detail_cfbatch(code_list=codes + [codes[0]], iscomplete=True)
+    assert list(result) == codes
+    assert all(result[code] == {'code': code, 'full': True} for code in codes)
+    assert client.calls[0][1]['code_list'] == codes
+    assert len(client.calls) < 10
+
+
+@pytest.mark.parametrize('method', ['get_stock_name', 'get_stock_type', 'get_open_date', 'get_contract_expire_date',
+                                    'get_contract_multiplier', 'is_stock', 'is_fund', 'is_future'])
+def test_basic_batch_preserves_single(monkeypatch, method):
+    values = {'000001.SZ': False, '600000.SH': None}
+    client, _ = wire_sdk(monkeypatch, {method: values.get})
+    query = getattr(xtdata, method)
+    assert query('000001.SZ') is False
+    assert client.calls == [('xtdata.' + method, {'stock_code': '000001.SZ'})]
+    assert getattr(xtdata, method + '_cfbatch')(list(values)) == values
+    assert len(client.calls) == 2
+
+
+def test_batch_validation_and_errors(monkeypatch):
+    client, _ = wire_sdk(monkeypatch, {'get_stock_name': {}.__getitem__})
+    assert xtdata.get_stock_name_cfbatch([]) == {}
+    with pytest.raises(TypeError):
+        xtdata.get_instrument_detail(batch=True, code_list=['A'])
+    for options in ({}, dict(market='invalid'), dict(code_list='A'),
+                    dict(code_list=['A', ' ']), dict(code_list=['A'], market='SH')):
+        with pytest.raises(ValueError):
+            xtdata.get_stock_name_cfbatch(**options)
+    assert not client.calls
+    with pytest.raises(RuntimeError, match='get_stock_name failed for A'):
+        xtdata.get_stock_name_cfbatch(['A'])
+    for method, codes in [('passorder', ['A']), ('get_stock_name', [''])]:
+        with pytest.raises(ValueError):
+            client.request('xtdata.get_basic_batch', dict(method=method, code_list=codes))
+
+
+@pytest.mark.parametrize('market,expected', [('SH', ['600000.SH']), ('SZ', ['000001.SZ']),
+    ('BJ', ['920001.BJ']), ('SHSZ', ['600000.SH', '000001.SZ']), ('ALL', ['600000.SH', '000001.SZ', '920001.BJ'])])
+def test_cfbatch_market_snapshot_and_dynamic_pages(monkeypatch, market, expected):
+    sectors, calls = [], []
+    def members(sector):
+        sectors.append(sector)
+        return ['600000.SH', '000001.SZ', '920001.BJ', '600000.SH']
+
+    def detail(code):
+        calls.append(code)
+        return {'name': '测' * 180000, 'code': code}
+
+    client, _ = wire_sdk(monkeypatch, {'get_stock_list_in_sector': members, 'get_instrument_detail': detail})
+    with pytest.warns(UserWarning, match='单股结果'):
+        rows = xtdata.get_instrument_detail_cfbatch(market=market.lower())
+    assert sectors == ['沪深京A股' if market in ('BJ', 'ALL') else '沪深A股']
+    assert list(rows) == calls == expected
+    assert [row['code'] for row in rows.values()] == expected
+    assert len(client.calls) == len(expected)
+
+
+def test_cfbatch_memory_threshold(monkeypatch):
+    import sys
+    import psutil
+    from cfquant.protocol import batch_memory_headroom
+    memory = SimpleNamespace(total=10000, available=500)
+    monkeypatch.setattr(psutil, 'virtual_memory', lambda: memory)
+    with monkeypatch.context() as context:
+        context.setattr(sys, 'platform', 'linux')
+        assert batch_memory_headroom() == 0
+        memory.available = 499
+        assert batch_memory_headroom() == 0
+        memory.available = 501
+        assert batch_memory_headroom() == 1
+
+
+def test_cfbatch_reserve_and_dynamic_sizing(monkeypatch):
+    from cfquant import tx_trade_bridge
+    monkeypatch.setattr(xtdata, 'batch_memory_headroom', lambda: 0)
+    client, _ = wire_sdk(monkeypatch, {'get_stock_name': lambda code: code})
+    with pytest.raises(MemoryError, match='5%'):
+        xtdata.get_stock_name_cfbatch(['A'])
+    assert not client.calls
+    monkeypatch.setattr(xtdata, 'batch_memory_headroom', lambda: 16384)
+    monkeypatch.setattr(tx_trade_bridge, 'batch_memory_headroom', lambda: 8192)
+    codes = ['code%d' % number for number in range(10)]
+    assert xtdata.get_stock_name_cfbatch(codes) == dict(zip(codes, codes))
+    assert [len(params['code_list']) for _, params in client.calls] == [10, 6, 2]
+    monkeypatch.setattr(tx_trade_bridge, 'batch_memory_headroom', lambda: 0)
+    with pytest.raises(MemoryError, match='5%'):
+        xtdata.get_stock_name_cfbatch(['A'])
+
+
+def test_cfbatch_releases_pages_and_stops_on_pressure(monkeypatch):
+    class Rows(dict):
+        pass
+
+    refs = []
+    def request(action, params):
+        assert not refs or refs[-1]() is None
+        code = params['code_list'][0]
+        rows = Rows({code: code * 256})
+        refs.append(weakref.ref(rows))
+        return {'rows': rows}
+
+    monkeypatch.setattr(xtdata, 'get_client', lambda: SimpleNamespace(request=request))
+    monkeypatch.setattr(xtdata, 'batch_memory_headroom', lambda: 16384)
+    assert xtdata.get_stock_name_cfbatch(['A', 'B']) == {'A': 'A'*256, 'B': 'B'*256}
+    assert all(ref() is None for ref in refs)
+    available = iter([16384, 16384, 128])
+    monkeypatch.setattr(xtdata, 'batch_memory_headroom', lambda: next(available))
+    with pytest.raises(MemoryError, match='5%') as failure:
+        xtdata.get_stock_name_cfbatch(['A', 'B'])
+    assert failure.value and refs[-1]() is None
 
 
 class LoopbackClient:

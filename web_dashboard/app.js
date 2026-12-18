@@ -1,4 +1,4 @@
-const FRONTEND_VERSION = '0.2.99';
+const FRONTEND_VERSION = '0.2.100';
 
 const state = {
   accountId: '',
@@ -7,6 +7,9 @@ const state = {
   defaultAccountId: '',
   defaultAccountType: 'STOCK',
   defaultAccountKey: '',
+  dataProviderAccountKey: '',
+  activeDataProviderAccountKey: '',
+  activeDataProviderSource: 'none',
   bridgeId: 'default',
   defaultBridgeId: 'default',
   queryChannel: 'normal',
@@ -191,6 +194,7 @@ const TUTORIAL_TOPIC_KEY = 'cfquant.tutorial_topic';
 const DEPLOY_MODE_TAB_KEY = 'cfquant.deploy_mode_tab';
 const ONBOARDING_AUTO_SHOWN_KEY = 'cfquant.onboarding_auto_shown.v3';
 const SETTINGS_TAB_KEY = 'cfquant.settings_tab';
+const UI_STATE_KEY = 'cfquant.ui_state.v1';
 const API_OPEN_GROUPS_KEY = 'cfquant.api_open_groups.v2';
 const ACCOUNT_CONFIG_CACHE_KEY = 'cfquant.account_config_cache.v1';
 const WEB_AUTH_TOKEN_KEY = 'cfquant.web_auth_token';
@@ -8844,6 +8848,29 @@ function scheduleQuoteRender(force = false) {
 }
 
 let viewNavigation = 0;
+function readPersistedUiState() {
+  try {
+    const raw = localStorage.getItem(UI_STATE_KEY);
+    const value = raw ? JSON.parse(raw) : {};
+    return value && typeof value === 'object' ? value : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function persistUiState(patch = {}) {
+  try {
+    const current = readPersistedUiState();
+    localStorage.setItem(UI_STATE_KEY, JSON.stringify({
+      ...current,
+      ...patch,
+      savedAt: Date.now(),
+    }));
+  } catch (_) {
+    // Keep the page usable when browser storage is unavailable.
+  }
+}
+
 function setView(view, monitorAuthorized = false) {
   if (view !== 'settings') clearAccessKeySecret();
   // The API test workbench replaced the old documentation shortcut. Redirect
@@ -8869,6 +8896,7 @@ function setView(view, monitorAuthorized = false) {
   if (state.appStarted) refreshVisibleAccountCache();
   refreshVisibleOrderCache();
   localStorage.setItem('cfquant.view', view);
+  persistUiState({ view });
   document.body.dataset.view = view;
   const titleMap = {
     overview: '首页',
@@ -8946,6 +8974,7 @@ function setDataTab(name, shouldRefresh = true) {
     name = 'positions';
   }
   localStorage.setItem('cfquant.trade_tab', name);
+  persistUiState({ tradeTab: name });
   document.querySelectorAll('.data-tab').forEach((item) => {
     item.classList.toggle('active', item.dataset.tab === name);
   });
@@ -12025,6 +12054,10 @@ async function refreshConfig() {
   state.defaultAccountKey = Object.prototype.hasOwnProperty.call(data, 'default_account_key')
     ? (data.default_account_key || '')
     : ((data.setup && data.setup.default_account_key) || '');
+  state.dataProviderAccountKey = String(data.data_provider_account_key || '').trim();
+  const activeProvider = data.active_data_provider || {};
+  state.activeDataProviderAccountKey = String(activeProvider.account_key || data.active_data_provider_account_key || '').trim();
+  state.activeDataProviderSource = String(activeProvider.source || data.active_data_provider_source || 'none').trim();
   state.bridgeId = data.bridges && data.bridges[currentBridgeId] ? currentBridgeId : (data.default_bridge_id || Object.keys(data.bridges || {})[0] || 'default');
   renderBridgeSelect(data.bridges || {});
   renderAccountPairs();
@@ -12099,6 +12132,10 @@ async function loadBindingStatuses() {
     log('绑定状态批量接口不可用，已使用兼容查询', { error: error.message });
   }
   state.bindingStatusSnapshot = snapshot;
+  if (snapshot && Object.prototype.hasOwnProperty.call(snapshot, 'active_data_provider_account_key')) {
+    state.activeDataProviderAccountKey = String(snapshot.active_data_provider_account_key || '').trim();
+    state.activeDataProviderSource = String(snapshot.active_data_provider_source || 'none').trim();
+  }
   const guideKey = state.bindingQmtGuideValues && state.bindingQmtGuideValues.account_key;
   const loginStatus = (snapshot.bindings || []).find(row => row.account_key === guideKey);
   if (loginStatus && loginStatus.qmt_auto_login && loginStatus.qmt_auto_login.state) {
@@ -12272,6 +12309,12 @@ function bindingStatusRowHtml(item, status, error, withVerify, options = {}) {
   const accountTitle = displayName || accountText;
   const accountSubtext = displayName ? `${accountText} / ${accountTypeLabel(accountType)}` : accountTypeLabel(accountType);
   const accountKey = item.accountKey || item.account_key || accountConfigKey('', config);
+  const activeProvider = state.activeDataProviderAccountKey && state.activeDataProviderAccountKey === accountKey;
+  const defaultAccount = state.defaultAccountKey && state.defaultAccountKey === accountKey;
+  const configuredProvider = state.dataProviderAccountKey && state.dataProviderAccountKey === accountKey;
+  const sourceLabel = activeProvider
+    ? (state.activeDataProviderSource === 'configured_data_provider' ? '当前行情源' : '当前行情源（默认）')
+    : (configuredProvider || provider ? '共享行情源配置' : (defaultAccount ? '默认账号' : '普通绑定'));
   const strategySnapshot = ((state.bindingStatusSnapshot || {}).bindings || []).find((row) => row.account_key === accountKey);
   const strategyText = qmtStrategyDeploySummary(strategySnapshot && strategySnapshot.qmt_strategy_deploy);
   const bridgeId = item.bridgeId || item.bridge_id || (config && config.bridge_id) || '';
@@ -12360,7 +12403,7 @@ function bindingStatusRowHtml(item, status, error, withVerify, options = {}) {
       ${marketEnabled && marketStatusText ? `<small class="binding-cell-note">${esc(marketStatusText)}</small>` : ''}
     </td>
     <td class="binding-dir-cell" data-label="QMT 目录" title="${esc(qmtDisplayText)}">${esc(qmtDisplayText)}</td>
-    <td data-label="数据源">${!enabled ? '<span class="binding-muted">已禁用</span>' : (provider ? '<span class="source-pill source-cfquant">共享行情源</span>' : '<span class="binding-muted">普通绑定</span>')}</td>
+    <td data-label="数据源">${!enabled ? '<span class="binding-muted">已禁用</span>' : (activeProvider ? `<span class="source-pill source-cfquant">${esc(sourceLabel)}</span>` : (configuredProvider || provider ? `<span class="source-pill source-cfquant">${esc(sourceLabel)}</span>` : `<span class="binding-muted">${esc(sourceLabel)}</span>`))}</td>
   </tr>`;
 }
 
@@ -12752,6 +12795,10 @@ async function loadConfig() {
   state.defaultAccountId = data.default_account_id || '';
   state.defaultAccountType = normalizeAccountType(data.default_account_type || (data.setup && data.setup.default_account_type) || 'STOCK');
   state.defaultAccountKey = data.default_account_key || (data.setup && data.setup.default_account_key) || '';
+  state.dataProviderAccountKey = String(data.data_provider_account_key || '').trim();
+  const activeProvider = data.active_data_provider || {};
+  state.activeDataProviderAccountKey = String(activeProvider.account_key || data.active_data_provider_account_key || '').trim();
+  state.activeDataProviderSource = String(activeProvider.source || data.active_data_provider_source || 'none').trim();
   const bridges = data.bridges || {};
   state.envBridges = data.env_bridges || {};
   state.accountPairs = data.account_pairs || {};
@@ -16149,6 +16196,7 @@ function setSettingsTab(name, shouldPersist = true) {
   state.settingsTab = name;
   if (shouldPersist) {
     localStorage.setItem(SETTINGS_TAB_KEY, name);
+    persistUiState({ settingsTab: name });
   }
   document.body.dataset.settingsTab = name;
   items.forEach((item) => {
@@ -16491,8 +16539,16 @@ async function boot() {
   wireUpdateConfirm();
   renderCallbacks();
   renderProjectVersion(null);
-  setDataTab(localStorage.getItem('cfquant.trade_tab') || 'positions', false);
-  setView(window.CfquantPythonReference?.idFromHash() != null ? 'tutorial' : localStorage.getItem('cfquant.view') || 'overview');
+  const persistedUi = readPersistedUiState();
+  const initialTradeTab = persistedUi.tradeTab || localStorage.getItem('cfquant.trade_tab') || 'positions';
+  const initialView = window.CfquantPythonReference?.idFromHash() != null
+    ? 'tutorial'
+    : (persistedUi.view || localStorage.getItem('cfquant.view') || 'overview');
+  setDataTab(initialTradeTab, false);
+  setView(initialView);
+  if (initialView === 'settings') {
+    setSettingsTab(persistedUi.settingsTab || localStorage.getItem(SETTINGS_TAB_KEY) || 'tcp-listener', false);
+  }
   if (hydrateAccountConfigFromCache()) {
     renderBridgeSelect(state.bridges);
     renderAccountSelect(state.defaultAccountId);

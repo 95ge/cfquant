@@ -33,6 +33,12 @@ python -m pytest -q cfquant/tests/test_134_Python接口文档完整性.py cfquan
 板块修改及下单、撤单示例默认关闭写入开关。
 提交更新时包含生成的 JS，并更新 `index.html` 中两个 Python 文档脚本的版本参数。
 
+基础资料的批量扩展属于 CFQuant 独立接口，不加入原版接口目录：使用
+`xtdata` 中的 `*_cfbatch` 函数，原有单股函数保持原签名和返回格式。用户可传
+`code_list` 或 `market`，批量结果统一为 `{证券代码: 单股结果}`；实现和内存约束
+说明维护在 `docs/xtquant原版接口适配清单.md` 的“基础行情信息”章节，README
+只保留快速用法和提醒。修改这些约定时，应同步更新 `cfquant/tests/17_大QMT接口适配测试.py`。
+
 ## 大 QMT 内置接口目录
 
 `QmtInnerApi` 的网页目录独立维护在 `web_dashboard/qmt-inner-api-data.js`，同时供“接口”页和 Python API 参考使用。顶层只有“大 QMT 内置接口”，下设系统与会话、行情与数据、交易、交易回调、扩展数据与因子五个子组。源方法清单取自 `cfquant/qmt_inner_catalog.py`，显式签名取自 `cfquant/qmt_inner.py`，项目示例由 `tools/qmt_inner_examples.py` 维护。纳入范围以外部调用价值为准，排除项和理由见 `docs/大QMT内置接口.md`。

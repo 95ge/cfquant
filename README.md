@@ -74,6 +74,33 @@ finally:
     trader.stop()
 ```
 
+### 批量读取基础资料
+
+原有单证券接口保持不变。需要一次查询多只证券或一个市场时，使用带有
+`_cfbatch` 后缀的独立接口，避免改变原有策略的返回类型：
+
+```python
+from cfquant import xtdata
+
+codes = ["000001.SZ", "600000.SH"]
+details = xtdata.get_instrument_detail_cfbatch(code_list=codes, iscomplete=True)
+names = xtdata.get_stock_name_cfbatch(codes)
+flags = xtdata.is_stock_cfbatch(codes)
+
+# 也可以直接按市场查询：SH、SZ、BJ、SHSZ、ALL
+all_details = xtdata.get_instrument_detail_cfbatch(market="ALL")
+print(details["000001.SZ"]["InstrumentName"])
+```
+
+批量接口始终返回 `{证券代码: 原单股返回值}`，即使只查询一只证券也是字典；
+原来的 `get_instrument_detail("000001.SZ")` 等单股调用仍返回原格式。当前提供
+`get_instrument_detail_cfbatch`、`get_stock_name_cfbatch`、`get_stock_type_cfbatch`、
+`get_open_date_cfbatch`、`get_contract_expire_date_cfbatch`、
+`get_contract_multiplier_cfbatch`、`is_stock_cfbatch`、`is_fund_cfbatch` 和
+`is_future_cfbatch`。市场查询会根据 QMT 当前板块成分取数，较大查询会给出提醒，
+并根据本机内存动态分批，预留约 5% 物理内存；内存不足时请拆分 `code_list`。
+完整参数、返回格式和兼容限制见[接口适配清单](docs/xtquant原版接口适配清单.md)。
+
 远程接入需用 `configure(host=..., port=..., token=...)` 指向目标中心：SDK TCP 默认端口为 **2049**，控制台 HTTP 默认端口为 **8765**。账号路由优先传资金账号和账户类型；显式指定 `bridge_id` 时，必须与服务端绑定一致。完整配置见[外部 Python 接入](docs/外部Python接入.md)。
 
 迁移 MiniQMT 策略时，将导入前缀从 `xtquant` 改为 `cfquant`，并按[迁移指南](docs/miniQMT迁移到大QMT指南.md)逐项核对参数、返回字段和回调。先确认只读查询，再验证模拟委托与撤单。

@@ -293,7 +293,7 @@ def _patch_source(source, core):
                                 "        self.confirmed_account_subscriptions = set()\n", 1)
     protocol = (ROOT / "cfquant" / "protocol.py").read_text(encoding="utf-8")
     for node in parse_source(protocol).body:
-        if isinstance(node, ast.FunctionDef) and node.name in ("_quote_json_default", "pack_quote_latency_event", "pack_whole_quote_event"):
+        if isinstance(node, ast.FunctionDef) and node.name in ("batch_memory_headroom", "_quote_json_default", "pack_quote_latency_event", "pack_whole_quote_event"):
             replacement = "".join(protocol.splitlines(True)[node.lineno - 1:node.end_lineno])
             existing = next((item for item in parse_source(source).body
                              if isinstance(item, ast.FunctionDef) and item.name == node.name), None)
@@ -397,6 +397,7 @@ LITE_OBJECT_QUERY_METHODS = {
         "_get_market_data_ex",
         "_get_local_data",
         "_call_local_data",
+        "_get_basic_batch",
         "_get_instrument_detail",
         "_require_qmt_callable",
         "_get_cb_info",

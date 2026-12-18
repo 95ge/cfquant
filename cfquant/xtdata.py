@@ -1,11 +1,13 @@
 # -*- coding: utf-8 -*-
 import datetime
 import os
+import sys
 import time
+import warnings
 
 from .client import configure, get_client
 from .level2 import KLINE_PERIODS, l2_array, market_data_legacy_shape, normalize_market_data_result
-from .protocol import new_id
+from .protocol import batch_memory_headroom, new_id
 from .rpc_timing import timed_sdk_call, timing_options
 
 
@@ -320,6 +322,11 @@ def get_instrument_detail(stock_code, iscomplete=False):
     })
 
 
+def get_instrument_detail_cfbatch(code_list=None, iscomplete=False, *, market=None):
+    """Return {code: single instrument detail or None} for a code list or A-share market."""
+    return _basic_cfbatch('get_instrument_detail', code_list, market, iscomplete=iscomplete)
+
+
 def get_stock_list_in_sector(sector_name, real_timetag=-1):
     return get_client().request("xtdata.get_stock_list_in_sector", {
         "sector_name": sector_name,
@@ -502,32 +509,72 @@ def is_stock(stock_code):
     return _stock_basic_request("is_stock", stock_code)
 
 
+def is_stock_cfbatch(code_list=None, *, market=None):
+    """Return {code: is_stock(code)} for a code list or A-share market."""
+    return _basic_cfbatch('is_stock', code_list, market)
+
+
 def is_fund(stock_code):
     return _stock_basic_request("is_fund", stock_code)
+
+
+def is_fund_cfbatch(code_list=None, *, market=None):
+    """Return {code: is_fund(code)} for a code list or A-share market."""
+    return _basic_cfbatch('is_fund', code_list, market)
 
 
 def is_future(stock_code):
     return _stock_basic_request("is_future", stock_code)
 
 
+def is_future_cfbatch(code_list=None, *, market=None):
+    """Return {code: is_future(code)} for a code list or A-share market."""
+    return _basic_cfbatch('is_future', code_list, market)
+
+
 def get_stock_type(stock_code):
     return _stock_basic_request("get_stock_type", stock_code)
+
+
+def get_stock_type_cfbatch(code_list=None, *, market=None):
+    """Return {code: get_stock_type(code)} for a code list or A-share market."""
+    return _basic_cfbatch('get_stock_type', code_list, market)
 
 
 def get_stock_name(stock_code):
     return _stock_basic_request("get_stock_name", stock_code)
 
 
+def get_stock_name_cfbatch(code_list=None, *, market=None):
+    """Return {code: get_stock_name(code)} for a code list or A-share market."""
+    return _basic_cfbatch('get_stock_name', code_list, market)
+
+
 def get_open_date(stock_code):
     return _stock_basic_request("get_open_date", stock_code)
+
+
+def get_open_date_cfbatch(code_list=None, *, market=None):
+    """Return {code: get_open_date(code)} for a code list or A-share market."""
+    return _basic_cfbatch('get_open_date', code_list, market)
 
 
 def get_contract_expire_date(stock_code):
     return _stock_basic_request("get_contract_expire_date", stock_code)
 
 
+def get_contract_expire_date_cfbatch(code_list=None, *, market=None):
+    """Return {code: get_contract_expire_date(code)} for a code list or A-share market."""
+    return _basic_cfbatch('get_contract_expire_date', code_list, market)
+
+
 def get_contract_multiplier(stock_code):
     return _stock_basic_request("get_contract_multiplier", stock_code)
+
+
+def get_contract_multiplier_cfbatch(code_list=None, *, market=None):
+    """Return {code: get_contract_multiplier(code)} for a code list or A-share market."""
+    return _basic_cfbatch('get_contract_multiplier', code_list, market)
 
 
 def get_weight_in_index(mtkindexcode, stockcode):
@@ -692,6 +739,67 @@ def _stock_basic_request(action, stock_code):
     return get_client().request("xtdata.%s" % action, {
         "stock_code": stock_code,
     })
+
+
+def _batch_value_bytes(value):
+    size = sys.getsizeof(value)
+    if isinstance(value, dict):
+        size += sum(sys.getsizeof(key) + _batch_value_bytes(item) for key, item in value.items())
+    elif isinstance(value, (list, tuple)):
+        size += sum(_batch_value_bytes(item) for item in value)
+    return size
+
+
+def _basic_cfbatch(action, code_list, market, **options):
+    if isinstance(code_list, str) and market is None:
+        market, code_list = code_list, None
+    if market is not None:
+        if code_list is not None or not isinstance(market, str) or market.strip().upper() not in ('SH', 'SZ', 'BJ', 'SHSZ', 'ALL'):
+            raise ValueError('Specify code_list or market (SH, SZ, BJ, SHSZ, ALL), not both')
+        market = market.strip().upper()
+        codes = None
+    else:
+        if not isinstance(code_list, (list, tuple)) or any(not isinstance(code, str) or not code.strip() for code in code_list):
+            raise ValueError('Expected a list of non-empty codes or market')
+        if not code_list:
+            return {}
+        if len(code_list) * 128 > batch_memory_headroom():
+            raise MemoryError('Insufficient memory for code_list with 5% reserved')
+        codes = list(dict.fromkeys(code.strip() for code in code_list))
+    if market or len(codes) >= 1000:
+        warnings.warn('全市场或大批量查询可能耗时并占用内存，返回 {证券代码: 单股结果} 字典。', stacklevel=3)
+    result = {}
+    row_bytes = 128
+    try:
+        while codes is None or len(result) < len(codes):
+            offset = len(result)
+            headroom = batch_memory_headroom()
+            page_bytes = min(1024 * 1024, headroom // 16)
+            if page_bytes < 256 or (codes and (len(codes) - offset) * row_bytes > headroom):
+                raise MemoryError('Batch result would exceed memory budget (5% reserved); use smaller code lists')
+            count = max(1, min(page_bytes // 64, headroom // (4 * row_bytes)))
+            target = dict(market=market) if codes is None else dict(code_list=codes[offset:offset + count])
+            page = get_client().request('xtdata.get_basic_batch', dict(
+                options, method=action, page_bytes=page_bytes, transfer_limit=headroom // 8, **target))
+            if not isinstance(page, dict) or not isinstance(page.get('rows'), dict):
+                raise RuntimeError('Invalid batch response; update the QMT bridge and retry')
+            rows = page['rows']
+            if codes is None:
+                codes = page.get('codes')
+                if not isinstance(codes, list) or len(set(codes)) != len(codes):
+                    raise RuntimeError('Invalid QMT market code list')
+            expected = codes[offset:offset + len(rows)]
+            if (not rows and codes) or rows.keys() != set(expected):
+                raise RuntimeError('Incomplete QMT batch response')
+            if rows:
+                row_bytes = max(row_bytes, _batch_value_bytes(rows) // len(rows) + 64)
+                if (len(codes) - offset - len(rows)) * row_bytes + len(rows) * 64 > batch_memory_headroom():
+                    raise MemoryError('Not enough memory for full batch with 5% reserved; use smaller code lists')
+            result.update((code, rows[code]) for code in expected)
+            del page, rows, target, expected
+        return result
+    finally:
+        page = rows = target = expected = codes = result = None
 
 
 def run():

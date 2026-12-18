@@ -4792,7 +4792,9 @@ class GlobalTxClient(object):
             except CfquantTimeout as e:
                 # A subscription acknowledgement can wait behind quote traffic.
                 # Do not freeze the trading channel because a renewal was late.
-                if mark_offline_on_timeout and not action.startswith('xtdata.download_') and action not in ("xttrader.subscribe", "cfquant.account_subscription_status"):
+                if (mark_offline_on_timeout and action not in ACCOUNT_ACTIONS.values()
+                        and not action.startswith('xtdata.download_')
+                        and action not in ("xttrader.subscribe", "cfquant.account_subscription_status")):
                     self._mark_failed(cooldown_key, e)
                 raise
             except Exception as e:
@@ -4829,6 +4831,13 @@ class GlobalTxClient(object):
         except Exception:
             pass
         return True
+
+    def channel_reconnected(self, bridge_id, mode, channel):
+        with self._lock:
+            for key in list(self._cooldown_until):
+                if key[1:] == (bridge_id, channel) and (key[0] == 'socket') == (mode == 'socket'):
+                    self._cooldown_until.pop(key, None)
+                    self._last_error.pop(key, None)
 
     def _check_cooldown(self, cooldown_key):
         now = time.time()
@@ -5255,26 +5264,42 @@ def data_provider_candidates():
     return result
 
 
-def internal_runtime_route_info():
-    """Expose the active quote route without leaking account or QMT details."""
+def active_data_provider_info():
     candidates = data_provider_candidates()
     selected = candidates[0] if candidates else {}
     provider_key = WEB_CONFIG.data_provider_account_key() if WEB_CONFIG is not None else ""
     selected_key = str(selected.get("account_key") or "").strip()
     configured = bool(provider_key and selected_key == provider_key)
-    bridge_id = normalize_bridge_id(selected.get("bridge_id") or DEFAULT_BRIDGE_ID)
-    mode = normalize_transport_mode(
-        selected.get("mode")
-        or (WEB_CONFIG.transport_mode() if WEB_CONFIG is not None else "ctypes")
-    )
+    return {
+        "account_key": selected_key,
+        "account_id": str(selected.get("account_id") or "").strip(),
+        "account_type": normalize_account_type(selected.get("account_type") or "STOCK"),
+        "display_name": str(selected.get("display_name") or selected.get("account_name") or "").strip(),
+        "bridge_id": normalize_bridge_id(selected.get("bridge_id") or DEFAULT_BRIDGE_ID),
+        "mode": normalize_transport_mode(selected.get("mode") or "ctypes"),
+        "source": "configured_data_provider" if configured else ("fallback_data_provider" if selected else "none"),
+        "configured_account_key": str(provider_key or "").strip(),
+    }
+
+
+def internal_runtime_route_info():
+    """Expose the active quote route and its binding identity."""
+    provider = active_data_provider_info()
+    bridge_id = provider["bridge_id"]
+    mode = provider["mode"]
     try:
         status = STATUS_MONITOR.latest(bridge_id, mode=mode)
     except Exception:
         status = {}
     normal_status = status.get("normal") if isinstance(status.get("normal"), dict) else {}
     return {
-        "available": bool(selected),
-        "source": "configured_data_provider" if configured else ("fallback_data_provider" if selected else "none"),
+        "available": bool(provider["account_key"]),
+        "source": provider["source"],
+        "account_key": provider["account_key"],
+        "account_id": provider["account_id"],
+        "account_type": provider["account_type"],
+        "display_name": provider["display_name"],
+        "configured_account_key": provider["configured_account_key"],
         "bridge_id": bridge_id,
         "mode": mode,
         "transport": transport_client_mode(mode),
@@ -5768,8 +5793,13 @@ def binding_status_snapshot():
             entry["account_key"], QMT_STRATEGIES.status(entry["account_key"]))
         rows[-1]["qmt_auto_login"] = _qmt_auto_login_binding_status(configured_rows.get(entry["account_key"], entry))
     now = time.time()
+    provider = active_data_provider_info()
     return {
         "bindings": rows,
+        "active_data_provider_account_key": provider["account_key"],
+        "active_data_provider_account_id": provider["account_id"],
+        "active_data_provider_account_type": provider["account_type"],
+        "active_data_provider_source": provider["source"],
         "cached": True,
         "checked_at": now,
         "checked_at_text": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)),
@@ -14798,6 +14828,42 @@ class ChannelStatusMonitor(object):
         self._notification_online = {}
         self._offline_since = {}
         self._socket_timeouts = {}
+        self._channel_identities = {}
+        self._minute_events = {}
+
+    def _observe_runtime(self, snapshot, hub_status=None):
+        bridge = snapshot['bridge_id']
+        mode = snapshot['monitor']['transport_mode']
+        now = snapshot['checked_at']
+        hub = hub_status or {}
+        for channel in ('normal', 'trade'):
+            key = (bridge, mode, channel)
+            item = snapshot[channel]
+            perf = item['performance']
+            online = bool(item.get('online'))
+            pid = str(item.get('process_id') or (perf.get('process') or {}).get('pid') or '')
+            previous, old_pid, last_check = self._channel_identities.get(key, (None, '', now - self.interval))
+            changed = bool(online and pid and old_pid and pid != old_pid)
+            observed_at = float(hub.get('sampled_at') or now)
+            self._channel_identities[key] = (online, pid if online and pid else old_pid, max(last_check, observed_at))
+            minute = int(now // 60)
+            if self._minute_events.get(key, (None,))[0] != minute:
+                self._minute_events[key] = (minute, [])
+            events = self._minute_events[key][1]
+            if previous is not None and previous != online:
+                events.append(dict(at=now, kind='connected' if online else 'disconnected', pid=pid or old_pid))
+            if changed:
+                events.append(dict(at=now, kind='pid_changed', previous_pid=old_pid, pid=pid))
+            if online and (previous is False or changed):
+                CLIENTS.channel_reconnected(bridge, mode, channel)
+                ACCOUNT_CACHE.channel_reconnected(bridge, channel)
+            for event in hub.get('query_incidents') or []:
+                if event.get('channel') == item.get('channel') and last_check < event['at'] <= observed_at:
+                    events.append(event)
+            perf['online'] = online
+            if events:
+                del events[:-64]
+                perf['incidents'] = list(events)
 
     def _confirm_socket_status(self, bridge, snapshot):
         for name in ('normal', 'trade'):
@@ -14917,9 +14983,11 @@ class ChannelStatusMonitor(object):
                         if mode == "socket" and not bridge_has_tcp_account(bridge_id):
                             continue
                         bridge_started = time.time()
+                        hub_status = None
                         try:
                             if mode == "ctypes":
                                 snapshot = ctypes_bridge_status(bridge_id)
+                                hub_status = ((snapshot.get('monitor') or {}).get('pipe_hub') or {}).get('status')
                             else:
                                 snapshot = probe_bridge_status(bridge_id=bridge_id, timeout=self.timeout, mode="socket")
                                 self._confirm_socket_status(bridge_id, snapshot)
@@ -14965,6 +15033,7 @@ class ChannelStatusMonitor(object):
                                 },
                             }
                         self._performance_sampler.decorate(snapshot)
+                        self._observe_runtime(snapshot, hub_status)
                         snapshots[mode] = snapshot
                         try:
                             TRADING_MONITOR.record_snapshot(snapshot)
@@ -14979,7 +15048,8 @@ class ChannelStatusMonitor(object):
                             self._observe_channel(state_key, bool(channel.get('online')), state_key in routes)
                     with self._lock:
                         self._snapshots[bridge_id] = snapshots
-                for mapping in (self._notification_online, self._offline_since, self._socket_timeouts):
+                for mapping in (self._notification_online, self._offline_since, self._socket_timeouts,
+                                self._channel_identities, self._minute_events):
                     for stale in mapping.keys() - observed_routes:
                         mapping.pop(stale, None)
             except Exception as e:
@@ -16017,6 +16087,17 @@ class AccountDataCache(object):
                 if self._cache_key(bridge_id, channel, account_id, section, account_type=account_type, account_key=account_key) not in self._entries
                 and self._cache_key(bridge_id, channel, account_id, section, account_type=account_type, account_key=account_key) not in self._refresh_failures
             ]
+
+    def channel_reconnected(self, bridge_id, channel):
+        with self._lock:
+            for key in self._entries.keys() | self._refresh_failures.keys() | self._last_attempt.keys():
+                if key[:2] != (bridge_id, channel):
+                    continue
+                self._last_attempt.pop(key, None)
+                self._dirty[key] = time.monotonic()
+                if key in self._refresh_failures:
+                    self._refresh_failures[key].update(retry_monotonic=0, next_retry_at=time.time())
+        self._wake()
 
     def _needs_refresh(self, bridge_id, channel, account_id, sections, account_type="STOCK", account_key=None):
         with self._lock:
@@ -20421,7 +20502,13 @@ class CfquantWebHandler(BaseHTTPRequestHandler):
                     return
                 self._write_json(ok({
                     "default_account_id": configured_default_account_id(),
+                    "default_account_type": configured_default_account_type(),
+                    "default_account_key": configured_default_account_key(),
                     "default_bridge_id": DEFAULT_BRIDGE_ID,
+                    "data_provider_account_id": WEB_CONFIG.data_provider_account_id(),
+                    "data_provider_account_type": WEB_CONFIG.setup_info().get("data_provider_account_type") or "STOCK",
+                    "data_provider_account_key": WEB_CONFIG.data_provider_account_key(),
+                    "active_data_provider": active_data_provider_info(),
                     "bridges": WEB_CONFIG.bridges(),
                     "env_bridges": ENV_BRIDGES,
                     "account_pairs": WEB_CONFIG.account_pairs(),

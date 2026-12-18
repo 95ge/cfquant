@@ -11,6 +11,7 @@ import uuid
 from .channels import channels_for_bridge, normalize_bridge_id
 from .config import get_config
 from .flow_control import KeyedExecutor
+from .center_history import HistoryScheduler
 from .channel_load import ChannelLoad, request_group
 from .protocol import dumps_message, loads_message, pack_response, pack_event
 from .pipe_transport import loads_pipe_message
@@ -252,6 +253,8 @@ class BridgeCenter:
         self.stop_event = threading.Event()
         self.thread = None
         self.executor = KeyedExecutor(workers=8, max_pending=1024, name='cfquant-center-query')
+        self.history = HistoryScheduler(hub, self.stop_event)
+        self.trade_queries = KeyedExecutor(workers=4, max_pending=256, name='cfquant-center-trade-query')
         self.channel_load = ChannelLoad()
         self.trade_executor = KeyedExecutor(workers=8, max_pending=512, name='cfquant-center-trade')
         self.control_executor = KeyedExecutor(workers=2, max_pending=128, name='cfquant-center-control')
@@ -391,7 +394,7 @@ class BridgeCenter:
                             self.download_activity[channel] = (job, finished, time.monotonic(), meta['bridge_id'])
         self.publish('event', dumps_message(event), target)
 
-    def _reply(self, msg, result=None, error=None, qmt=None):
+    def _reply(self, msg, result=None, error=None, qmt=None, encoded_result=None):
         center = msg.get('_center_timing')
         meta = None
         if center is not None:
@@ -399,7 +402,8 @@ class BridgeCenter:
             if qmt is not None:
                 timing['qmt'] = qmt
             meta = dict(timing=timing)
-        self.publish('response', pack_response(msg.get('id'), ok=error is None, result=result, error=error, meta=meta),
+        self.publish('response', pack_response(msg.get('id'), ok=error is None, result=result, error=error,
+                                               meta=meta, encoded_result=encoded_result),
                      msg.get('client_id') or msg.get('reply_channel'))
 
     def enqueue(self, msg, reject, received_at=None):
@@ -415,21 +419,30 @@ class BridgeCenter:
             remaining = float(msg.get('timeout') or 15) - queued
             if remaining <= 0:
                 raise TimeoutError('request expired in center queue before execution')
+            if history_route is not None:
+                return self.history.run(msg, history_route, time.monotonic() + remaining, self._batch_request, self._reply)
             self.handle(dict(msg, timeout=remaining))
         execute.load_group = request_group(action)
         self.channel_load.record(msg, action, execute.load_group)
+        history_route = None
         try:
-            if action in SERVICE_ACTIONS:
+            if action in ('xtdata.get_market_data_ex', 'xtdata.get_market_data'):
+                history_route = self.routes.resolve(action, msg.get('params') or {})
+                self.history.executor.submit([history_route['bridge_id']], execute, reject)
+            elif action in SERVICE_ACTIONS:
                 self.service_queues.submit(msg, execute, reject)
             elif action in ('cfquant.ping', 'cfquant.status', 'cfquant.center.route', 'cfquant.account_subscription_status'):
                 self.control_executor.submit([msg.get('client_id')], execute, reject)
-            elif action.startswith(('xttrader.', 'cftrader.')) and not action.startswith('xttrader.query_'):
+            elif action.startswith(('xttrader.', 'cftrader.')):
                 params = msg.get('params') or {}
                 account = params.get('account') or {}
                 key = (params.get('account_key') or account.get('account_key') or
                        params.get('account_id') or account.get('account_id') or 'default',
                        params.get('account_type') or account.get('account_type') or 'STOCK')
-                self.trade_executor.submit([key], execute, reject)
+                query = action.startswith('xttrader.query_')
+                executor = self.trade_queries if query else self.trade_executor
+                bridge = self.routes.resolve(action, params)['bridge_id']
+                self.history.submit_trade(bridge, executor, msg.get('client_id') if query else key, execute, reject)
             else:
                 self.executor.submit([msg.get('client_id')], execute, reject)
         except Exception as error:
@@ -556,15 +569,17 @@ class BridgeCenter:
         except Exception as error:
             self._reply(msg, error=error)
 
-    def _batch_request(self, msg, action, params, timeout):
-        route = self.routes.resolve(action, params)
+    def _batch_request(self, msg, action, params, timeout, route=None, response_meta=None):
+        history = route is not None
+        route = route or self.routes.resolve(action, params)
         target = msg.get('client_id') or msg.get('reply_channel')
-        key = (route['mode'], route['request_channel'], target)
+        key = (route['mode'], route['request_channel'], target, history)
         with self.lock:
             self.batch_last_seen[key] = time.monotonic()
             client = self.batch_clients.get(key)
             if client is None:
-                identity = 'center-batch-' + target + '-' + hashlib.sha256(repr(key[:2]).encode()).hexdigest()[:12]
+                prefix = 'center-history-' if history else 'center-batch-'
+                identity = prefix + target + '-' + hashlib.sha256(repr(key[:2]).encode()).hexdigest()[:12]
                 options = dict(request_channel=route['request_channel'], client_id=identity)
                 if route['mode'] == 'socket':
                     from .client import SocketRpcClient
@@ -572,10 +587,13 @@ class BridgeCenter:
                 else:
                     from .pipe_client import PipeRpcClient
                     client = PipeRpcClient(pipe_name=self.hub.pipe_name, **options)
+                if history:
+                    client._decode_result = lambda value: value
                 client.add_callback('__event__', lambda event: self.publish('event', dumps_message(event), target))
                 self.batch_clients[key] = client
+        options = dict(response_meta=response_meta) if response_meta is not None else {}
         return client.request(action, {key: value for key, value in params.items()
-                                      if not key.startswith('_center_')}, timeout=timeout)
+                                      if not key.startswith('_center_')}, timeout=timeout, **options)
 
     def on_publish(self, envelope):
         if envelope.get('key') != 'event':
@@ -622,6 +640,7 @@ class BridgeCenter:
                     publication_failures=self.publication_failures, error=self.error,
                     send_queue=0, requests=self.executor.status(), event_channels=len(self.event_channels),
                     trade_requests=self.trade_executor.status(), control_requests=self.control_executor.status(),
+                    trade_queries=self.trade_queries.status(), history_requests=self.history.status(),
                     service_requests=self.service_queues.status(),
                     services=self.hub.services.status() if getattr(self.hub, 'services', None) else None,
                     reply_clients=len(self.clients), channel_load=self.channel_load.snapshot())
@@ -631,6 +650,8 @@ class BridgeCenter:
         if self.tx:
             self.tx.close()
         self.executor.close()
+        self.history.executor.close()
+        self.trade_queries.close()
         self.trade_executor.close()
         self.control_executor.close()
         self.service_queues.close()

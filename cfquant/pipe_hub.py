@@ -4,6 +4,7 @@ import os
 import sys
 import threading
 import time
+from collections import deque
 from .flow_control import OrderedSender
 from .channel_load import request_group
 from .diagnostic_context import versioned_message
@@ -65,6 +66,7 @@ class CfquantPipeHub(object):
         except (TypeError, ValueError):
             self.qmt_ready_wait_seconds = 1.5
         self.pending = {}
+        self.query_incidents = deque(maxlen=128)
         self.client_by_id = {}
         self.client_tx_by_id = {}
         self.client_ids_by_conn = {}
@@ -437,6 +439,7 @@ class CfquantPipeHub(object):
                     "request_channel": request_channel,
                     "client_id": client_id,
                     "api_received_at": api_received_at,
+                    "timeout": msg.get("timeout"),
                     "center_timing": center,
                     "forward_done_at": None,
                 }
@@ -554,6 +557,8 @@ class CfquantPipeHub(object):
             request_id = msg.get("id")
             with self.state_lock:
                 pending = self.pending.pop(request_id, None)
+                if pending:
+                    self._observe_query(pending, qmt_received_at, completed=True)
             status_changed = pending is not None
             if pending:
                 target = pending.get("conn")
@@ -991,6 +996,27 @@ class CfquantPipeHub(object):
             self._drop_conn(conn)
         return len(stale)
 
+    def _observe_query(self, pending, now, completed=False):
+        action = pending.get('action')
+        if not pending.get('api_received_at') or action not in ('xttrader.query_stock_asset', 'xttrader.query_stock_positions',
+                          'xttrader.query_stock_orders', 'xttrader.query_stock_trades',
+                          'xtdata.get_market_data_ex', 'xtdata.get_market_data'):
+            return
+        elapsed = now - pending['api_received_at']
+        try:
+            budget = float(pending.get('timeout') or 0)
+        except (ValueError, TypeError, OverflowError):
+            budget = 0
+        overdue = 0 < budget <= elapsed
+        if not overdue and (not completed or elapsed < 2):
+            return
+        if pending.get('overdue_reported') and not completed:
+            return
+        pending['overdue_reported'] = overdue
+        self.query_incidents.append(dict(at=time.time(), channel=pending.get('request_channel'), action=action,
+            kind='late_reply' if completed and overdue else 'slow_reply' if completed else 'overdue',
+            elapsed_ms=round(elapsed * 1000), pending=len(self.pending)))
+
     def _cleanup_expired_pending(self):
         timeout = max(0.0, self.pending_timeout_seconds)
         if timeout <= 0:
@@ -1000,6 +1026,7 @@ class CfquantPipeHub(object):
         with self.state_lock:
             for request_id, pending in list(self.pending.items()):
                 started = pending.get("api_received_at") or now
+                self._observe_query(pending, now)
                 if now - started < timeout:
                     continue
                 self.pending.pop(request_id, None)
@@ -1126,6 +1153,7 @@ class CfquantPipeHub(object):
             row['pid'] = (state.get('tx') or {}).get('process_id')
         with self.state_lock:
             pending_ids = list(self.pending.keys())[-20:]
+            query_incidents = list(self.query_incidents)
             pending_count = len(self.pending)
             forwarded = [(item.get('action'), item['forward_done_at']) for item in self.pending.values()
                          if item.get('forward_done_at')]
@@ -1157,6 +1185,7 @@ class CfquantPipeHub(object):
             "qmt_registration_conflicts": qmt_registration_conflicts[-50:],
             "qmt_connected": bool(qmt_ready_channels),
             "pending_count": pending_count,
+            "query_incidents": query_incidents,
             "waiting_by_group": waiting,
             "oldest_reply_ms": round((time.perf_counter() - oldest) * 1000, 2) if oldest else 0,
             "pending_ids": pending_ids,

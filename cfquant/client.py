@@ -187,6 +187,8 @@ class SocketRpcClient(object):
                         pass
                 self._pending.clear()
 
+    _decode_result = staticmethod(decode_value)
+
     def request(self, action, params=None, timeout=None, request_channel=None, response_meta=None):
         effective_timeout = float(timeout or self.timeout)
         request_id = new_id("req")
@@ -216,7 +218,7 @@ class SocketRpcClient(object):
             if not msg.get("ok"):
                 err = msg.get("error") or {}
                 raise CfquantError(err.get("message") or str(err), details=err)
-            return timing.decode(msg.get("result"), decode_value)
+            return timing.decode(msg.get("result"), self._decode_result)
         except (KeyboardInterrupt, SystemExit):
             self.close()
             raise
@@ -246,6 +248,7 @@ class SocketRpcClient(object):
                 tx = expected_tx
                 if tx is None or tx is not self._tx:
                     break
+                raw = msg = q = None
                 raw = tx.Q.get()
                 if raw is None:
                     break

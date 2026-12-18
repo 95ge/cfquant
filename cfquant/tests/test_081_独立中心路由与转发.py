@@ -395,6 +395,10 @@ def test_real_pipe_center_tcp_fanout_requests_and_trade(broker, tmp_path, monkey
                 if msg['action'] == 'xttrader.query_stock_positions':
                     bridge._handle_raw(raw)
                     continue
+                if msg['action'] == 'xtdata.get_market_data_ex':
+                    result = {code: [1, 2] for code in msg['params']['stock_list']}
+                    qmt.push('response', pack_response(msg['id'], result=result), msg['client_id'])
+                    continue
                 qmt.push('response', pack_response(msg['id'], result=0 if msg['action'] == 'xttrader.subscribe' else {'ok': True}), msg['client_id'])
         threading.Thread(target=respond, daemon=True).start()
         client1.add_callback('__event__', events1.append)
@@ -416,6 +420,11 @@ def test_real_pipe_center_tcp_fanout_requests_and_trade(broker, tmp_path, monkey
         assert [loads_message(raw_tx.Q.get(timeout=3))['data']['quotes']['000001.SZ']['time']
                 for _ in range(10)] == list(range(10))
         assert client1.request('xtdata.get_full_tick', {}) == {'ok': True}
+        codes = ['%06d.SZ' % index for index in range(13)]
+        history_meta = {}
+        assert client1.request('xtdata.get_market_data_ex', {'stock_list': codes}, response_meta=history_meta) == {
+            code: [1, 2] for code in codes}
+        assert history_meta['center']['history_batches'] >= 3
         trader = XtQuantTrader()
         monkeypatch.setattr(trader, '_get_client', lambda *args: client1)
         timing = {}

@@ -29,6 +29,7 @@
 - [外部 Python 接入](外部Python接入.md)、[API 参考](API_REFERENCE.md)。
 - [miniQMT 迁移到大 QMT](miniQMT迁移到大QMT指南.md)。
 - [xtquant 接口适配清单](xtquant原版接口适配清单.md)：已适配项与限制。
+- 基础资料批量查询请使用 `*_cfbatch` 独立接口；原有单股接口和返回格式保持不变，具体方法、市场参数、返回字典格式及内存提示见[接口适配清单](xtquant原版接口适配清单.md#基础行情信息)。
 - [大 QMT 内置接口](大QMT内置接口.md)：原生函数、会话与能力边界。
 - [Level2 行情](Level2行情适配说明.md)、[沪港通与深港通](沪港通与深港通.md)。
 

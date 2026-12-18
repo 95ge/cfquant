@@ -86,3 +86,14 @@ def test_reference_retains_factual_field_and_enum_appendices():
     assert len(references["reference.xtdata.balance-资产负债表"]["fields"]) > 100
     assert any(row[0] == "xtconstant.SH_MARKET" for row in references["reference.xttrader.交易市场-market"]["fields"])
     assert any(row[0] == "xtconstant.ORDER_SUCCEEDED" for row in references["reference.xttrader.委托状态-order-status"]["fields"])
+
+
+def test_batch_api_user_documentation_matches_sdk_contract():
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    checklist = (ROOT / "docs/xtquant原版接口适配清单.md").read_text(encoding="utf-8")
+    for text in (readme, checklist):
+        assert "get_instrument_detail_cfbatch" in text
+        assert "{证券代码: 原单股返回值}" in text
+        assert "5%" in text
+    assert "原有单证券接口保持不变" in readme
+    assert "code_list" in checklist and "market" in checklist

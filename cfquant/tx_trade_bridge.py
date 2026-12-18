@@ -9,7 +9,7 @@ import threading
 import time
 import uuid
 
-from .protocol import loads_message, pack_event, pack_response
+from .protocol import batch_memory_headroom, encode_value, loads_message, pack_event, pack_response
 from .qmt_inner_runtime import dispatch_inner_api
 from .subscription_bridge import dispatch_managed_subscription, push_subscription_event, expire_managed_subscriptions
 from .order_identity import prepare_order_remark, order_remark_key, original_order_remark, restore_order_remark, is_unique_order_remark
@@ -433,6 +433,8 @@ class TxTradeBridge(object):
             return self._download_financial_data(params, msg)
         if action == "xtdata.download_financial_data2":
             return self._download_financial_data(params, msg)
+        if action == "xtdata.get_basic_batch":
+            return self._get_basic_batch(params)
         if action == "xtdata.get_instrument_detail":
             return self._get_instrument_detail(params)
         if action == "xtdata.get_stock_list_in_sector":
@@ -2988,6 +2990,65 @@ class TxTradeBridge(object):
             return [stock_list]
         size = cls._history_download_batch_size(params)
         return [stock_list[index:index + size] for index in range(0, len(stock_list), size)]
+
+    def _get_basic_batch(self, params):
+        method = params.get('method')
+        codes = params.get('code_list')
+        if method not in ('get_instrument_detail', 'get_stock_name', 'get_stock_type', 'get_open_date',
+                          'get_contract_expire_date', 'get_contract_multiplier', 'is_stock', 'is_fund', 'is_future'):
+            raise ValueError('Unsupported batch query: %s' % method)
+        transfer_limit = int(params.get('transfer_limit', 8 * 1024 * 1024))
+        budget = min(1024 * 1024, transfer_limit, int(params.get('page_bytes', 1024 * 1024)), batch_memory_headroom() // 16)
+        if budget < 256:
+            raise MemoryError('QMT batch stopped to preserve 5% available memory')
+        market = params.get('market')
+        if market is not None:
+            if codes is not None or market not in ('SH', 'SZ', 'BJ', 'SHSZ', 'ALL'):
+                raise ValueError('Invalid batch market or conflicting code_list')
+            sector = '沪深京A股' if market in ('BJ', 'ALL') else '沪深A股'
+            members = self._get_callable('get_stock_list_in_sector')
+            if not members:
+                raise NotImplementedError('get_stock_list_in_sector not found')
+            codes = members(sector)
+            if not isinstance(codes, (list, tuple)):
+                raise ValueError('Invalid QMT sector members')
+            suffixes = {'ALL': ('.SH', '.SZ', '.BJ'), 'SHSZ': ('.SH', '.SZ')}.get(market, ('.' + market,))
+            codes = list(dict.fromkeys(code for code in codes if code.endswith(suffixes)))
+        if not isinstance(codes, list) or any(
+                not isinstance(code, str) or not code.strip() for code in codes):
+            raise ValueError('Expected a list of security codes')
+        result = {}
+        page = {'rows': result}
+        if market is not None:
+            page['codes'] = codes
+        used = 0
+        if market is not None:
+            used = len(json.dumps(codes).encode('utf-8'))
+            if used >= budget:
+                raise MemoryError('Insufficient memory for market codes; specify a smaller code_list')
+        deadline = time.monotonic() + 0.2
+        for code in codes:
+            try:
+                if method == 'get_instrument_detail':
+                    result[code] = self._get_instrument_detail(dict(stock_code=code, iscomplete=params.get('iscomplete', False)))
+                else:
+                    result[code] = self._call_stock_callable(method, dict(stock_code=code))
+                size = len(json.dumps({code: encode_value(result[code])}, ensure_ascii=False,
+                                      separators=(',', ':')).encode('utf-8'))
+                used += max(128, size)
+                if len(result) == 1 or len(result) % 64 == 0 or size > 65536:
+                    budget = min(budget, batch_memory_headroom() // 16)
+                if used > transfer_limit or (used > budget and used > batch_memory_headroom() // 8):
+                    raise MemoryError('QMT batch exceeds memory budget')
+                if used + max(128, size) > budget or time.monotonic() >= deadline:
+                    break
+            except MemoryError:
+                raise
+            except Exception as error:
+                raise RuntimeError('%s failed for %s: %s' % (method, code, error)) from error
+        if used > batch_memory_headroom() // 8:
+            raise MemoryError('QMT batch stopped before encoding to preserve 5% available memory')
+        return page
 
     def _get_instrument_detail(self, params):
         params = params or {}
