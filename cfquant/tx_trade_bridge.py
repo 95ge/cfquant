@@ -29,6 +29,7 @@ from .level2 import (
     market_data_result_needs_fallback,
     normalize_market_data_result,
     quote_plain,
+    read_xtdata_market_data_ex,
     require_l2_callable,
     thousand_price,
 )
@@ -2686,17 +2687,11 @@ class TxTradeBridge(object):
         func = self._get_callable("get_market_data_ex")
         if not func:
             raise NotImplementedError("get_market_data_ex not found")
-        return self._timed_market_call(
-            timing, "get_market_data_ex", func,
-            params.get("field_list", []),
-            params.get("stock_list", []),
-            params.get("period", "1d"),
-            params.get("start_time", ""),
-            params.get("end_time", ""),
-            params.get("count", -1),
-            params.get("dividend_type", "none"),
-            False if params.get("period") in L2_PERIODS else params.get("fill_data", True),
-        )
+
+        def read(*args):
+            return self._timed_market_call(timing, "get_market_data_ex", func, *args)
+
+        return read_xtdata_market_data_ex(read, params, getattr(self, "quote_subscriptions", {}))
 
     def _get_local_data(self, params):
         modern = self._get_callable("get_market_data_ex")

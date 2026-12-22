@@ -151,6 +151,14 @@ order_id = trader.order_stock(
 )
 ```
 
+## 历史 K 线与实时订阅
+
+`xtdata.get_market_data_ex()` 查询 K 线和分笔行情时沿用 MiniQMT 的用法。未订阅的代码和周期只读 QMT 本地数据，查询本身不会为它们创建订阅。缺少历史时先用 `xtdata.download_history_data()` 补充。返回空表或不足指定根数时，请检查本地历史范围。启用填充时，还需核对最后一根的时间和成交量。
+
+需要盘中更新时，先用 `xtdata.subscribe_quote()` 或 `xtdata.subscribe_quote2()` 订阅对应代码和周期。批量查询中只有已订阅的部分读取动态行情。使用结束后调用 `xtdata.unsubscribe_quote()`，待桥接释放最后一个对应订阅后，查询恢复为本地读取。始终只需本地历史时可用 `xtdata.get_local_data()`。
+
+此行为由 QMT 端桥接实现。升级时请确认 QMT 已加载新版桥接策略。大 QMT 原生 `ContextInfo.get_market_data_ex()` 的 `subscribe` 参数保持原有语义。
+
 ## 按次查看查询和全推延迟
 
 把一个空字典传给关键字参数 `response_meta`。SDK 会重新填写这个字典，原有返回值和回调参数保持不变。并发查询和不同订阅各用一个字典。

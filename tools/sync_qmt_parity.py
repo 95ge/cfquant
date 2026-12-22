@@ -331,6 +331,7 @@ def _patch_source(source, core):
     for node in parse_source(market_source).body:
         if not isinstance(node, ast.FunctionDef) or node.name not in {
             "market_data_legacy_shape", "normalize_market_data_result", "market_data_result_needs_fallback",
+            "read_xtdata_market_data_ex",
         }:
             continue
         replacement = "".join(market_lines[node.lineno - 1:node.end_lineno])

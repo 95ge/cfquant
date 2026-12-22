@@ -18,6 +18,42 @@ KLINE_PERIODS = (
 )
 
 
+def read_xtdata_market_data_ex(read, params, subscriptions):
+    """Only read live K-lines and ticks for existing single-symbol subscriptions."""
+    codes = params.get("stock_list", [])
+    period = params.get("period", "1d")
+    fields = params.get("field_list", [])
+    options = (period, params.get("start_time", ""), params.get("end_time", ""),
+               params.get("count", -1), params.get("dividend_type", "none"),
+               False if period in L2_PERIODS else params.get("fill_data", True))
+    if period not in KLINE_PERIODS and period not in ("tick", "3m", "10m", "2h", "2d", "3d", "4d", "5d"):
+        return read(fields, codes, *options)
+
+    # ContextInfo defaults to subscribe=True, even for an ordinary history read.
+    active = {row["stock_code"] for row in subscriptions.values()
+              if row.get("kind") == "quote" and row.get("internal_subscribe_id")
+              and row.get("period") == period}
+    if not active or not codes:
+        return read(fields, codes, *options, False)
+    if isinstance(codes, str):
+        return read(fields, codes, *options, codes in active)
+
+    live = [code for code in codes if code in active]
+    if not live or len(live) == len(codes):
+        return read(fields, codes, *options, bool(live))
+
+    # The native flag applies to the entire call. Keep the two groups separate.
+    local = [code for code in codes if code not in active]
+    cached = read(fields, local, *options, False)
+    current = read(fields, live, *options, True)
+    result = {}
+    for code in codes:
+        group = current if code in active else cached
+        if group is not None and code in group:
+            result[code] = group[code]
+    return result
+
+
 def market_data_legacy_shape(result, period, field_list=None, stock_list=None):
     """Restore xtdata.get_market_data's native result layout from get_market_data_ex."""
     if result is None or not isinstance(result, dict):
