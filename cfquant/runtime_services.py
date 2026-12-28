@@ -13052,7 +13052,7 @@ def _qmt_complete_strategy_bootstrap(row, paths, pid, should_cancel):
 
 def _qmt_component_login_worker(row, paths, pid, config_path):
     from cfquant.qmt_component_login import login_running_qmt
-    from cfquant.qmt_native_worker import QmtAutomationError, QmtLoginUnsupported
+    from cfquant.qmt_native_worker import QmtAutomationError, QmtAutomationTimeout, QmtLoginUnsupported
     from cfquant.qmt_dependencies import QmtDependencyError
     from cfquant.qmt_credentials import QmtCredentialStore
     from cfquant.qmt_update import manage_qmt_startup
@@ -13270,6 +13270,9 @@ def _qmt_component_login_worker(row, paths, pid, config_path):
             updates.update(_qmt_manual_login_status(manual_reason))
             if pending:
                 updates["message"] += "；" + pending
+    except QmtAutomationTimeout as error:
+        updates = {"state": "login_failed", "login_state": "component_timeout", "login_phase": "",
+                   "login_succeeded": False, "error": str(error), "message": str(error)}
     except (QmtAutomationError, QmtDependencyError) as error:
         updates = {"state": "login_failed", "login_state": "component_unavailable", "login_phase": "",
                    "login_succeeded": False, "error": str(error), "message": str(error)}
@@ -13365,6 +13368,7 @@ def qmt_auto_login_apply_for_account(row, request=None, restart=False, reason="s
 
 
 def _qmt_auto_login_apply_for_target(row, request=None, restart=False, reason="save", strategy_deploy=None):
+    from cfquant.qmt_native_worker import QmtAutomationTimeout
     if _qmt_update_is_paused():
         return {"configured": False, "deferred": True, "login_state": "maintenance",
                 "message": "更新维护期间暂停启动 QMT", "qmt_dir": (row or {}).get("qmt_dir", "")}
@@ -13457,6 +13461,14 @@ def _qmt_auto_login_apply_for_target(row, request=None, restart=False, reason="s
                 from cfquant.qmt_native_worker import QmtLoginUnsupported
                 try:
                     _qmt_component_login_preflight(paths, settings)
+                except QmtAutomationTimeout as error:
+                    # Credentials have already been validated. Only an absent
+                    # terminal's exit recovery may defer the native preflight;
+                    # QtLoginBackend repeats compatibility checks before input.
+                    if (reason != "process_exit" or requested_restart or error.operation != "open"
+                            or _qmt_auto_login_processes(paths["bin_dir"], strict=True)):
+                        raise
+                    result["login_preflight_deferred"] = True
                 except QmtLoginUnsupported as error:
                     paths["login_compatibility_warning"] = str(error)
             manual_reason = str(paths.get("login_compatibility_warning") or "")
@@ -13622,7 +13634,8 @@ def _qmt_auto_login_apply_for_target(row, request=None, restart=False, reason="s
         result.update({
             "configured": False,
             "effective_auto_fill_credentials": False,
-            "login_state": "component_unavailable", "login_succeeded": False,
+            "login_state": "component_timeout" if isinstance(error, QmtAutomationTimeout) else "component_unavailable",
+            "login_succeeded": False,
             "login_degraded": False, "compatibility_warning": "",
             "error": str(error),
             "message": "QMT 自动启动配置失败: %s" % error,
@@ -13637,7 +13650,7 @@ def _qmt_auto_login_apply_for_target(row, request=None, restart=False, reason="s
         _qmt_auto_login_update_session(row, {
             "enabled": True,
             "state": "error",
-            "login_state": "component_unavailable", "login_phase": "", "login_succeeded": False,
+            "login_state": result["login_state"], "login_phase": "", "login_succeeded": False,
             "qmt_dir": qmt_dir,
             "restart_times": list(settings["restart_times"]),
             "error": str(error),
@@ -13673,6 +13686,35 @@ def qmt_auto_login_restart_for_account(row, request=None, reason="manual"):
 
 QMT_RETRYABLE_LOGIN_STATES = ("network_error", "timeout", "startup_timeout", "login_not_ready",
                               "trading_account_pending")
+# These failures do not authorize repeating credential entry or restarting a
+# live terminal. A positively identified account response may clear them.
+QMT_OBSERVE_ONLY_LOGIN_STATES = ("component_timeout", "component_unavailable", "component_error")
+
+
+def _qmt_login_reply_matches_terminal(row, session, reply):
+    """Require binding, live process and Pipe source identity for stale errors."""
+    try:
+        pid = session["pid"]
+        if not row.get("account_key") or reply.get("account_key") != row["account_key"]:
+            return False
+        bridge = resolve_bridge_id(account_id=row["account_id"], bridge_id=row.get("bridge_id"),
+                                   account_type=row.get("account_type"), account_key=row["account_key"])
+        if reply.get("base_bridge_id") != bridge:
+            return False
+        paths = _qmt_auto_login_paths(row["qmt_dir"])
+        running = _qmt_auto_login_processes(paths["bin_dir"], strict=True)
+        if len(running) != 1 or running[0]["pid"] != pid:
+            return False
+        hub = PIPE_HUB.status().get("status") or {}
+        if not 0 <= time.time() - hub.get("sampled_at", 0) < 15:
+            return False
+        channel = bridge_channels(reply["bridge_id"]).get(reply["channel"])
+        state = (hub.get("qmt_channel_states") or {}).get(channel) or {}
+        return bool(state.get("ready") and all(
+            str((state.get(direction) or {}).get("process_id")) == str(pid)
+            for direction in ("rx", "tx")))
+    except Exception:
+        return False
 
 
 def _qmt_login_health(row, session):
@@ -13688,6 +13730,9 @@ def _qmt_login_health(row, session):
                                 timeout=2.0, mark_offline_on_timeout=False)
         records = reply.get("result") or []
         if row.get("qmt_role") == "trade" and reply.get("channel") != "trade":
+            return "unknown"
+        if (session.get("login_state") in QMT_OBSERVE_ONLY_LOGIN_STATES
+                and not _qmt_login_reply_matches_terminal(row, session, reply)):
             return "unknown"
         matches = [item for item in records if isinstance(item, dict)
                    and str(item.get("account_id") or "").strip() == account_id
@@ -13739,9 +13784,11 @@ class QmtAutoLoginRestartScheduler:
         session = _qmt_auto_login_saved_session(row)
         pid = session.get("pid")
         job = QMT_COMPONENT_JOBS.get(directory)
+        observe_only = session.get("login_state") in QMT_OBSERVE_ONLY_LOGIN_STATES
         if (not settings["auto_fill_credentials"] or not pid or session.get("login_degraded")
-                or session.get("effective_auto_fill_credentials") is False
-                or session.get("login_state") not in ("logged_in", "already_logged_in") + QMT_RETRYABLE_LOGIN_STATES
+                or (session.get("effective_auto_fill_credentials") is False and not observe_only)
+                or session.get("login_state") not in (("logged_in", "already_logged_in")
+                    + QMT_RETRYABLE_LOGIN_STATES + QMT_OBSERVE_ONLY_LOGIN_STATES)
                 or session.get("strategy_bootstrap_phase") == "error" or (job and job.is_alive())
                 or QMT_STRATEGY_RECOVERY.login_recovery_blocked(row["qmt_dir"], pid)):
             checks.pop(directory, None)
@@ -13759,11 +13806,19 @@ class QmtAutoLoginRestartScheduler:
             state["failures"] = 0
             if health == "healthy":
                 state.pop("retry_at", None)
-                if session.get("login_state") in QMT_RETRYABLE_LOGIN_STATES:
+                if session.get("login_state") in QMT_RETRYABLE_LOGIN_STATES + QMT_OBSERVE_ONLY_LOGIN_STATES:
                     with QMT_AUTO_LOGIN_LOCK:
-                        if _qmt_auto_login_saved_session(row) == session:
+                        current_job = QMT_COMPONENT_JOBS.get(directory)
+                        if (_qmt_auto_login_saved_session(row) == session
+                                and not (current_job and current_job.is_alive())
+                                and qmt_terminal_binding(WEB_CONFIG.account_configs(), row["qmt_dir"]) == row
+                                and not _qmt_update_is_paused()):
                             _qmt_auto_login_update_session(row, dict(state="logged_in", login_state="logged_in",
-                                login_succeeded=True, error="", message="交易账号巡检已确认登录正常"))
+                                login_succeeded=True, error="", effective_auto_fill_credentials=True,
+                                message="交易账号巡检已确认登录正常"))
+            return
+        if observe_only:
+            state["failures"] = 0
             return
         state["failures"] = state.get("failures", 0) + 1
         if state["failures"] < 3 or now < state.get("retry_at", 0):

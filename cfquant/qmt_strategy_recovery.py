@@ -29,6 +29,24 @@ from .qmt_strategy_deploy import (
 
 STRATEGY_CHECK_INTERVAL = 5.0
 STRATEGY_STOPPED_CHECK_LIMIT = 20
+HEALTHY_PIPE_MAX_AGE = 15.0
+
+
+def terminal_identity(root, pid, main_hwnd):
+    """Check the previously observed process/window without attaching to QMT."""
+    if os.name != "nt" or not pid or not main_hwnd:
+        return None
+    import psutil
+    gui = import_login_module("win32gui")
+    process_api = import_login_module("win32process")
+    process = psutil.Process(pid)
+    if (not process.is_running()
+            or Path(process.exe()).resolve() != (qmt_root(root) / "bin.x64" / "XtItClient.exe").resolve()
+            or not gui.IsWindow(main_hwnd) or not gui.IsWindowVisible(main_hwnd)
+            or process_api.GetWindowThreadProcessId(main_hwnd)[1] != pid
+            or not gui.GetClassName(main_hwnd).startswith("Qt")):
+        return None
+    return process.create_time()
 
 
 def visible_notice_windows(pid, main_hwnd):
@@ -170,7 +188,7 @@ class QmtStrategyRecovery:
     def __init__(self, accounts_provider, *, backend_factory=None,
                  job_is_current=lambda job: True, clock=time.time, interval=STRATEGY_CHECK_INTERVAL,
                  notice_probe=visible_notice_windows, event_sink=None, bridge_verifier=confirm_recovery_bridge,
-                 terminal_restart=None):
+                 terminal_restart=None, terminal_probe=terminal_identity):
         self.accounts_provider = accounts_provider
         self._worker_host = StrategyWorkerHost() if backend_factory is None else None
         self.backend_factory = backend_factory or self._worker_host
@@ -181,10 +199,47 @@ class QmtStrategyRecovery:
         self.event_sink = event_sink or RecoveryJournal(Path("runtime/logs/qmt_strategy_recovery"))
         self.bridge_verifier = bridge_verifier
         self.terminal_restart = terminal_restart
+        self.terminal_probe = terminal_probe
+        # Deliberately not persisted: each new controller takes a native snapshot.
+        self._native_confirmations = {}
+
+    def _confirmation_key(self, job):
+        return (job["account_key"], job["root"])
+
+    def _terminal_confirmation(self, job, expected, status):
+        try:
+            created = self.terminal_probe(job["root"], status.get("pid"), status.get("main_hwnd"))
+        except Exception:
+            return None
+        if created is None:
+            return None
+        return (job["generation"], _strategy_runtime_key(job), expected,
+                status.get("pid"), status.get("main_hwnd"), created)
+
+    def _healthy_pipe(self, job, expected, previous, now):
+        if (previous.get("state") != "running" or previous.get("native_failure")
+                or previous.get("error") or previous.get("notice_error")
+                or previous.get("terminal_restart_pending") or previous.get("stop_observations")
+                or ((previous.get("incident") or {}) and not previous["incident"].get("handled"))):
+            return False
+        confirmation = self._native_confirmations.get(self._confirmation_key(job))
+        if confirmation is None or confirmation != self._terminal_confirmation(job, expected, previous):
+            return False
+        try:
+            for role in job["roles"]:
+                sync = role.get("control_sync") or {}
+                if (sync.get("pid") != previous.get("pid") or sync.get("state") != "running"
+                        or sync.get("generation") != job["generation"] or sync.get("last_error")
+                        or not 0 <= now - sync.get("last_success_at", 0) < HEALTHY_PIPE_MAX_AGE):
+                    return False
+            return not self.notice_probe(previous.get("pid"), previous.get("main_hwnd"))
+        except Exception:
+            return False
 
     def close(self):
         if self._worker_host is not None:
             self._worker_host.close()
+        self._native_confirmations.clear()
 
     def _event(self, job, status, event, **details):
         payload = dict(details)
@@ -380,22 +435,38 @@ class QmtStrategyRecovery:
             return job["recovery"]
         previous = job.get("recovery") or {}
         if (not inspect_only and (not immediate or previous.get("native_failure"))
-                and now < previous.get("next_check_at", 0)
-                and (previous.get("native_failure")
-                     or not self.notice_probe(previous.get("pid"), previous.get("main_hwnd")))):
-            return previous
+                and now < previous.get("next_check_at", 0)):
+            if previous.get("native_failure"):
+                return previous
+            try:
+                quiet = not self.notice_probe(previous.get("pid"), previous.get("main_hwnd"))
+            except Exception:
+                quiet = False
+            if quiet:
+                return previous
         status = copy.deepcopy(previous)
         status.update(last_checked_at=now, next_check_at=now + self.interval)
         status.pop("error", None)
         status.pop("native_failure", None)
+        if not inspect_only and not immediate and self._healthy_pipe(job, expected, previous, now):
+            status.update(bridge_confirmed=True, check_source="pipe")
+            status.setdefault("stable_since", now)
+            if now - status["stable_since"] >= 300:
+                status["attempts"] = {}
+            job["recovery"] = status
+            return status
+        self._native_confirmations.pop(self._confirmation_key(job), None)
+        status["check_source"] = "native"
         backend = None
         terminal_restarted = False
         try:
             backend = self.backend_factory(job["root"])
             if (status.get("pid"), status.get("generation")) != (backend.pid, job["generation"]):
                 status = {"last_checked_at": now, "next_check_at": now + self.interval,
-                          "pid": backend.pid, "generation": job["generation"], "attempts": {}}
+                          "pid": backend.pid, "generation": job["generation"], "attempts": {},
+                          "check_source": "native"}
             snapshot = backend.snapshot()
+            status["last_native_checked_at"] = self.clock()
             models = match_models(snapshot, expected)
             status["next_check_at"] = self.clock() + self.interval
             status["capabilities"] = snapshot.get("capabilities") or {}
@@ -449,6 +520,10 @@ class QmtStrategyRecovery:
         finally:
             if backend is not None:
                 backend.close()
+        if status.get("state") == "running":
+            confirmation = self._terminal_confirmation(job, expected, status)
+            if confirmation is not None:
+                self._native_confirmations[self._confirmation_key(job)] = copy.deepcopy(confirmation)
         job["recovery"] = status
         return status
 

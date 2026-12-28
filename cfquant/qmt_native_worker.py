@@ -23,6 +23,7 @@ LOGIN_METHODS = frozenset(("already_logged_in", "state", "select_account", "subm
                            "request_exit", "confirm_exit"))
 STRATEGY_METHODS = frozenset(("snapshot", "start_strategy", "notices", "dismiss_notice"))
 MAX_MESSAGE = 4 * 1024 * 1024
+LOGIN_INITIALIZATION_TIMEOUT = 120.0
 
 
 def _worker_command():
@@ -44,6 +45,14 @@ class QmtAutomationCancelled(QmtAutomationError):
     pass
 
 
+class QmtAutomationTimeout(QmtAutomationError):
+    """No reply; the operation may have executed and must not be replayed."""
+
+    def __init__(self, message, operation=None):
+        super().__init__(message)
+        self.operation = operation
+
+
 class QmtLoginUnsupported(QmtAutomationError):
     """The client can run, but its Qt version cannot automate credential entry."""
     pass
@@ -56,6 +65,8 @@ class NativeWorker:
             raise QmtAutomationError("QMT 原生自动化已关闭，请手动登录并启动策略；Web 服务及行情交易接口仍可使用。")
         self.should_cancel = should_cancel
         self.call_timeout = max(15.0, float(timeout) + 10)
+        self.open_timeout = (max(self.call_timeout, LOGIN_INITIALIZATION_TIMEOUT)
+                             if kind == "login" else self.call_timeout)
         self.methods = LOGIN_METHODS if kind == "login" else STRATEGY_METHODS
         self._lock = threading.RLock()
         self._responses = queue.Queue()
@@ -130,7 +141,11 @@ class NativeWorker:
         except (ValueError, OSError):
             pass
 
-    def _failure(self, reason):
+    def _failure(self, reason, *, timed_out=False, operation=None):
+        if timed_out and not self._tls_error:
+            return QmtAutomationTimeout(
+                "QMT 自动化子进程响应超时，操作结果尚未确认；已停止本次自动操作，"
+                "不会重复提交输入，请等待账户状态确认或检查客户端。", operation=operation)
         from .qmt_dependencies import FRIDA_REQUIREMENT
         detail = "Frida 与当前 Windows 不兼容" if self._tls_error else reason
         return QmtAutomationError(
@@ -151,13 +166,16 @@ class NativeWorker:
                     raise self._failure("请求过大")
                 self.process.stdin.write(message + "\n")
                 self.process.stdin.flush()
-                deadline = time.monotonic() + self.call_timeout
+                deadline = time.monotonic() + (self.open_timeout if method == "open" else self.call_timeout)
                 while True:
                     if self.should_cancel():
                         raise QmtAutomationCancelled("QMT 自动操作已取消")
                     remaining = deadline - time.monotonic()
                     if remaining <= 0:
-                        raise self._failure("响应超时")
+                        # Drain stderr during cleanup before classifying a known
+                        # TLS incompatibility as an ordinary response timeout.
+                        self.close(force=True)
+                        raise self._failure("响应超时", timed_out=True, operation=method)
                     try:
                         reply = self._responses.get(timeout=min(.1, remaining))
                         break
