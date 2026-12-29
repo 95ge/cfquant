@@ -2,6 +2,7 @@
 import itertools
 import json
 import os
+import re
 import threading
 import time
 import atexit
@@ -43,6 +44,11 @@ from .xttype import (
     to_objects,
 )
 
+
+# QMT reports a failed cancel through orderError_callback as bare text, for example
+# "委托 [1000000001] 撤单失败，原因：当前委托状态[已成]不可撤". The bracketed value is the
+# order's contract number (order_sysid), not an error code.
+_CANCEL_FAILURE_TEXT = re.compile(r"委托\s*\[([^\[\]\s]+)\]\s*撤单失败")
 
 _trade_client = None
 _trade_client_lock = threading.Lock()
@@ -390,6 +396,9 @@ class XtQuantTrader(object):
         # never observe a state regression for the same order.
         self._order_terminal_statuses = {}
         self._order_terminal_statuses_lock = threading.RLock()
+        # (account_id, order_sysid) -> (order_id, stock_code), from order callbacks.
+        self._orders_by_sysid = {}
+        self._orders_by_sysid_lock = threading.Lock()
 
     def start(self):
         with self._query_lock:
@@ -1114,6 +1123,13 @@ class XtQuantTrader(object):
                 cls = XtCreditDeal
             if cls is not None:
                 data = cls.from_any(data)
+            callback_name = name
+            if name == "on_stock_order":
+                self._remember_order_sysid(data)
+            elif name == "on_order_error":
+                cancel_error = self._cancel_error_from_order_error(data)
+                if cancel_error is not None:
+                    callback_name, data = "on_cancel_error", cancel_error
             if name == "on_stock_order" and not self._accept_order_update(data):
                 return
             if name == "on_order_stock_async_response" and not self._accept_async_order_response(data):
@@ -1123,7 +1139,7 @@ class XtQuantTrader(object):
             async_response = None
             if name == "on_stock_order":
                 async_response = self._async_order_response_from_order(data)
-            func = getattr(self.callback, name, None)
+            func = getattr(self.callback, callback_name, None)
             if callable(func):
                 if name in ("on_connected", "on_disconnected"):
                     func()
@@ -1135,6 +1151,38 @@ class XtQuantTrader(object):
                     response_func(async_response)
 
         return handler
+
+    def _remember_order_sysid(self, order):
+        order_id, sysid = getattr(order, "order_id", None), getattr(order, "order_sysid", None)
+        if not sysid or not isinstance(order_id, int) or order_id <= 0:
+            return
+        key = (_event_account_id(order), str(sysid))
+        with self._orders_by_sysid_lock:
+            self._orders_by_sysid[key] = (order_id, getattr(order, "stock_code", "") or "")
+            if len(self._orders_by_sysid) > 16384:
+                self._orders_by_sysid.pop(next(iter(self._orders_by_sysid)))
+
+    def _cancel_error_from_order_error(self, error):
+        """Return the XtCancelError that xtquant would push, or None for other order errors."""
+        message = getattr(error, "error_msg", "") or ""
+        match = _CANCEL_FAILURE_TEXT.search(message)
+        if match is None:
+            return None
+        sysid = match.group(1)
+        account_id = _event_account_id(error)
+        with self._orders_by_sysid_lock:
+            order_id, stock_code = self._orders_by_sysid.get((account_id, sysid), (-1, ""))
+        data = {
+            "account_id": account_id,
+            "account_type": getattr(error, "account_type", None),
+            "order_id": order_id,
+            "order_sysid": sysid,
+            "error_msg": message,
+        }
+        if stock_code:
+            data["stock_code"] = stock_code
+            data["market"] = stock_code.rsplit(".", 1)[-1]
+        return XtCancelError.from_any(data)
 
     def _accept_order_update(self, order):
         """Drop a late QMT PART_SUCC event after the order was SUCCEEDED."""
