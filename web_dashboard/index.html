@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>cfquant 控制台</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-  <link rel="stylesheet" href="/styles.css?v=0.2.102_load">
+  <link rel="stylesheet" href="/styles.css?v=0.2.103_load">
+  <script src="/privacy.js?v=0.2.103"></script>
   <link rel="stylesheet" href="/algorithm-trading.css?v=20261216">
   <link rel="stylesheet" href="/settings.css?v=settings_20261204_01">
 </head>
@@ -385,6 +386,10 @@
               <span>系统设置</span>
             </button>
         </nav>
+        <button id="privacyToggleBtn" class="sidebar-tool sidebar-privacy" type="button" role="switch" aria-checked="false" aria-label="隐私保护" data-privacy-ignore title="开启后隐藏账号、资金和持仓详情">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 4 4 7 8 9 4-2 8-5 8-9V6Z"/><path d="m9 12 2 2 4-4"/></svg>
+          <span>隐私保护</span><small id="privacyToggleState">已关闭</small>
+        </button>
         <div class="sidebar-appearance">
           <button id="sidebarAppearanceBtn" class="sidebar-tool sidebar-appearance-trigger" type="button" aria-expanded="false" aria-controls="sidebarAppearancePanel" aria-label="导航显示方式" title="导航显示方式">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m4-11h4m-4 4h4"/></svg>
@@ -3531,8 +3536,8 @@ else:
   <script src="/navigation.js?v=web_20261108_nav_03"></script>
   <script src="/activity-log.js?v=web_20261108_logs_01"></script>
   <script src="/binding-drafts.js?v=20261206_01"></script>
-  <script src="/app.js?v=0.2.102_algo"></script>
-  <script src="/algorithm-trading.js?v=20261216"></script>
+  <script src="/app.js?v=0.2.103_algo"></script>
+  <script src="/algorithm-trading.js?v=0.2.103"></script>
   <script src="/remote-management.js?v=20261103"></script>
 </body>
 </html>

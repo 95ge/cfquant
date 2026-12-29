@@ -1,4 +1,4 @@
-const FRONTEND_VERSION = '0.2.102';
+const FRONTEND_VERSION = '0.2.103';
 
 const state = {
   accountId: '',
@@ -10318,11 +10318,13 @@ async function removeBindingAccount(accountId, accountType = 'STOCK', accountKey
   const config = bindingActionConfig(accountId, accountType, accountKey);
   const displayName = String(config.display_name || config.account_name || '').trim();
   const details = [
-    `资金账号：${accountId || config.account_id || accountKey}`,
+    `资金账号：${window.CfquantPrivacy?.isEnabled() ? '****' : (accountId || config.account_id || accountKey)}`,
     `账号类型：${accountTypeLabel(accountType)}`,
   ];
   if (config.bridge_id) details.push(`绑定通道：${config.bridge_id}`);
-  const confirmed = window.confirm(`确认删除账号绑定${displayName ? `“${displayName}”` : ''}？\n\n${details.join('\n')}\n\n删除后将移除此账号的绑定配置。`);
+  const display = window.CfquantPrivacy?.isEnabled() && displayName ? '****' : displayName;
+  const message = `确认删除账号绑定${display ? `“${display}”` : ''}？\n\n${details.join('\n')}\n\n删除后将移除此账号的绑定配置。`;
+  const confirmed = window.confirm(window.CfquantPrivacy?.message(message) ?? message);
   if (!confirmed) return;
   const data = await deleteAccountConfigRequest(accountId, accountType, accountKey);
   applyAccountConfigPayload(data);
@@ -12363,7 +12365,7 @@ function bindingStatusRowHtml(item, status, error, withVerify, options = {}) {
   const actionAttrs = `data-account-id="${esc(accountText)}" data-account-type="${esc(accountType)}" data-account-key="${esc(accountKey)}" data-bridge-id="${esc(bridgeId)}" data-display-name="${esc(displayName)}"`;
   if (!withVerify) {
     return `<tr title="${esc(title)}">
-      <td>${esc(accountTitle)}<br><small>${esc(accountSubtext)}</small></td>
+      <td><span data-privacy-kind="account">${esc(accountTitle)}</span><br><small data-privacy-kind="account">${esc(accountSubtext)}</small></td>
       <td>${esc(preferredLabel)}</td>
       <td><span class="status-dot ${esc(statusClass)}">${esc(!enabled ? '已禁用' : (pending ? '待刷新' : effectiveLabel))}${status && status.fallback ? '（已回退）' : ''}</span></td>
       <td>${esc(qmtDisplayText)}</td>
@@ -14713,7 +14715,7 @@ async function cancelOrderFromRow(row) {
   if (!orderId || orderId === '--') return;
   if (row.dataset.cancelable !== '1') return;
   const channel = selectedTradeChannel();
-  const confirmed = window.confirm(`确认撤单 ${orderId}？`);
+  const confirmed = window.confirm(`确认撤单 ${window.CfquantPrivacy?.isEnabled() ? '****' : orderId}？`);
   if (!confirmed) return;
   try {
     await sendCancel(orderId, channel);

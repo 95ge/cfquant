@@ -160,9 +160,9 @@
         const cfg = row.config;
         const percent = Math.min(100, Math.max(0, row.filled_volume / cfg.order_volume * 100)) || 0;
         return '<tr data-id="'+esc(row.algo_id)+'" class="'+(row === active?'is-selected':'')+'">' +
-          '<td><button type="button" aria-pressed="'+(row === active)+'">'+esc(cfg.stock_code)+'</button>' +
+          '<td><button type="button" data-privacy-kind="code" aria-pressed="'+(row === active)+'">'+esc(cfg.stock_code)+'</button>' +
           '<small>'+esc(cfg.algo)+' · '+side(cfg)+'</small></td><td data-status="'+esc(row.status)+'">'+esc(statusText(row.status))+'</td>' +
-          '<td>'+num(row.filled_volume)+' / '+num(cfg.order_volume)+'<progress max="100" value="'+percent+'" aria-label="成交进度"></progress></td>' +
+          '<td data-privacy-kind="number">'+num(row.filled_volume)+' / '+num(cfg.order_volume)+'<progress max="100" value="'+percent+'" aria-label="成交进度"></progress></td>' +
           '<td>'+stamp(row.created_at)+'</td></tr>';
       }).join('') + '</tbody></table>';
     if (list.lastMarkup !== markup) {
@@ -184,7 +184,7 @@
       CANCELLING:'正在核对未完成子单的撤单结果。'
     })[row.status];
     const children = (row.children || []).slice().reverse();
-    const markup = '<div class="algo-heading"><h3>'+esc(cfg.stock_code)+' · '+esc(cfg.algo)+' '+side(cfg)+'</h3>' +
+    const markup = '<div class="algo-heading"><h3><span data-privacy-kind="code">'+esc(cfg.stock_code)+'</span> · '+esc(cfg.algo)+' '+side(cfg)+'</h3>' +
       '<div class="algo-actions">'+actions.map(action => '<button type="button" data-op="'+action+'">'+actionNames[action]+'</button>').join('')+'</div></div>' +
       '<div class="algo-id">'+esc(row.algo_id)+'</div>' +
       (note ? '<div class="algo-notice">'+esc(note)+'</div>' : '') +
