@@ -2500,7 +2500,7 @@ class TxTradeBridge(object):
     def _account_record_status(self, data):
         # Do not infer login state from a successful RPC or a cached balance.
         names = ("login_status", "m_nLoginStatus", "status", "m_nStatus", "m_strStatus")
-        states = {"无效": -1, "正常": 0, "连接中": 1, "登录中": 2, "登陆中": 2,
+        states = {"无效": -1, "正常": 0, "登录成功": 0, "连接中": 1, "登录中": 2, "登陆中": 2,
                   "失败": 3, "初始化中": 4, "数据刷新校正中": 5, "收盘后": 6,
                   "穿透副链接断开": 7, "系统停用": 8, "用户停用": 9}
         for name in names:

@@ -88,6 +88,7 @@ def test_account_type_is_explicit_and_compact_native_fields_work(wire, account_t
 
 
 @pytest.mark.parametrize('status, expected', [(0, 0), (1, 1), (-1, -1), ('登录中', 2), ('失败', 3),
+                                            ('登录成功', 0), ('未登录成功', None),
                                             ('准备登录', None), ('未知状态', None), (None, None),
                                             (False, None), ('99', None)])
 def test_unknown_or_missing_status_is_never_reported_as_logged_in(wire, status, expected):
@@ -101,10 +102,12 @@ def test_unknown_or_missing_status_is_never_reported_as_logged_in(wire, status, 
     assert ('status' in state.cfquant_missing_fields) == (expected is None)
 
 
-def test_unrecognized_numeric_status_does_not_use_stale_text_status(wire):
+@pytest.mark.parametrize('numeric, text, expected', [(99, '正常', None), (3, '登录成功', 3)])
+def test_numeric_status_takes_precedence_over_text_status(wire, numeric, text, expected):
     _, trader = wire({'get_trade_detail_data': lambda *args: [dict(m_strAccountID='TARGET',
-                        m_nBrokerType=3, m_nLoginStatus=99, m_strStatus='正常')]})
-    assert trader.query_account_info()[0].login_status is None
+                        m_nBrokerType=3, m_nLoginStatus=numeric, m_strStatus=text)]})
+    assert trader.query_account_info()[0].login_status == expected
+    assert trader.query_account_status()[0].status == expected
 
 
 @pytest.mark.parametrize('rows', [None, []])
