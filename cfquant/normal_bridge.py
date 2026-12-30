@@ -10,7 +10,7 @@ import threading
 import time
 
 from . import order_meta
-from .order_identity import prepare_order_remark, order_remark_key, restore_order_remark, restore_strategy_name
+from .order_identity import cancel_failure_data, prepare_order_remark, order_remark_key, restore_order_remark, restore_strategy_name
 from .level2 import L2_THOUSAND_SUBSCRIPTIONS, quote_callback_data, quote_plain, require_l2_callable, thousand_price
 from .protocol import loads_message, pack_event, pack_response, pack_quote_latency_event, pack_whole_quote_event
 from .protocol import encode_response_result, request_expired
@@ -1108,6 +1108,11 @@ class NormalQmtBridge(TxTradeBridge):
         self.tx.push("response", response, client_id)
 
     def publish_callback_event(self, event_name, obj):
+        # A failed cancel must never consume the next order's error context.
+        data = self._callback_object_to_dict(obj) if event_name == "trader:on_order_error" else None
+        cancel = cancel_failure_data(data) if data is not None else None
+        if cancel is not None:
+            event_name, data = "trader:on_cancel_error", cancel
         # Reconciled/delayed errors re-enter this method; they are not new QMT callbacks.
         if not (isinstance(obj, dict) and obj.get("_cfquant_force_order_error")):
             self._record_callback(event_name)
@@ -1122,7 +1127,7 @@ class NormalQmtBridge(TxTradeBridge):
             reconciled_order_error = self._match_pending_order_error(data)
         elif event_name == "trader:on_stock_trade":
             data = self._format_trade_detail(obj, "deal")
-        else:
+        elif data is None:
             data = self._callback_object_to_dict(obj)
         account_id = self._callback_account_id(obj, data)
         account_type = self._callback_account_type(obj, data)
@@ -1137,7 +1142,10 @@ class NormalQmtBridge(TxTradeBridge):
             if not force_order_error:
                 self._queue_pending_order_error(data)
                 return
-        if event_name in (
+        if cancel is not None:
+            self.order_callback_cache.enrich_cancel(data, self._account_type_name(account_type))
+            account_type = account_type or data.get("account_type")
+        elif event_name in (
             "trader:on_stock_order",
             "trader:on_stock_trade",
             "trader:on_order_error",
@@ -1146,7 +1154,7 @@ class NormalQmtBridge(TxTradeBridge):
             "trader:on_cancel_order_stock_async_response",
         ):
             self._enrich_order_request_fields(data)
-        self._enrich_callback_order_meta(event_name, data, account_id, account_type)
+            self._enrich_callback_order_meta(event_name, data, account_id, account_type)
         restore_order_remark(data)
         if event_name == "trader:on_stock_order":
             # A synchronous passorder has no reliable return value.  Wake its
@@ -1563,7 +1571,7 @@ class NormalQmtBridge(TxTradeBridge):
             or data.get("exchange_id")
             or data.get("m_nMarket")
         )
-        if code and market:
+        if code and market and not data.get("stock_code"):
             data["stock_code"] = "%s.%s" % (code, self._market_suffix(market))
         source_text = " ".join(str(item or "") for item in (
             data.get("order_source"),

@@ -14,7 +14,7 @@ from .channels import channels_for_bridge, normalize_bridge_id
 from .protocol import new_id
 from .rpc_timing import timed_sdk_call, timing_options
 from .order_meta import positive_order_id
-from .order_identity import prepare_order_remark, order_remark_key, is_unique_order_remark
+from .order_identity import cancel_failure_data, prepare_order_remark, order_remark_key, is_unique_order_remark
 from . import xtconstant
 from .stock_connect import connect_account_type, validate_connect_order
 from .xttype import (
@@ -1097,10 +1097,17 @@ class XtQuantTrader(object):
 
     def _make_trader_handler(self, name):
         def handler(data):
+            callback_name = name
+            if name == "on_order_error":
+                # Older bridges sent text-only cancel failures as order errors.
+                fields = data if isinstance(data, dict) else getattr(data, "__dict__", {})
+                cancel = cancel_failure_data(fields, legacy=True)
+                if cancel is not None:
+                    callback_name, data = "on_cancel_error", cancel
             data_account_id = _event_account_id(data)
             if self.account_id and data_account_id and data_account_id != self.account_id:
                 return
-            cls = self._event_types.get(name)
+            cls = self._event_types.get(callback_name)
             raw_account_type = (
                 data.get("account_type") if isinstance(data, dict)
                 else getattr(data, "account_type", None)
@@ -1123,7 +1130,15 @@ class XtQuantTrader(object):
             async_response = None
             if name == "on_stock_order":
                 async_response = self._async_order_response_from_order(data)
-            func = getattr(self.callback, name, None)
+            func = getattr(self.callback, callback_name, None)
+            if callback_name == "on_cancel_error" and (
+                not callable(func) or getattr(func, "__func__", None) is XtQuantTraderCallback.on_cancel_error
+            ):
+                # Legacy listeners get one notification. Re-parsing the text with
+                # XtOrderError.from_any would turn the contract into an error code.
+                func = getattr(self.callback, "on_order_error", None)
+                if isinstance(data, XtCancelError):
+                    data = XtOrderError(**vars(data))
             if callable(func):
                 if name in ("on_connected", "on_disconnected"):
                     func()

@@ -1,4 +1,4 @@
-const FRONTEND_VERSION = '0.2.103';
+const FRONTEND_VERSION = '0.2.104';
 
 const state = {
   accountId: '',

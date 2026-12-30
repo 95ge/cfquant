@@ -338,6 +338,28 @@ def updated_source(source):
     ) if 'self._resolve_pending_sync_order_callback(data)' not in source else source
     normal = (ROOT / 'cfquant/normal_bridge.py').read_text(encoding='utf-8')
     callback_method = _class_method(source, 'NormalQmtBridge', 'publish_callback_event')
+    if 'cancel_failure_data(data)' not in callback_method:
+        callback_method = callback_method.replace(
+            '        account_id = self._callback_account_id(obj, data)\n',
+            '        cancel = cancel_failure_data(data) if event_name == "trader:on_order_error" else None\n'
+            '        if cancel is not None:\n'
+            '            event_name, data = "trader:on_cancel_error", cancel\n'
+            '        account_id = self._callback_account_id(obj, data)\n', 1)
+        callback_method = callback_method.replace(
+            '        if event_name in ("trader:on_stock_order",',
+            '        if cancel is not None:\n'
+            '            self.order_callback_cache.enrich_cancel(data, self._account_type_name(account_type))\n'
+            '        elif event_name in ("trader:on_stock_order",', 1)
+    if 'self.order_callback_cache.enrich_cancel(' not in callback_method:
+        raise ValueError('Missing Lite cancel error routing')
+    if 'account_type = account_type or data.get("account_type")' not in callback_method:
+        callback_method = callback_method.replace(
+            '            self.order_callback_cache.enrich_cancel(data, self._account_type_name(account_type))\n',
+            '            self.order_callback_cache.enrich_cancel(data, self._account_type_name(account_type))\n'
+            '            account_type = account_type or data.get("account_type")\n', 1)
+    fields = _class_method(normal, 'NormalQmtBridge', '_callback_object_to_dict')
+    fields = fields.replace('self._market_suffix(', 'self._callback_market_suffix(')
+    source = _replace_class_method(source, 'NormalQmtBridge', '_callback_object_to_dict', fields)
     if 'data.setdefault("account_id", account_id)' not in callback_method:
         callback_method = callback_method.replace(
             '        account_type = self._callback_account_type(obj, data)\n',

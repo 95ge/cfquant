@@ -66,6 +66,13 @@ def updated_source(source, lite=False):
     lines = source.splitlines(True)
     found = set()
     for node in reversed(ast.parse(source).body):
+        if isinstance(node, ast.FunctionDef) and node.name == '_object_to_callback_dict':
+            # Preserve QMT orderArgs aliases even for native property-only objects.
+            template = (ROOT / 'qmt_scripts/CFQUANT.py').read_text(encoding='gbk')
+            converter = next(n for n in ast.parse(template).body if isinstance(n, ast.FunctionDef)
+                             and n.name == '_object_to_callback_dict')
+            lines[node.lineno - 1:node.end_lineno] = template.splitlines(True)[converter.lineno - 1:converter.end_lineno]
+            continue
         if not isinstance(node, ast.FunctionDef) or node.name not in CALLBACK_ARGS:
             continue
         found.add(node.name)

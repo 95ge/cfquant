@@ -61,7 +61,8 @@ def lite_bridge(path):
     nodes = []
     for cls in (node for node in tree.body if isinstance(node, ast.ClassDef)):
         selected = methods if cls.name == 'TxTradeBridge' else (
-            {'publish_callback_event'} if cls.name == 'NormalQmtBridge' else set())
+            {'publish_callback_event', '_callback_object_to_dict', '_callback_market_suffix',
+             '_callback_account_type', '_callback_account_id'} if cls.name == 'NormalQmtBridge' else set())
         nodes.extend(node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name in selected)
     exec(compile(ast.Module(body=nodes, type_ignores=[]), str(path), 'exec'), namespace)
     overrides = {node.name: namespace[node.name] for node in nodes if node.name != '__init__'}

@@ -238,9 +238,17 @@ SDK 和 QMT 分别按本机物理内存总量的 5% 预留可用空间，结合�
 | `on_stock_order` | 接收委托状态及成交数量变化 | ✅ 已适配 | 已接入大 QMT 委托回调并进行订单字段转换。 |
 | `on_stock_trade` | 接收新增成交记录 | ✅ 已适配 | 已接入大 QMT 成交回调并进行成交字段转换。 |
 | `on_order_error` | 接收委托提交失败的信息 | ✅ 已适配 | 已有错误事件和 `XtOrderError` 对象转换。 |
-| `on_cancel_error` | 接收撤单失败的信息 | ✅ 已适配 | 已有错误事件和 `XtCancelError` 对象转换。 |
+| `on_cancel_error` | 接收撤单失败的信息 | ✅ 已适配 | 支持原生撤单错误和大 QMT 通过 `orderError_callback` 返回的“委托 [合同编号] 撤单失败”回报。 |
 | `on_order_stock_async_response` | 接收异步报单请求对应的委托结果 | ✅ 已适配 | 已实现请求序号与委托回报关联；独立应答缺失时，SDK可从匹配的委托事件补发，不等同于原生应答已经送达。 |
 | `on_smt_appointment_async_response` | 接收约券申请等异步业务反馈 | ❌ 条件待验证 | 已接入桥交易事件并转换 `XtSmtAppointmentResponse`，仅派发具有 success、msg、apply_id 的业务回报；终端原生 SMT 回调协议尚未接入，不能将请求受理应答当成业务回报。 |
+
+### 撤单失败回调
+
+异步撤单的 `on_cancel_order_stock_async_response` 只反馈请求受理结果。即使请求已受理，后续仍可能收到 `on_cancel_error`。建议策略分别实现 `on_order_error` 和 `on_cancel_error`。新版 SDK 对每条撤单错误只调用一个回调，优先调用 `on_cancel_error(XtCancelError)`。只实现了 `on_order_error` 的旧策略会通过该方法收到 `XtOrderError`。
+
+对于上述文本回报，`order_sysid` 保存合同编号字符串（包括前导零），`error_msg` 保留原文，缺少真实错误码时 `error_id` 为 `None`。桥接优先保留已有订单号，缺失时从当日委托回报或委托查询记录中按账户、账户类型和合同编号查找，并核对可用的市场和证券代码。重启后尚无记录、存在多个候选或无法可靠关联时，SDK 返回 `order_id=-1`。此时请结合委托查询核对订单，避免直接把合同编号当作本地订单号。
+
+升级时建议同时更新 SDK 和 QMT 桥接脚本。新版 SDK 能识别旧桥发送的撤单失败文本，若旧桥附带的合同编号与原文冲突，会保留原始字段供 `cfquant_conflicting_order` 查询，并返回 `order_id=-1`。
 
 ## 官网交易数据结构及账号对象
 
